@@ -427,7 +427,7 @@ upstream fix lets the ignore go.
   the crates were removed and is recorded in the fixture README; it is not a
   standing test, because the old implementation is no longer a dependency.
 
-### Group 8 — the desktop apps' lockfiles: `tokio` and `event-listener` (RUSTSEC-2026-0386, -0221) FIXED by bumps; `glib` (RUSTSEC-2024-0429) NOT REACHABLE, no fix Tauri can take yet
+### Group 8 — the desktop apps' lockfiles: `tokio` and `event-listener` (RUSTSEC-2026-0386, -0221) FIXED by bumps; `glib` (RUSTSEC-2024-0429) FIXED by the Tauri 2.13 lockfiles
 
 - **What the audit said.** `cargo audit` files all three under *unsound*, a
   warning: it prints them and exits 0, so `audit.yml` stayed green over them.
@@ -451,29 +451,31 @@ upstream fix lets the ignore go.
   `concurrent-queue`); no manifest changed, and each lockfile passes
   `cargo metadata --locked`. Whether either unsound API was on a path the
   apps ran was not analyzed: the fixed releases were one lockfile bump away.
-- **`glib`: no fix the apps can reach yet.** `glib` 0.18.5 is required by
-  `gtk` 0.18.2, the GTK 3 bindings, and `gtk` 0.18 is what `tauri` 2.12.5,
-  `tao` 0.37.1, `wry` 0.57.0, `webkit2gtk` 2.0.2 and `muda` 0.20.0 build
-  their Linux windows on. The bindings do have a release on a fixed `glib`
-  (`gtk` 0.19.0 and `webkit2gtk` 3.0.0, both on `glib` 0.22), and nothing in
-  the Tauri stack requires it: the newest `tao` (0.37.3), `wry` (0.57.3,
-  which pins `webkit2gtk` to exactly 2.0.2), `muda` (0.21.2) and `tauri`
-  (2.12.7, and the 3.0 alpha) all still require `gtk` 0.18 (their manifests
-  on crates.io, 2026-11-21). It is compiled into the Linux builds only: the
-  macOS and Windows apps have no GTK.
-- **Reachable? No.** The advisory names one iterator type, which
-  `Variant::array_iter_str` returns. Of the 605 registry packages in the
-  Flasher's graph and the 552 in the Lab app's, the only one whose source
-  names `VariantStrIter` or `array_iter_str` is `glib` itself (2026-11-21:
-  `grep -rlE 'VariantStrIter|array_iter_str'` over every package directory
-  `cargo metadata --locked` resolves for each app), and neither app's own
-  source uses `glib`.
-- **No ignore entry.** [`.cargo/audit.toml`](.cargo/audit.toml)'s list is for
-  an advisory that fails the gate, and this one warns. Dependabot's security
-  update for it fails on every run (the newest `glib` it can resolve is
-  0.18.5) and will until the alert is dismissed with this reasoning, which
-  takes a repository admin (backlog A135). The bump comes with the first
-  release of `tauri`, `tao` and `wry` that requires `gtk` 0.19.
+- **`glib`: fixed on 2026-12-04, when both lockfiles took Tauri 2.13.**
+  Until then `glib` 0.18.5 was required by `gtk` 0.18.2, the GTK 3 bindings,
+  and `gtk` 0.18 was what every release of `tauri`, `tao`, `wry`,
+  `webkit2gtk` and `muda` built its Linux windows on (their manifests on
+  crates.io, 2026-11-21). `tauri` 2.13.0, with `tao` 0.38.0, `wry` 0.58.2
+  and `muda` 0.22.1, is the first line that requires `gtk` 0.19, and
+  `tauri-plugin-dialog` 2.9.0 requires that line, so the lockfile bump that
+  took the plugin took all of it: `gtk` 0.19.0, `webkit2gtk` 3.1.0 and
+  `glib` 0.22.11 in both apps' lockfiles (the Flasher's in #2033). `cargo
+  audit` no longer prints the advisory for either. It was compiled into the
+  Linux builds only: the macOS and Windows apps have no GTK.
+- **Was it reachable while it was there? No.** The advisory names one
+  iterator type, which `Variant::array_iter_str` returns. Of the 605
+  registry packages then in the Flasher's graph and the 552 in the Lab
+  app's, the only one whose source named `VariantStrIter` or
+  `array_iter_str` was `glib` itself (2026-11-21: `grep -rlE
+  'VariantStrIter|array_iter_str'` over every package directory `cargo
+  metadata --locked` resolved for each app), and neither app's own source
+  uses `glib`.
+- **No ignore entry, then or now.** [`.cargo/audit.toml`](.cargo/audit.toml)'s
+  list is for an advisory that fails the gate, and this one warned.
+  Dependabot's security update for it failed on every run while the newest
+  `glib` it could resolve was 0.18.5. With 0.22.11 in both lockfiles its
+  alert has nothing left to point at; whether GitHub has closed it is for
+  someone with access to the repository's alerts to see.
 - **Still printed.** The same audits list unmaintained crates in the
   transitive long tail. [`deny.toml`](deny.toml) states the policy for those:
   an error when the workspace depends on one directly, a warning otherwise.
