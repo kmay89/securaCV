@@ -104,6 +104,16 @@ jobs:
           workspaces: desktop-lab/src-tauri -> target
           key: ${{ matrix.platform }}
 
+      - name: Rebuild our own crates from this checkout
+        # The Lab takes flash-engine (and through it hub-core) by path from
+        # outside its own directory, so the cache above keeps their builds.
+        # Cargo judges a path crate by file times: a cache another run of
+        # this job saved after this one checked out is newer than these
+        # sources, and cargo would link that run's crates into this release
+        # and compile nothing. The Flasher's pull-request check failed that
+        # way on 2026-11-25 (RELEASE_LESSONS 2026-12-04; CI.md R13).
+        run: bash .github/scripts/touch-own-crates.sh
+
       - name: Set up Node
         # The major every PR check runs (desktop-lab-check.yml stages the Lab
         # frontend on it, CI.md "Node jobs"): the shipped bundle is built on

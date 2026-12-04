@@ -29,6 +29,7 @@ on:
       # compile job below instead of nothing at all.
       - 'desktop/src-tauri/**'
       - '.github/workflows/desktop-hub-core.yml'
+      - '.github/scripts/touch-own-crates.sh'
       # hub-io embeds these provisioning-bundle files (include_str!) and
       # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
       # change to any of them must re-run this workflow or the check goes stale.
@@ -51,6 +52,7 @@ on:
       # compile job below instead of nothing at all.
       - 'desktop/src-tauri/**'
       - '.github/workflows/desktop-hub-core.yml'
+      - '.github/scripts/touch-own-crates.sh'
       # hub-io embeds these provisioning-bundle files (include_str!) and
       # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
       # change to any of them must re-run this workflow or the check goes stale.
@@ -106,6 +108,16 @@ jobs:
         with:
           workspaces: desktop/${{ matrix.crate }} -> target
           key: ${{ matrix.crate }}
+      - name: Rebuild our own crates from this checkout
+        # hub-io and flash-engine take hub-core by path from outside their own
+        # directory, so the cache above keeps its build. Cargo judges a path
+        # crate by file times: a cache another run saved after this job's
+        # checkout is NEWER than these sources, and cargo would link that
+        # run's hub-core and compile nothing. The src-tauri job below failed
+        # that way on 2026-11-25 (RELEASE_LESSONS 2026-12-04; CI.md R13). The
+        # path is written from the crate's directory, this job's default; the
+        # script finds the checkout itself.
+        run: bash ../../.github/scripts/touch-own-crates.sh
       - name: Format check
         run: cargo fmt --check
       - name: Clippy (warnings are errors)
@@ -205,6 +217,16 @@ jobs:
         with:
           workspaces: desktop/${{ matrix.crate }} -> target
           key: ${{ matrix.crate }}
+      - name: Rebuild our own crates from this checkout
+        # As in the matrix above: hub-io takes hub-core by path, the cache
+        # keeps that build, and a cache saved after this checkout would be
+        # linked in place of this tree (CI.md R13). bash, because the script
+        # is one; the runner's default shell here is PowerShell. It runs from
+        # the crate's directory like every step after the checkout
+        # (scripts/tests/test_hub_core_windows_job.py), and finds the
+        # checkout itself.
+        shell: bash
+        run: bash ../../.github/scripts/touch-own-crates.sh
       - name: cargo check --all-targets (Windows branches compile)
         run: cargo check --all-targets
       - name: Clippy (warnings are errors)
@@ -263,6 +285,18 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/src-tauri -> target
+      - name: Rebuild our own crates from this checkout
+        # The app takes hub-core, hub-io and flash-engine by path from outside
+        # its own directory, so the cache above keeps their builds (it drops
+        # only the app's own). Cargo judges a path crate by file times. On
+        # 2026-11-25 main's run of this job compiled hub-io 13 seconds after a
+        # pull request's run had checked out, and saved a cache the pull
+        # request's run restored a minute later: those builds were newer than
+        # the pull request's sources, so its `cargo test` compiled only the
+        # app and failed on a function its own hub-io defines and main's did
+        # not (RELEASE_LESSONS 2026-12-04; CI.md R13). The same race can pass
+        # a hub-io that does not compile.
+        run: bash .github/scripts/touch-own-crates.sh
       - name: Stub the bundled sidecars
         # tauri-build refuses to run until every externalBin/resource named in
         # tauri.conf.json exists on disk — it is checking the BUNDLE, which is
