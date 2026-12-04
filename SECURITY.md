@@ -478,6 +478,51 @@ upstream fix lets the ignore go.
   transitive long tail. [`deny.toml`](deny.toml) states the policy for those:
   an error when the workspace depends on one directly, a warning otherwise.
 
+### Group 9 — `curve25519-dalek` AVX-512 scalar multiplication (RUSTSEC-2026-0620) — FIXED by bumps in every lockfile
+
+- **What the audit said.** RUSTSEC-2026-0620, published 2026-11-29 for
+  x86_64: "Scalar Multiplication Arithmetic Bug in AVX-512 Backend", every
+  `curve25519-dalek` from 1.1.0 through 5.0.0, patched in 5.1.0. It is filed
+  as a vulnerability, so `cargo audit` exits non-zero: the weekly
+  `audit.yml` run on main failed on 2026-11-30 (on this one and on the two
+  advisories #2017 then patched), and a pull request that touches a
+  lockfile runs the same audit over all seven.
+- **Where it was.** 5.0.0 in six lockfiles, under `ed25519-dalek` 3.0.0 in
+  each: the kernel's, the Flasher's (`desktop/src-tauri`), the Lab app's
+  (`desktop-lab/src-tauri`), the flash engine's (`desktop/flash-engine`),
+  the Witness Wall core's (`tvos/witness-core`) and the household checker's
+  (`household`). The kernel's lockfile also held 4.1.3, under
+  `ed25519-dalek` 2.2.0, which only `c2pa` 0.92.2 required (the optional,
+  non-default `c2pa-export` feature).
+- **Fixed by bumps, 2026-12-04.** `curve25519-dalek` 5.1.0 in all six.
+  In the kernel's lockfile `c2pa` moves 0.92.2 → 0.92.5: 0.92.4 is its first
+  release on `ed25519-dalek` 3, so `ed25519-dalek` 2.2.0, `curve25519-dalek`
+  4.1.3, `ed25519` 2.2.3 and `fiat-crypto` 0.2.9 leave the lockfile and the
+  tree carries one Ed25519 implementation where it carried two. `c2pa`
+  0.92.4 onward also requires `zip` 9.6.1 or later with its `zlib-rs`
+  deflate, so `zip` moves 9.5.1 → 9.9.0 and `zlib-rs` 0.6.9 enters; both
+  are in `c2pa-export` builds only. No manifest changed, and each lockfile
+  passes `cargo metadata --locked`.
+- **Was a build of this tree affected? None that this repository defines.**
+  The advisory says how the backend gets compiled in. For 5.0.0 it takes
+  `--cfg curve25519_dalek_backend="avx512"`, or
+  `target_feature=+avx512ifma,+avx512vl`, or `-C target-cpu=native` on an
+  AVX-512 machine, on rustc 1.89 or later. No workflow, Dockerfile, script
+  or committed cargo config here sets any of them (searched 2026-12-04; the
+  app image sets `-C target-feature=-crt-static` and nothing else). The one
+  way in was by hand: [`.cargo/config.toml`](.cargo/config.toml) suggests
+  `-C target-cpu=native` for a local dev machine in three commented-out
+  lines, and a build made with one of them uncommented on an AVX-512 CPU
+  had the affected backend. For 4.0.0 to 4.1.3 it takes a nightly compiler;
+  the only nightly builds here are the fuzz jobs, which do not enable
+  `c2pa-export`.
+- **What it could have done, in the advisory's words:** computations
+  "including scalar multiplication with an attacker-chosen point could be
+  made to be incorrect"; the x-only multiplication `x25519-dalek` uses is
+  unaffected; and for `ed25519-dalek`, "in the worst case, a valid signature
+  under an attacker-chosen public key would appear as invalid".
+- **No ignore entry.** A fixed release was reachable in every lockfile.
+
 ## Non-goals
 
 The following are explicitly out of scope:
