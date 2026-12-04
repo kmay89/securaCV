@@ -8,7 +8,7 @@
   "fetched_at": "2026-11-30"
  },
  "integration": {
-  "version": "0.9.3",
+  "version": "0.9.4",
   "min_ha": "2026.5.0"
  },
  "readme": {
