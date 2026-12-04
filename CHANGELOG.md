@@ -1,6 +1,46 @@
 # Changelog
 
 ## [Unreleased]
+### CI builds the crates of the checkout it is testing, the fuzz targets build again, and two flasher-catalog tests stop depending on which tags a clone has
+
+- **A restored build cache no longer decides what CI compiles (found
+  landing wave 27; no backlog id).** Cargo judges a path crate by file
+  times, and the cache action keeps the builds of the crates an app takes by
+  `path` from outside its own directory. A cache another run saved after a
+  job's checkout was therefore newer than that job's sources, and cargo
+  linked the other run's `hub-core`, `hub-io` and `flash-engine` and compiled
+  nothing. That is why `cargo check (src-tauri)` was red on #2016: main's run
+  compiled `hub-io` 13 seconds after the pull request's checkout, and the
+  pull request's run restored it a minute later. The same race could pass a
+  crate that does not compile, or build a release from another run's crates.
+  `.github/scripts/touch-own-crates.sh` now runs right after the restore in
+  the eight jobs that cache our own crates (Hub Core's three, the Lab's crate
+  check, both desktop release builds, both fuzz jobs), and CI.md rule R13
+  finds those jobs from the manifests and fails a workflow that leaves the
+  step out. Neither release workflow has run with the step yet (they build
+  on macOS and Ubuntu, and no job has run the script on macOS); the account
+  is `.github/RELEASE_LESSONS.md` 2026-12-04.
+- **The fuzz targets build again.** Wave 27 renamed the webhook listener's
+  replay memory from `seen_nonces` to `seen`, and the constructor the fuzz
+  harness uses (`fuzz_handle_connection`, compiled only under
+  `--cfg fuzzing` with `adapter-webhook`) still named the old field, so
+  `fuzz.yml`'s seed replay failed to compile and no other job saw it. One
+  line.
+- **Two flasher-catalog tests follow the tags the clone has.**
+  `test_flash_capability_trains.py` expected a row set too late to be
+  refused at `fw-v2.4.17`, and `gen_flash.py`'s comment said no
+  `fw-v2.4.16` tag was cut. That tag exists and carries the Bluetooth setup
+  files, so the generator stops there and both cases failed in any clone
+  that has it; CI's checkout has no tags and skipped them. The cases now name
+  the first tag of a train the row says carries the door, whichever the
+  clone has. No generated file moves.
+- **Dependabot leaves the Lab's `libloading` on the tray crate's line.** The
+  Lab probes for the tray's library with the `libloading` release
+  `libappindicator-sys` links, so one is in the graph. #2005 proposed 0.9.1
+  on its own, which does not compile there. `.github/dependabot.yml` now
+  ignores minor and major releases of it for `desktop-lab/src-tauri`, with
+  the reason beside the rule; patch releases still come.
+
 ### adapter_host refuses a replayable webhook, export_verify says when its verdict is only self-consistent, the hub roll-call keeps a displaced Canary's pin, the Flasher keeps its secrets inside your account, both desktop apps judge the host they dial, the backoffice's re-checks answer to the sign-in's lock and its edges hold, the Improv glue drops a link once, the firmware host tests gain sanitized lanes, canary-wap refuses a Chirp send and a Tuning Lab body it cannot read, and the Lab's voice board plays (#2016, wave 27)
 
 - **adapter_host refuses a replayable webhook off loopback (found by this
