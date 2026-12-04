@@ -78,6 +78,15 @@ updates:
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # libloading stays on the line libappindicator-sys links (0.7.x).
+      # companion.rs probes for the tray's library with the same crate the
+      # tray loads it with, so one libloading is in the graph, not two (the
+      # manifest says so beside the dependency). It moves when the tray
+      # crate moves. Proposed on its own, 0.9.1 did not compile (#2005:
+      # companion.rs:332, `&&str: AsFilename`). Patch releases still come.
+      - dependency-name: "libloading"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # hub-core is intentionally absent here: it is a zero-dependency, pure-`std`
   # crate whose Cargo.lock is gitignored, so Dependabot has no manifest deps or

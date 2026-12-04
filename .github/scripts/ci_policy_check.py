@@ -83,6 +83,23 @@ an exemption must be visible and reviewable, with a comment saying why):
       `main` carries it. A job that only `needs:` another is skipped with
       it, unless its `if:` calls a status function that asks to run
       regardless (`always()`, `failure()`, or the one for a canceled run)
+
+  R13 a job that restores a cargo build cache holding this repository's own
+      crates runs `.github/scripts/touch-own-crates.sh` as the very next
+      step. Cargo judges a path crate by file times, so a cache another run
+      saved after this job's checkout holds builds NEWER than these sources:
+      cargo compiles nothing and links that run's code, whatever tree it
+      was built from (it failed a pull request against main's crate on
+      2026-11-25, and can as easily pass one). Two caches hold our own
+      crates: a `Swatinem/rust-cache` whose `workspaces:` directory builds a
+      crate it takes by `path` from OUTSIDE that directory (the action
+      drops the builds of the crates inside it before it saves, and keeps
+      the rest; told `cache-workspace-crates: true` it keeps those too),
+      read from the manifests, a `${{ matrix.<key> }}` in the directory
+      expanded over the job's matrix; and an `actions/cache` that lists a
+      `target` directory or a path inside one. "The very next step" is
+      checked instead of "before the first cargo command" because a release
+      builds through an action, where no `run:` names cargo
 """
 
 from __future__ import annotations
@@ -92,6 +109,7 @@ import glob
 import os
 import re
 import sys
+import tomllib
 
 import yaml
 
@@ -268,6 +286,144 @@ def check_workflow_run_origin(label: str, triggers: dict, jobs: dict) -> list[st
             f"compare `github.event.workflow_run.head_repository.full_name` "
             f"with `github.repository`)."
         )
+    return problems
+
+
+# R13: the script a job runs right after it restores a cargo build cache that
+# holds this repository's own crates, and how a cache is read for them.
+TOUCH_OWN_CRATES = ".github/scripts/touch-own-crates.sh"
+_MATRIX_REF_RE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}")
+_DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+
+
+def path_crates_outside(crate_dir: str, root: str | None = None) -> list[str]:
+    """The crates the crate at `crate_dir` takes by `path`, itself or through
+    another path crate, that lie OUTSIDE `crate_dir`: repo-relative
+    directories, sorted. A manifest that does not parse is returned as one,
+    so the rule binds where it cannot read."""
+    root = root or REPO_ROOT
+    start = os.path.normpath(os.path.join(root, crate_dir))
+    seen, queue, outside = {start}, [start], set()
+    while queue:
+        here = queue.pop()
+        manifest = os.path.join(here, "Cargo.toml")
+        if not os.path.isfile(manifest):
+            continue
+        try:
+            with open(manifest, "rb") as f:
+                data = tomllib.load(f)
+        except tomllib.TOMLDecodeError:
+            outside.add(os.path.relpath(manifest, root).replace(os.sep, "/")
+                        + " (does not parse)")
+            continue
+        workspace = data.get("workspace") or {}
+        tables = [data.get(k) for k in _DEPENDENCY_TABLES]
+        tables.append(workspace.get("dependencies"))
+        for target in (data.get("target") or {}).values():
+            if isinstance(target, dict):
+                tables.extend(target.get(k) for k in _DEPENDENCY_TABLES)
+        paths = [dep["path"] for table in tables if isinstance(table, dict)
+                 for dep in table.values()
+                 if isinstance(dep, dict) and isinstance(dep.get("path"), str)]
+        # A member named by a glob is inside the workspace by construction.
+        paths += [m for m in workspace.get("members") or []
+                  if isinstance(m, str) and not set(m) & set("*?[")]
+        for rel in paths:
+            there = os.path.normpath(os.path.join(here, rel))
+            if there in seen:
+                continue
+            seen.add(there)
+            queue.append(there)
+            if os.path.commonpath([start, there]) != start:
+                outside.add(os.path.relpath(there, root).replace(os.sep, "/"))
+    return sorted(outside)
+
+
+def _matrix_expansions(text: str, spec: dict) -> list[str] | None:
+    """Every value `text` takes over the job's matrix, a `${{ matrix.<key> }}`
+    replaced by each value the matrix gives that key (its list, and each
+    `include` entry). None when it holds an expression this cannot resolve."""
+    if "${{" in _MATRIX_REF_RE.sub("", text):
+        return None
+    matrix = (spec.get("strategy") or {}).get("matrix") or {}
+    if not isinstance(matrix, dict):
+        matrix = {}
+    out = [text]
+    for key in dict.fromkeys(_MATRIX_REF_RE.findall(text)):
+        listed = matrix.get(key)
+        values = [str(v) for v in listed] if isinstance(listed, list) else []
+        values += [str(e[key]) for e in matrix.get("include") or []
+                   if isinstance(e, dict) and key in e]
+        if not values:
+            return None
+        ref = re.compile(r"\$\{\{\s*matrix\." + re.escape(key) + r"\s*\}\}")
+        out = [ref.sub(lambda _m, v=v: v, t) for t in out for v in dict.fromkeys(values)]
+    return out
+
+
+def own_crates_in_cache(step: dict, spec: dict, root: str | None = None) -> str | None:
+    """Why the cache this step restores holds builds of the repository's own
+    crates, in words for the message; None when it holds none."""
+    action = str(step.get("uses") or "").split("@", 1)[0].strip().lower()
+    inputs = step.get("with") or {}
+    if action == "swatinem/rust-cache":
+        if str(inputs.get("cache-workspace-crates", "")).strip().lower() == "true":
+            return ("`cache-workspace-crates: true` tells the action to keep "
+                    "the builds of the workspace's own crates")
+        reasons = []
+        for line in str(inputs.get("workspaces") or "").splitlines():
+            crate_dir = line.split("->", 1)[0].strip()
+            if not crate_dir:
+                continue
+            dirs = _matrix_expansions(crate_dir, spec)
+            if dirs is None:
+                reasons.append(f"its `workspaces:` entry `{crate_dir}` holds "
+                               f"an expression this check cannot resolve")
+                continue
+            for d in dirs:
+                outside = path_crates_outside(d, root)
+                if outside:
+                    reasons.append(
+                        f"`{d}` takes {', '.join(f'`{o}`' for o in outside)} "
+                        f"by path from outside its own directory, and the "
+                        f"action keeps those builds")
+        return "; ".join(reasons) or None
+    if action in ("actions/cache", "actions/cache/restore"):
+        # A negated line (`!fuzz/target/tmp`) takes away from the cache.
+        targets = [p.strip() for p in str(inputs.get("path") or "").splitlines()
+                   if "target" in p.strip().split("/") and not p.strip().startswith("!")]
+        if targets:
+            return ("it caches " + ", ".join(f"`{t}`" for t in targets)
+                    + ", a cargo target directory with our own crates' builds in it")
+    return None
+
+
+def check_own_crate_caches(label: str, jobs: dict, root: str | None = None) -> list[str]:
+    """R13: the step after a restore of a cargo build cache that holds our own
+    crates runs touch-own-crates.sh (the module docstring says why)."""
+    problems = []
+    for job, spec in jobs.items():
+        spec = spec or {}
+        steps = [s if isinstance(s, dict) else {} for s in spec.get("steps") or []]
+        for i, step in enumerate(steps):
+            why = own_crates_in_cache(step, spec, root)
+            if not why:
+                continue
+            after = steps[i + 1] if i + 1 < len(steps) else {}
+            if TOUCH_OWN_CRATES in str(after.get("run") or ""):
+                continue
+            problems.append(
+                f"{label}: R13 — job `{job}` restores a cargo build cache "
+                f"that holds this repository's own crates ({why}), and its "
+                f"next step does not run `{TOUCH_OWN_CRATES}`. Cargo judges "
+                f"a path crate by file times: a cache another run saved "
+                f"after this job's checkout is newer than these sources, so "
+                f"cargo links that run's code and compiles nothing. Add, as "
+                f"the very next step: `run: bash {TOUCH_OWN_CRATES}`, the "
+                f"path written from the job's own working directory (the "
+                f"script finds the checkout itself), with `shell: bash` on a "
+                f"Windows runner."
+            )
     return problems
 
 
@@ -548,6 +704,10 @@ def check_workflow(path: str, policy: dict) -> list[str]:
 
     # R12 — a `branches:` filter is not a check on who triggered it
     problems.extend(check_workflow_run_origin(name, triggers, jobs))
+
+    # R13 — our own crates are rebuilt from this checkout, whatever a
+    # restored build cache holds
+    problems.extend(check_own_crate_caches(name, jobs))
 
     return problems
 

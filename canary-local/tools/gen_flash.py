@@ -945,8 +945,8 @@ CAPABILITY_TRAINS = {
         "evidence": "firmware/common/network/mqtt_transport.h",
     },
     # The Bluetooth setup door (Improv Wi-Fi), the catalog's setup_door. It
-    # shipped in [2.4.16]; no fw-v2.4.16 tag was cut, and both files are
-    # absent at every tag through fw-v2.4.15 and present from fw-v2.4.17.
+    # shipped in 2.4.16: both files are absent at every tag through
+    # fw-v2.4.15 and present from fw-v2.4.16 on.
     "ble_setup": {
         "since": "2.4.16",
         "evidence": "firmware/common/network/improv_ble.h",

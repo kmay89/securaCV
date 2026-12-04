@@ -85,6 +85,15 @@ def tags() -> list[str]:
     return out.stdout.split() if out.returncode == 0 else []
 
 
+def first_tag_with_the_door() -> str:
+    """The first tag, in the order the generator reads them, of a train the
+    row says carries the door: where a `since` set too late, or a file the row
+    names that no tag has, is refused. A clone does not have every tag.
+    fw-v2.4.16 exists (cut 2026-10-10) and carries both files, and the two
+    cases below named fw-v2.4.17 until a clone that had both failed them."""
+    return next(t for t in tags() if gf.train_carries("ble_setup", t[len("fw-v"):]))
+
+
 class Corroborated(unittest.TestCase):
     def setUp(self):
         if "fw-v2.4.15" not in tags() or "fw-v2.4.17" not in tags():
@@ -105,12 +114,13 @@ class Corroborated(unittest.TestCase):
     def test_a_since_the_tags_contradict_is_refused(self):
         row = dict(gf.CAPABILITY_TRAINS["ble_setup"])
         self.assertIn("absent at fw-v2.4.15", self.refused({**row, "since": "2.4.15"}))
-        self.assertIn("present at fw-v2.4.17", self.refused({**row, "since": "2.4.18"}))
+        self.assertIn(f"present at {first_tag_with_the_door()}",
+                      self.refused({**row, "since": "2.4.18"}))
 
     def test_every_also_file_is_held_to_the_tags(self):
         row = dict(gf.CAPABILITY_TRAINS["ble_setup"])
         said = self.refused({**row, "also": ["firmware/projects/canary-wap/arduino/canary_wap/gone.h"]})
-        self.assertIn("gone.h is absent at fw-v2.4.17", said)
+        self.assertIn(f"gone.h is absent at {first_tag_with_the_door()}", said)
 
 
 if __name__ == "__main__":
