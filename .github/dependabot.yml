@@ -78,6 +78,15 @@ updates:
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # libloading is the tray probe's (companion.rs, tray_library_present):
+      # it is held on the 0.7 line the tray crate already links
+      # (libappindicator-sys), so it adds no crate to the graph. A newer line
+      # here would be a second copy for nothing; it moves when the tray crate
+      # moves (#2005). For a 0.x crate Dependabot calls 0.7 -> 0.9 a minor
+      # update, so both are ignored; patch releases within 0.7 still come.
+      - dependency-name: "libloading"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # hub-core is intentionally absent here: it is a zero-dependency, pure-`std`
   # crate whose Cargo.lock is gitignored, so Dependabot has no manifest deps or
