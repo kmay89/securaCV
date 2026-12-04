@@ -236,20 +236,24 @@ were not the owner's after all and are closed below.
    core major (the first error is an mbedTLS header). The PR build now
    floats on the 3.x line, so nothing is red; the port is a project with a
    decision in front of it (`firmware/PLATFORMS.md`).
-10. **The Home Assistant app's base image.** Dependabot proposes Alpine 3.24
-    one base at a time, and the app's own test requires all four bases, the
-    stated Python and jq, and the CI pins to move together. That is one
-    reviewed change to what every install runs, not a merge button.
+10. **Release the Home Assistant app on its new base image.** All four
+    bases, the stated Python and jq, and the CI pins moved to Alpine 3.24
+    together in #2017 (2026-12-04), and the change sits under Unreleased in
+    the app's changelog. `addon-image.yml` refuses to publish new bytes
+    over a version people already run, so its two build jobs are red on
+    main until the app's version moves past 0.9.3
+    (`scripts/bump_version.sh`). Cutting a release is the owner's.
 11. **Let Actions open pull requests, in both repositories.** The website's
     weekly "Update everything" job builds the carry, pushes it to a branch,
     and then fails at the step that opens its pull request: on 2026-11-16
     the API answered HTTP 403, "GitHub Actions is not permitted to create
     or approve pull requests", and the same step failed on 2026-11-09. This
     repository's freshness jobs meet the same refusal and fall back to an
-    issue with a compare link, and the issues wait for a person: #1662 (the
-    Hub's Home Assistant snapshot, open since 2026-09-07, while the Lab
-    still shows the snapshot of 2026-07-19) and #1641 (the nightly BOM
-    pricing snapshot, open since 2026-09-03). The setting is Settings →
+    issue with a compare link, and each issue waits for a person. #1662
+    (the Hub's Home Assistant snapshot) waited from 2026-09-07 and #1641
+    (the nightly BOM pricing snapshot) from 2026-09-03, until both branches
+    were opened as pull requests by hand on 2026-11-21; the jobs filed the
+    next pair, #2014 and #2015, within two days. The setting is Settings →
     Actions → General → Workflow permissions. Until it is on, generated
     facts go stale quietly and someone has to notice.
 

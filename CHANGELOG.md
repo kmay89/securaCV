@@ -124,6 +124,40 @@
   on LVGL 9.5, are compile-tested only), no timing was measured for the
   constant-time compares, and nothing was run on a device or a bench.
 
+### `curve25519-dalek` 5.1.0 in every lockfile, one Ed25519 implementation in the kernel's, and `npm audit` passes in the Vision app again
+
+- **RUSTSEC-2026-0620 is fixed by bumps** (2026-11-29, x86_64: the AVX-512
+  backend of `curve25519-dalek` 1.1.0 to 5.0.0 could compute a scalar
+  multiplication on an attacker-chosen point wrongly). `curve25519-dalek`
+  5.0.0 → 5.1.0 in the kernel's lockfile and in `desktop/src-tauri`,
+  `desktop-lab/src-tauri`, `desktop/flash-engine`, `tvos/witness-core` and
+  `household`. The kernel's lockfile also carried 4.1.3 under `c2pa` 0.92.2
+  (the optional `c2pa-export` feature); `c2pa` 0.92.5 is on
+  `ed25519-dalek` 3, so `ed25519-dalek` 2.2.0, `curve25519-dalek` 4.1.3,
+  `ed25519` 2.2.3 and `fiat-crypto` 0.2.9 leave it, and `zip` moves 9.5.1 →
+  9.9.0 with `zlib-rs` 0.6.9 because `c2pa` 0.92.4 onward requires it. No
+  manifest changed. The weekly `audit.yml` run on main failed on it on
+  2026-11-30, and a pull request that touches any lockfile is audited
+  against all seven, so no dependency update could go green until every one
+  of them moved. `SECURITY.md` Group 9 records which builds could have
+  compiled the affected backend: none this repository defines, and a local
+  build with `-C target-cpu=native` on an AVX-512 machine.
+- **`pin-project-lite` 0.2.17 → 0.2.19** in the kernel's lockfile, both
+  desktop apps' and the flash engine's: 0.2.17 was yanked, which
+  `cargo audit` prints as a warning and exits 0 over.
+- **`cross-spawn` 7.0.6 → 7.1.2 in `canary-vision/package-lock.json`.**
+  `npm audit --audit-level=high` fails there (2026-12-04) on two advisories
+  against 7.0.x, both about arguments on Windows (GHSA-ghv9-86vm-4v8m,
+  critical, and GHSA-m6qr-m48x-3xhh). It is a development dependency, under
+  `eslint`: the device API's one runtime dependency is `express`, and no
+  code of the app loads it. Only that lockfile entry changed, the same
+  change Dependabot proposes in #2031.
+- **Two documents caught up with #2017**, which moved the Home Assistant
+  app's four base images to Alpine 3.24: `docs/security/ENTERPRISE_CUSTODY.md`
+  said 3.22, and doc 32 listed the move as a decision still to make. What
+  remains there is the release: `addon-image.yml` refuses to publish new
+  bytes over 0.9.3, so its job is red on main until the app's version moves.
+
 ### Trustee keys can be wrapped at rest: `trustee keygen`, `wrap` and `pubkey`; a passphrase comes from the terminal or `--passphrase-fd`, never argv or the environment
 
 - **`break_glass trustee keygen --id ID --output F`**, run by the trustee on
