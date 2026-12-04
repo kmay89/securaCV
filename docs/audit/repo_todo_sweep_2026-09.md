@@ -5431,6 +5431,31 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   passes alone. From runs at a load average near 25 on four cores. Found by
   #2016's kernel and backoffice packages.
 
+- [ ] **CI37 [decision+code] `@tauri-apps/cli` 2.13.0 is held: its bundler
+  looks for the AppImage tools somewhere else, and every `.deb` gains a
+  prebuilt GStreamer plugin.** Read at `tauri-bundler` 2.11.0, which CLI
+  2.13.0 requires, against 2.10.6. (1) `prepare_tools()` now looks for
+  linuxdeploy at
+  `<cache>/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage`
+  and the plugin at
+  `<cache>/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage`,
+  copies both and `AppRun` to `<out>/bundle/appimage/tools/`, and zeroes the
+  magic bytes on that copy, not on the cached file. `pin-appimage-tools`
+  would place two of its three tools where the bundler no longer looks, so
+  the bundler would download its own (the plugin from the moving
+  `continuous` release), and `pin.sh verify`'s search would also find the
+  tool AppImages under `tools/`. (2) Every `.deb` bundle downloads a prebuilt
+  `libgsttauriasset-x86_64.so` (`tauri-apps/tauri-gstreamer-plugin`,
+  `gst-plugin-tauri-v0.0.2`, its sha256 compiled into the bundler) and ships
+  it under `usr/lib/<product>/gstreamer-1.0/`. Both apps build a `.deb`.
+  Decide whether the packages ship that binary, which the license notices do
+  not list, or the `.deb` target changes. Then rework `pin.sh` for the new
+  layout, add 2.13.0 to `tauri-cli-read-at` and prove both apps with the
+  build-only dispatches. Until then `test_pin_appimage_tools.py` keeps
+  Dependabot's two bumps red (#2000, #1998), as it is meant to. From the two
+  crate sources on crates.io; nothing was built. Found reading for #2000
+  (2026-12-04).
+
 ---
 
 ## Canonical ledgers (do not duplicate — point here)

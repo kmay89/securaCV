@@ -40,6 +40,10 @@
   on its own, which does not compile there. `.github/dependabot.yml` now
   ignores minor and major releases of it for `desktop-lab/src-tauri`, with
   the reason beside the rule; patch releases still come.
+- **One backlog item filed: CI37.** `@tauri-apps/cli` 2.13.0 (#2000, #1998)
+  stays held: its bundler looks for the AppImage tools in a new place, and
+  every `.deb` would ship a prebuilt GStreamer plugin the notices do not
+  list. The item states the decision and the rework that follows it.
 
 ### adapter_host refuses a replayable webhook, export_verify says when its verdict is only self-consistent, the hub roll-call keeps a displaced Canary's pin, the Flasher keeps its secrets inside your account, both desktop apps judge the host they dial, the backoffice's re-checks answer to the sign-in's lock and its edges hold, the Improv glue drops a link once, the firmware host tests gain sanitized lanes, canary-wap refuses a Chirp send and a Tuning Lab body it cannot read, and the Lab's voice board plays (#2016, wave 27)
 
