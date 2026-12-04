@@ -27,6 +27,7 @@ on:
       - "src/api/mod.rs"
       - "src/adapter/webhook.rs"
       - ".github/workflows/fuzz.yml"
+      - ".github/scripts/touch-own-crates.sh"
   push:
     branches: [ "main" ]
     # Identical to the pull_request list above (CI.md R6) — including this
@@ -42,6 +43,7 @@ on:
       - "src/api/mod.rs"
       - "src/adapter/webhook.rs"
       - ".github/workflows/fuzz.yml"
+      - ".github/scripts/touch-own-crates.sh"
   schedule:
     # 04:20 UTC daily — the hunt runs while nobody is waiting on it.
     - cron: "20 4 * * *"
@@ -88,6 +90,15 @@ jobs:
             ~/.cargo/git
             fuzz/target
           key: fuzz-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'fuzz/Cargo.toml') }}
+      - name: Rebuild our own crates from this checkout
+        # The cache above holds fuzz/target whole: the instrumented kernel and
+        # every target, as some earlier run built them. Cargo judges a path
+        # crate by file times, so a cache saved after this job's checkout is
+        # newer than these sources, and cargo would fuzz that run's build in
+        # place of this tree's (RELEASE_LESSONS 2026-12-04; CI.md R13). The
+        # third-party crates stay cached; ours are rebuilt, as they were on
+        # every run already.
+        run: bash .github/scripts/touch-own-crates.sh
       - name: Install cargo-fuzz
         run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --locked
       - name: Build every target
@@ -142,6 +153,15 @@ jobs:
             ~/.cargo/git
             fuzz/target
           key: fuzz-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'fuzz/Cargo.toml') }}
+      - name: Rebuild our own crates from this checkout
+        # The cache above holds fuzz/target whole: the instrumented kernel and
+        # every target, as some earlier run built them. Cargo judges a path
+        # crate by file times, so a cache saved after this job's checkout is
+        # newer than these sources, and cargo would fuzz that run's build in
+        # place of this tree's (RELEASE_LESSONS 2026-12-04; CI.md R13). The
+        # third-party crates stay cached; ours are rebuilt, as they were on
+        # every run already.
+        run: bash .github/scripts/touch-own-crates.sh
       - name: Install cargo-fuzz
         run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --locked
       - name: Fuzz each target, seeded

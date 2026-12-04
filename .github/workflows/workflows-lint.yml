@@ -52,6 +52,12 @@ on:
       # (a Dependabot lockfile PR) runs it.
       - 'desktop/package-lock.json'
       - 'desktop-lab/package-lock.json'
+      # ci_policy_check.py's R13 reads the manifest of every crate a
+      # rust-cache `workspaces:` entry names, and of each crate those take by
+      # path. A path dependency added from outside a cached crate's directory
+      # binds that crate's job to the rule, and has to fail on the pull
+      # request that adds it, not on the next one that edits a workflow.
+      - '**/Cargo.toml'
   pull_request:
     branches: [main]
     paths:
@@ -93,6 +99,12 @@ on:
       # (a Dependabot lockfile PR) runs it.
       - 'desktop/package-lock.json'
       - 'desktop-lab/package-lock.json'
+      # ci_policy_check.py's R13 reads the manifest of every crate a
+      # rust-cache `workspaces:` entry names, and of each crate those take by
+      # path. A path dependency added from outside a cached crate's directory
+      # binds that crate's job to the rule, and has to fail on the pull
+      # request that adds it, not on the next one that edits a workflow.
+      - '**/Cargo.toml'
 
 permissions:
   contents: read

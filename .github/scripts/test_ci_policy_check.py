@@ -21,6 +21,11 @@ and below may keep saying `runs-on: ubuntu-latest`; its cases pin every place
 a runner can be named, what does not count (comments, step scripts, pinned
 labels), the exemption, that an exemption whose file no longer names the
 label is refused (by the same reading), and that main() really runs it.
+R13 (our own crates are rebuilt after a cargo cache restore) reads two things
+outside the workflow: the manifests, for which cached crate takes a path crate
+from outside its own directory, and the job's matrix, for a templated
+directory. Its cases build a small tree of crates, pin both readings, pin
+"the very next step", and hold the rule to the job that raced on 2026-11-25.
 Last, CI.md's rule table is held to the rules this checker's docstring names:
 one row each, in numeric order, so a new rule cannot live only in the checker.
 """
@@ -32,6 +37,8 @@ import sys
 import tempfile
 import textwrap
 import unittest
+
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -715,6 +722,273 @@ class R11FloatingRunner(unittest.TestCase):
         for name in policy.get("ubuntu_latest_ok") or []:
             self.assertTrue(
                 os.path.exists(os.path.join(cpc.WORKFLOWS_DIR, name)), name)
+
+
+class R13OwnCratesAfterACacheRestore(unittest.TestCase):
+    """A cargo build cache that holds this repository's own crates is followed,
+    as the very next step, by .github/scripts/touch-own-crates.sh.
+
+    The tree: `apps/app` takes `lib` by path from outside its own directory,
+    and `lib` takes `core` the same way; `solo` takes nothing; `nest` keeps
+    its path crate inside itself, where rust-cache drops the build."""
+
+    CACHE = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+    TOUCH = "bash .github/scripts/touch-own-crates.sh"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self._crate("apps/app", '[dependencies]\nlib = { path = "../../lib" }\nserde = "1"\n')
+        self._crate("lib", '[dependencies.core]\npath = "../core"\n')
+        self._crate("core")
+        self._crate("solo", '[dependencies]\nserde = { version = "1", features = ["derive"] }\n')
+        self._crate("nest", '[dependencies]\ninner = { path = "inner" }\n')
+        self._crate("nest/inner")
+
+    def _crate(self, rel: str, body: str = "") -> None:
+        os.makedirs(os.path.join(self.root, rel), exist_ok=True)
+        with open(os.path.join(self.root, rel, "Cargo.toml"), "w", encoding="utf-8") as f:
+            f.write(f'[package]\nname = "{os.path.basename(rel)}"\nversion = "0.1.0"\n{body}')
+
+    def _problems(self, job: str) -> list[str]:
+        jobs = yaml.safe_load(textwrap.dedent(job))
+        return cpc.check_own_crate_caches("wf.yml", jobs, self.root)
+
+    def _job(self, workspaces: str, after: str = "", matrix: str = "") -> str:
+        return f"""
+            j:
+              runs-on: ubuntu-24.04
+              timeout-minutes: 5
+              {matrix}
+              steps:
+                - uses: actions/checkout@v7
+                - uses: {self.CACHE}
+                  with:
+                    workspaces: {workspaces}
+                {after}
+                - run: cargo test
+        """
+
+    # -- the manifests ------------------------------------------------------
+
+    def test_a_path_crate_outside_the_directory_is_found_through_another(self):
+        self.assertEqual(cpc.path_crates_outside("apps/app", self.root), ["core", "lib"])
+        self.assertEqual(cpc.path_crates_outside("lib", self.root), ["core"])
+
+    def test_a_crate_with_no_path_crate_outside_it_has_none(self):
+        for crate in ("core", "solo", "nest", ".", "no/such/crate"):
+            self.assertEqual(cpc.path_crates_outside(crate, self.root), [], crate)
+
+    def test_every_table_that_can_name_a_path_is_read(self):
+        for n, body in enumerate((
+            '[dev-dependencies]\ncore = { path = "../core" }\n',
+            '[build-dependencies]\ncore = { path = "../core" }\n',
+            "[target.'cfg(unix)'.dependencies]\ncore = { path = \"../core\" }\n",
+            "[target.'cfg(windows)'.dev-dependencies.core]\npath = \"../core\"\n",
+            '[workspace.dependencies]\ncore = { path = "../core" }\n',
+            '[workspace]\nmembers = ["../core"]\n',
+        )):
+            self._crate(f"t{n}", body)
+            self.assertEqual(cpc.path_crates_outside(f"t{n}", self.root), ["core"], body)
+
+    def test_a_lib_or_bin_path_is_not_a_crate(self):
+        self._crate("tool", '[lib]\npath = "src/lib.rs"\n[[bin]]\nname = "t"\npath = "../core/main.rs"\n')
+        self.assertEqual(cpc.path_crates_outside("tool", self.root), [])
+
+    def test_a_manifest_that_does_not_parse_binds_the_rule(self):
+        self._crate("broken", "[dependencies\n")
+        self.assertEqual(cpc.path_crates_outside("broken", self.root),
+                         ["broken/Cargo.toml (does not parse)"])
+
+    # -- the rule -----------------------------------------------------------
+
+    def test_a_cache_that_keeps_our_own_crates_needs_the_touch(self):
+        probs = self._problems(self._job("apps/app -> target"))
+        self.assertEqual(len(probs), 1, probs)
+        for needle in ("R13", "`j`", "`apps/app` takes `core`, `lib` by path",
+                       ".github/scripts/touch-own-crates.sh"):
+            self.assertIn(needle, probs[0])
+
+    def test_the_touch_as_the_next_step_satisfies_it(self):
+        self.assertEqual(self._problems(self._job(
+            "apps/app -> target", after=f"- run: {self.TOUCH}")), [])
+
+    def test_the_touch_must_be_the_very_next_step(self):
+        # A release builds through an action, so "before the first cargo
+        # command" cannot be read from the run blocks; "nothing in between"
+        # can. Here a build sits between the restore and the touch.
+        probs = self._problems(f"""
+            j:
+              steps:
+                - uses: {self.CACHE}
+                  with: {{workspaces: "apps/app -> target"}}
+                - run: cargo check
+                - run: {self.TOUCH}
+        """)
+        self.assertEqual(len(probs), 1, probs)
+
+    def test_a_cache_restored_by_the_last_step_has_no_next_step(self):
+        probs = self._problems(f"""
+            j:
+              steps:
+                - uses: {self.CACHE}
+                  with: {{workspaces: "apps/app -> target"}}
+        """)
+        self.assertEqual(len(probs), 1, probs)
+
+    def test_a_cache_that_keeps_none_of_ours_is_left_alone(self):
+        for workspaces in ("solo -> target", "core -> target", "nest -> target", ". -> target"):
+            self.assertEqual(self._problems(self._job(workspaces)), [], workspaces)
+        # no `workspaces:` at all is the repository root: nothing is outside it
+        self.assertEqual(self._problems(f"""
+            j:
+              steps:
+                - uses: {self.CACHE}
+                - run: cargo test
+        """), [])
+
+    def test_every_workspace_line_is_read(self):
+        probs = self._problems(f"""
+            j:
+              steps:
+                - uses: {self.CACHE}
+                  with:
+                    workspaces: |
+                      solo -> target
+                      lib -> target
+                - run: cargo test
+        """)
+        self.assertEqual(len(probs), 1, probs)
+        self.assertIn("`lib` takes `core` by path", probs[0])
+
+    def test_a_matrix_directory_is_expanded(self):
+        template = "${{ matrix.crate }} -> target"
+        probs = self._problems(self._job(
+            template, matrix="strategy: {matrix: {crate: [core, lib, solo]}}"))
+        self.assertEqual(len(probs), 1, probs)
+        self.assertIn("`lib` takes `core` by path", probs[0])
+        self.assertNotIn("`solo`", probs[0])
+        self.assertEqual(self._problems(self._job(
+            template, matrix="strategy: {matrix: {crate: [core, solo]}}")), [])
+        # a value an `include` entry gives counts as well
+        probs = self._problems(self._job(
+            "apps/${{ matrix.name }} -> target",
+            matrix="strategy: {matrix: {os: [linux], include: [{os: linux, name: app}]}}"))
+        self.assertEqual(len(probs), 1, probs)
+
+    def test_a_directory_it_cannot_resolve_binds_the_rule(self):
+        for workspaces in ("${{ inputs.dir }} -> target", "${{ matrix.crate }} -> target"):
+            probs = self._problems(self._job(workspaces))
+            self.assertEqual(len(probs), 1, workspaces)
+            self.assertIn("cannot resolve", probs[0])
+
+    def test_a_cached_target_directory_holds_everything(self):
+        def job(paths: str, action: str = "actions/cache@v6", after: str = "") -> str:
+            return f"""
+                j:
+                  steps:
+                    - uses: {action}
+                      with:
+                        path: |
+                          {paths}
+                        key: k
+                    {after}
+                    - run: cargo +nightly fuzz build
+            """
+        for paths in ("fuzz/target", "target", "~/.cargo/registry\n                          fuzz/target/",
+                      "desktop/src-tauri/target/debug/deps", "target/**"):
+            probs = self._problems(job(paths))
+            self.assertEqual(len(probs), 1, paths)
+            self.assertIn("a cargo target directory", probs[0])
+        self.assertEqual(len(self._problems(job("fuzz/target", "actions/cache/restore@v6"))), 1)
+        self.assertEqual(self._problems(job("fuzz/target", after=f"- run: {self.TOUCH}")), [])
+        # a registry, a tool's binary, a name that only starts with the word,
+        # a line that takes a directory OUT of the cache, and a save alone
+        for paths in ("~/.cargo/registry", "~/.cargo/bin/cargo-fuzz", "desktop/target-notes",
+                      "~/.cargo/registry\n                          !fuzz/target"):
+            self.assertEqual(self._problems(job(paths)), [], paths)
+        self.assertEqual(self._problems(job("fuzz/target", "actions/cache/save@v6")), [])
+
+    def test_a_cache_told_to_keep_the_workspace_crates_holds_them(self):
+        for value in ("true", "'true'", "True"):
+            probs = self._problems(f"""
+                j:
+                  steps:
+                    - uses: {self.CACHE}
+                      with:
+                        workspaces: solo -> target
+                        cache-workspace-crates: {value}
+                    - run: cargo test
+            """)
+            self.assertEqual(len(probs), 1, value)
+            self.assertIn("cache-workspace-crates", probs[0])
+        self.assertEqual(self._problems(f"""
+            j:
+              steps:
+                - uses: {self.CACHE}
+                  with: {{workspaces: "solo -> target", cache-workspace-crates: "false"}}
+                - run: cargo test
+        """), [])
+
+    # -- the repository -----------------------------------------------------
+
+    def _real_jobs(self, name: str) -> dict:
+        with open(os.path.join(cpc.WORKFLOWS_DIR, name), encoding="utf-8") as f:
+            return yaml.safe_load(f)["jobs"]
+
+    def test_the_rule_binds_the_job_that_raced(self):
+        # desktop-hub-core.yml's src-tauri job, 2026-11-25: its `cargo test`
+        # linked the hub-io main's run had compiled 13 seconds after this
+        # job's checkout. If the rule stops seeing that job (a renamed input,
+        # a moved crate), it has stopped guarding anything.
+        spec = self._real_jobs("desktop-hub-core.yml")["tauri-crate-check"]
+        whys = [cpc.own_crates_in_cache(step, spec) for step in spec["steps"]]
+        bound = [w for w in whys if w]
+        self.assertEqual(len(bound), 1, whys)
+        for crate in ("`desktop/hub-core`", "`desktop/hub-io`", "`desktop/flash-engine`"):
+            self.assertIn(crate, bound[0])
+        after = spec["steps"][whys.index(bound[0]) + 1]
+        self.assertIn(cpc.TOUCH_OWN_CRATES, after["run"])
+
+    def test_the_rule_binds_both_releases_and_the_fuzz_build(self):
+        for name, job in (("desktop-flasher-release.yml", "build"),
+                          ("desktop-release.yml", "build"),
+                          ("desktop-lab-check.yml", "lab-crate-check"),
+                          ("fuzz.yml", "seeds"), ("fuzz.yml", "hunt")):
+            spec = self._real_jobs(name)[job]
+            self.assertTrue(any(cpc.own_crates_in_cache(s, spec) for s in spec["steps"]),
+                            f"{name}:{job}")
+
+    def test_the_script_the_rule_names_exists(self):
+        self.assertTrue(os.path.isfile(os.path.join(cpc.REPO_ROOT, cpc.TOUCH_OWN_CRATES)))
+
+    def test_a_manifest_edit_runs_the_workflow_that_runs_this_rule(self):
+        # The rule reads manifests. A path dependency added from outside a
+        # cached crate's directory binds that crate's job, and has to fail on
+        # the pull request that adds it (CI.md: a filtered test lists every
+        # file it reads outside its own trees).
+        with open(os.path.join(cpc.WORKFLOWS_DIR, "workflows-lint.yml"), encoding="utf-8") as f:
+            wf = yaml.safe_load(f)
+        triggers = wf.get("on", wf.get(True, {}))  # PyYAML reads a bare `on` as True
+        for event in ("push", "pull_request"):
+            self.assertIn("**/Cargo.toml", triggers[event]["paths"], event)
+
+    def test_check_workflow_runs_the_rule(self):
+        probs = _problems("""
+            on: {workflow_dispatch: {}}
+            permissions: {contents: read}
+            jobs:
+              j:
+                runs-on: ubuntu-latest
+                timeout-minutes: 5
+                steps:
+                  - uses: actions/checkout@v7
+                  - uses: actions/cache@v6
+                    with: {path: fuzz/target, key: k}
+                  - run: cargo build
+        """)
+        self.assertTrue(any("R13" in p and "`j`" in p for p in probs), probs)
 
 
 class CIMdNamesEveryRule(unittest.TestCase):

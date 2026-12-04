@@ -31,6 +31,7 @@ on:
       - 'desktop/flash-engine/**'
       - 'desktop/hub-core/**'
       - '.github/workflows/desktop-lab-check.yml'
+      - '.github/scripts/touch-own-crates.sh'
   pull_request:
     branches: [ main ]
     paths:
@@ -42,6 +43,7 @@ on:
       - 'desktop/flash-engine/**'
       - 'desktop/hub-core/**'
       - '.github/workflows/desktop-lab-check.yml'
+      - '.github/scripts/touch-own-crates.sh'
 
 # Read-only token: this workflow only checks out and runs cargo — it needs
 # nothing else.
@@ -88,6 +90,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop-lab/src-tauri -> target
+      - name: Rebuild our own crates from this checkout
+        # The Lab takes flash-engine (and through it hub-core) by path from
+        # outside its own directory, so the cache above keeps their builds.
+        # Cargo judges a path crate by file times: a cache another run saved
+        # after this job's checkout is newer than these sources, and cargo
+        # would link that run's crates and compile nothing. The Flasher's
+        # check failed that way on 2026-11-25 (RELEASE_LESSONS 2026-12-04;
+        # CI.md R13).
+        run: bash .github/scripts/touch-own-crates.sh
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
