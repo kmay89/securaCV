@@ -674,7 +674,7 @@ pub fn fuzz_handle_connection(bytes: &[u8]) {
             auth,
             rate_limit: None,
             buckets: Mutex::new(HashMap::new()),
-            seen_nonces: Mutex::new(HashMap::new()),
+            seen: Mutex::new(HashMap::new()),
         };
         let _ = handle_connection(Peer(bytes), &shared);
         drop(shared);
