@@ -3,13 +3,17 @@
 #
 #   pin.sh place                 download each row, check its sha256, chmod +x,
 #                                and put it in tauri-bundler's tools directory
-#                                under the row's name; export LDAI_RUNTIME_FILE
-#   pin.sh verify <project-path> after `tauri build`: each tool still hashes to
-#                                what the bundle leaves (linuxdeploy carries the
-#                                bundler's own 3-byte mark, so the bundler read
-#                                THIS directory), and every .AppImage under
-#                                <project-path>/src-tauri/target carries the
-#                                pinned runtime's Build ID
+#                                under the row's name (one subdirectory deep at
+#                                most, as the bundler caches it); export
+#                                LDAI_RUNTIME_FILE
+#   pin.sh verify <project-path> after `tauri build`: each placed tool still
+#                                hashes to its pin; the copy the bundle ran from
+#                                (<project-path>/src-tauri/target/*/bundle/
+#                                appimage/tools/<file>) hashes to the row's
+#                                after-sha, linuxdeploy's carrying the bundler's
+#                                own 3-byte mark, so the bundler read THIS
+#                                directory; and every .AppImage there carries
+#                                the pinned runtime's Build ID
 #
 # A third argument names another pins table; only the tests pass one. Why this
 # exists: action.yml and .github/RELEASE_LESSONS.md 2026-11-04 (c).
@@ -26,7 +30,8 @@ if [ "$(uname -m)" != "x86_64" ]; then
   exit 1
 fi
 
-# tauri-bundler's tools directory (linuxdeploy.rs): dirs::cache_dir()/tauri,
+# tauri-bundler's tools directory (tools_directory() in bundle/linux/mod.rs,
+# called from linuxdeploy.rs): dirs::cache_dir()/tauri,
 # which is $XDG_CACHE_HOME when that is an absolute path and $HOME/.cache
 # otherwise. bundle.useLocalToolsDir would move it under the cargo target dir;
 # neither app's tauri.conf.json sets it, and verify fails if the bundler looked
@@ -43,8 +48,10 @@ rows() {
   while read -r name sha after url extra; do
     case "$name" in ''|'#'*) continue ;; esac
     if ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || ! [[ "$after" =~ ^([0-9a-f]{64}|=)$ ]] \
-       || ! [[ "$url" == https://* ]] || [ -n "$extra" ] || [[ "$name" == */* ]]; then
-      echo "::error::$table: malformed row for '$name' (want: name sha256 after-sha256-or-= https-url)" >&2
+       || ! [[ "$url" == https://* ]] || [ -n "$extra" ] \
+       || ! [[ "$name" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] \
+       || [[ "/$name/" == */../* ]] || [[ "/$name/" == */./* ]]; then
+      echo "::error::$table: malformed row for '$name' (want: name sha256 after-sha256-or-= https-url; a name is a file, or one directory and a file, under the tools directory)" >&2
       return 1
     fi
     printf '%s %s %s %s\n' "$name" "$sha" "$after" "$url"
@@ -71,7 +78,8 @@ case "$mode" in
   place)
     mkdir -p "$dest"
     while read -r name sha after url; do
-      tmp="$(mktemp "$dest/.pin-XXXXXX")"
+      mkdir -p "$(dirname "$dest/$name")"
+      tmp="$(mktemp "$(dirname "$dest/$name")/.pin-XXXXXX")"
       if ! curl -fsSL --retry 3 --retry-all-errors -o "$tmp" "$url"; then
         rm -f "$tmp"
         echo "::error::could not download $url for $name. Nothing was placed for it, so this step stops the bundle rather than let tauri-bundler fetch its own copy."
@@ -105,25 +113,49 @@ case "$mode" in
       exit 1
     fi
     fail=0
+    # The bundler copies each tool it uses into a per-build directory and
+    # marks only that copy (tauri 2.13: prepare_tools() writes the cache once
+    # and never again), so the cache must still be exactly what was placed,
+    # and the copies are what prove which bytes the bundle ran.
     while read -r name sha after url; do
       f="$dest/$name"
-      want="$sha"
-      [ "$after" = "=" ] || want="$after"
       if [ ! -f "$f" ]; then
         echo "::error::$name is gone from $dest after the bundle."
         fail=1
         continue
       fi
       got="$(sha_of "$f")"
-      if [ "$got" = "$want" ]; then
-        echo "ok $name (sha256 $got)"
-      elif [ "$after" != "=" ] && [ "$got" = "$sha" ]; then
-        echo "::error::$name is byte-for-byte as placed: tauri-bundler never ran prepare_tools() on $dest (it zeroes bytes 8-10 of the linuxdeploy it uses), so this AppImage was bundled with tools from somewhere else. Did the tools directory move (bundle.useLocalToolsDir, a CLI bump)?"
-        fail=1
+      if [ "$got" = "$sha" ]; then
+        echo "ok $name (sha256 $got, as placed)"
       else
-        echo "::error::$name in $dest has sha256 $got after the bundle, not $want: something other than the bundler's own mark changed it."
+        echo "::error::$name in $dest has sha256 $got after the bundle, not the pinned $sha: something changed the cached tool."
         fail=1
       fi
+      [ "$name" = "$runtime_name" ] && continue  # appimagetool reads it in place
+      want="$sha"
+      [ "$after" = "=" ] || want="$after"
+      base="${name##*/}"
+      copies=()
+      if [ -d "$project/src-tauri/target" ]; then
+        mapfile -t copies < <(find "$project/src-tauri/target" -type f -path "*/bundle/appimage/tools/$base" | sort)
+      fi
+      if [ "${#copies[@]}" -eq 0 ]; then
+        echo "::error::the bundle left no copy of $base under $project/src-tauri/target/*/bundle/appimage/tools: tauri-bundler did not run prepare_tools() the way pins.txt was read for (a CLI older than 2.13, or the bundle step did not run)."
+        fail=1
+        continue
+      fi
+      for c in "${copies[@]}"; do
+        got="$(sha_of "$c")"
+        if [ "$got" = "$want" ]; then
+          echo "ok $c (sha256 $got, the bundle ran the pinned $base)"
+        elif [ "$after" != "=" ] && [ "$got" = "$sha" ]; then
+          echo "::error::$c is byte-for-byte the download, without the 3-byte mark tauri-bundler's prepare_tools() puts on the linuxdeploy it runs: something other than the bundler put it there."
+          fail=1
+        else
+          echo "::error::$c has sha256 $got, not $want: the bundle ran a $base that is not the pinned one, so the bundler did not read $dest (bundle.useLocalToolsDir, a CLI that moved its cache paths?)."
+          fail=1
+        fi
+      done
     done <<< "$table_rows"
     want_id="$(build_id "$dest/$runtime_name")"
     if [ -z "$want_id" ]; then
@@ -132,7 +164,10 @@ case "$mode" in
     fi
     images=()
     if [ -d "$project/src-tauri/target" ]; then
-      mapfile -t images < <(find "$project/src-tauri/target" -type f -path '*/bundle/appimage/*.AppImage' | sort)
+      # Not the tools/ beside them: linuxdeploy and its plugin are AppImages
+      # too, with runtimes of their own (find's -path lets * cross a slash).
+      mapfile -t images < <(find "$project/src-tauri/target" -type f -path '*/bundle/appimage/*.AppImage' \
+                              -not -path '*/bundle/appimage/tools/*' | sort)
     fi
     if [ "${#images[@]}" -eq 0 ]; then
       echo "::error::no .AppImage under $project/src-tauri/target/*/bundle/appimage, so there is nothing to verify the runtime of."

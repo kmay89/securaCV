@@ -13,6 +13,13 @@ any platform.
 > same shape (symptom → cause → fix → applies-to), and generalize it to the
 > other app targets rather than fixing only the one that broke.
 
+## 2026-12-04 — A Tauri CLI minor moved the bundler's tool cache, and the pins would have stopped pinning
+
+- **Symptom:** Dependabot's `@tauri-apps/cli` 2.12.5 → 2.13.0 bump (#1998, #2000) failed only `CI policy`: `test_pin_appimage_tools.py` said 2.13.0 is not a version `pins.txt`'s names were read at. Every build job was green, because PR runs never bundle an AppImage.
+- **Cause:** 2.13.0 rewrote `prepare_tools()` in `linuxdeploy.rs`. It caches linuxdeploy at `linuxdeploy-07333c6-<arch>/linuxdeploy-07333c6-<arch>.AppImage` and the AppImage plugin at `linuxdeploy-plugin-appimage-<arch>/linuxdeploy-plugin-appimage.AppImage` (both were flat names), copies every tool into the build's `bundle/appimage/tools/`, and runs and marks the copies, leaving the cache as downloaded. Recording the version alone would have passed the test while the pinned files sat under names the bundler no longer reads: it would have downloaded linuxdeploy and the plugin itself, the plugin from `continuous`, and the verify step (which looked for the mark on the cached linuxdeploy) would have failed every Linux release after upload.
+- **Fix:** `pins.txt` names the 2.13.0 paths (one directory deep at most; `pin.sh` refuses anything else, `..` included) and is read at 2.13.0 alone. `pin.sh verify` holds the cache to what was placed, then hashes the copies the bundle ran (`target/*/bundle/appimage/tools/<file>`), linuxdeploy's carrying the 3-byte mark, and keeps those tools out of the shipped-AppImage runtime scan. The tests model a 2.13 bundle and each failure: other tools, an unmarked copy, no copies (a pre-2.13 CLI), a path that leaves the tools directory.
+- **Applies to:** both desktop apps (one action, one table), and any pin that works by pre-placing a file where a tool looks for it. A version allow-list is a prompt to re-read the source, not a check that the names still match: diff the file between the two tags and move what moved. The proof that a real bundle reads the pins is still the release workflows' build-only dispatches.
+
 ## 2026-11-20 — A row left on "latest" as an early warning took a new major, and every firmware PR went red
 
 - **Symptom:** `Arduino CLI Build (Canary WAP)` failed on a PR that changed five strings: `canary_wap.ino:103: fatal error: mbedtls/sha256.h: No such file or directory`, with `Used platform esp32:esp32 4.0.0` at the end of the log. The same sources had built two days earlier. Nothing in the diff was near line 103.
