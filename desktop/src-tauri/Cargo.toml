@@ -12,8 +12,12 @@ authors = ["Errer Labs"]
 license = "Apache-2.0"
 repository = "https://github.com/kmay89/securaCV"
 edition = "2021"
-# Current Tauri v2 transitive dependencies require Rust 1.88 or newer.
-rust-version = "1.88"
+# The highest rust-version any package in Cargo.lock declares: 1.94 since the
+# Tauri 2.13 lockfile (tauri-plugin-dialog 2.9.0 and tauri-plugin-fs 2.8.0).
+# `cargo metadata --locked --format-version 1` prints each package's, and
+# the lockfile is the authority: when a bump raises it, cargo names the
+# package that needs more and this line follows.
+rust-version = "1.94"
 
 # The library the binary and (future) tests share.
 [lib]
