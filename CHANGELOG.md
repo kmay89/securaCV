@@ -1,6 +1,24 @@
 # Changelog
 
 ## [Unreleased]
+### Kernel, integration and app 0.9.4: the Home Assistant app ships on Alpine 3.24, and the desktop apps' AppImage pins follow tauri-bundler 2.13
+
+- **The Home Assistant app's image moves to Alpine 3.24 under its own
+  version.** The base move from #2017 (GStreamer 1.28, SQLite 3.53, Python
+  3.14, jq 1.8.2; security support to 2028-06-01) had sat under Unreleased,
+  and `addon-image.yml` rightly refused to push it over the published 0.9.3.
+  The kernel, the integration and the app move to 0.9.4 together
+  (`scripts/bump_version.sh`), so the Supervisor offers the new image as an
+  update.
+- **The AppImage tools stay pinned on @tauri-apps/cli 2.13.0.** 2.13.0 caches
+  linuxdeploy and the AppImage plugin in directories of their own and runs
+  copies it makes in the build's `bundle/appimage/tools/`. `pins.txt` names
+  the new paths, and `pin.sh verify` proves the copies the bundle ran, not the
+  cache (`.github/RELEASE_LESSONS.md`, 2026-12-04).
+- **The Lab's libloading stays on the tray crate's 0.7 line.** Dependabot
+  skips its newer lines for `desktop-lab/src-tauri`, with the reason beside
+  the rule.
+
 ### canary-wap reads each POST body by its own members and refuses a Chirp TTL, a Beacon pairing and a mesh hash it cannot honor, four secret compares go through a constant-time helper, the setup doors log what they refused, the Vision app keeps to its CSP, the dash sheet, the watch's boot log and the splash wordmark follow their glass, the Lab's bench keeps an erase, and the 7-inch frame's words, the build matrix's claims and the parity plan are held to what they rest on (#2013, wave 26)
 
 - **canary-wap reads a POST body by its own members (F469, F470; F459's code

@@ -5,18 +5,21 @@ Run:  python3 -m unittest discover -s .github/scripts -p 'test_pin_appimage_tool
 
 .github/actions/pin-appimage-tools puts sha256-pinned copies of the tools
 tauri-bundler would download (AppRun, linuxdeploy, the linuxdeploy AppImage
-plugin) in its tools directory, under the names prepare_tools() looks for, and
-a pinned AppImage runtime where appimagetool is told to find it. These tests
-hold four things:
+plugin) in its tools directory, under the paths prepare_tools() looks for, and
+a pinned AppImage runtime where appimagetool is told to find it. From tauri
+2.13 the bundler copies each tool into the build's bundle/appimage/tools/ and
+runs (and marks) the copies, so verify reads those. These tests hold four
+things:
 
   - pins.txt names exactly the files the bundler looks for, from dated (never
     `continuous`) URLs, each with a sha256;
   - the tauri CLI both lockfiles install is a version those names were read
     at (pins.txt `tauri-cli-read-at`), so a CLI bump fails here until someone
     re-reads linuxdeploy.rs at the new tag;
-  - pin.sh, run with a stand-in curl, places each file under its name,
-    executable, refuses a download whose hash differs, and after a bundle
-    tells a bundle that used the files from one that did not;
+  - pin.sh, run with a stand-in curl, places each file under its path,
+    executable, refuses a download whose hash differs or a path that leaves
+    the tools directory, and after a bundle tells a bundle that ran the
+    pinned files from one that did not;
   - both release workflows run the pin immediately before, and the verify
     immediately after, every tauri-action step a Linux leg can take.
 
@@ -52,15 +55,17 @@ RELEASES = {
 
 # What prepare_tools() in tauri-bundler's linuxdeploy.rs looks for and
 # fetches, for arch x86_64 (tools_arch = the target triple's first field),
-# read at the versions pins.txt names: (placed name, upstream asset path).
+# read at the versions pins.txt names: (placed path, upstream asset path).
+LINUXDEPLOY = "linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage"
+PLUGIN = "linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
 BUNDLER_FILES = {
     "AppRun-x86_64":
         "tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64",
-    "linuxdeploy-07333c6-x86_64.AppImage":
+    LINUXDEPLOY:
         "tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/"
         "linuxdeploy-x86_64.AppImage",
     # The bundler fetches this one from `continuous`; pinned to a dated tag.
-    "linuxdeploy-plugin-appimage.AppImage":
+    PLUGIN:
         "linuxdeploy/linuxdeploy-plugin-appimage/releases/download/*/"
         "linuxdeploy-plugin-appimage-x86_64.AppImage",
 }
@@ -133,10 +138,10 @@ class PinsTable(unittest.TestCase):
                          r"[^/]+/runtime-x86_64$")
 
     def test_only_linuxdeploy_changes_in_the_bundle(self):
-        # prepare_tools() zeroes bytes 8-10 of linuxdeploy (its AppImage
-        # magic) and writes nothing else of these files.
+        # prepare_tools() zeroes bytes 8-10 of the linuxdeploy copy it runs
+        # (its AppImage magic) and copies the others unchanged.
         changed = {r[0] for r in self.rows if r[2] != "="}
-        self.assertEqual(changed, {"linuxdeploy-07333c6-x86_64.AppImage"})
+        self.assertEqual(changed, {LINUXDEPLOY})
         ld = [r for r in self.rows if r[2] != "="][0]
         self.assertNotEqual(ld[1], ld[2])
 
@@ -146,9 +151,8 @@ class TheCliIsOneTheNamesWereReadAt(unittest.TestCase):
         self.read_at, _ = read_pins()
 
     def test_read_at_is_a_list_of_versions(self):
-        # Today 2.12.3 and 2.12.4: linuxdeploy.rs is byte-identical at both
-        # tags, so the lockfiles pass at either (2.12.3 now; #1907/#1908 move
-        # them to 2.12.4).
+        # Today 2.13.0 alone: 2.13.0 moved linuxdeploy and the plugin into
+        # directories of their own, so the 2.12 names are not these paths.
         self.assertTrue(self.read_at)
         for v in self.read_at:
             self.assertRegex(v, r"^\d+\.\d+\.\d+$")
@@ -168,9 +172,9 @@ class TheCliIsOneTheNamesWereReadAt(unittest.TestCase):
 
     def test_an_unread_version_fails_and_a_read_one_passes(self):
         with tempfile.TemporaryDirectory() as d:
-            for v in ("2.12.3", "2.12.4", "2.12.5"):
+            for v in ("2.13.0",):
                 self.assertEqual(unread_cli(self._lock(d, v), self.read_at), [], v)
-            for v in ("2.12.6", "2.13.0", "2.12.2"):
+            for v in ("2.12.5", "2.13.1", "2.14.0"):
                 probs = unread_cli(self._lock(d, v), self.read_at)
                 self.assertEqual(len(probs), 2, (v, probs))
                 self.assertIn(f"@tauri-apps/cli-v{v}", probs[0])
@@ -244,10 +248,10 @@ class PinScript(unittest.TestCase):
             for name, asset, after, url in (
                 ("AppRun-x86_64", "AppRun-x86_64", "=",
                  "https://example.invalid/apprun-old/AppRun-x86_64"),
-                ("linuxdeploy-07333c6-x86_64.AppImage", "linuxdeploy-x86_64.AppImage",
+                (LINUXDEPLOY, "linuxdeploy-x86_64.AppImage",
                  self.ld_after,
                  "https://example.invalid/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage"),
-                ("linuxdeploy-plugin-appimage.AppImage",
+                (PLUGIN,
                  "linuxdeploy-plugin-appimage-x86_64.AppImage", "=",
                  "https://example.invalid/1-alpha/linuxdeploy-plugin-appimage-x86_64.AppImage"),
                 (RUNTIME, "runtime-x86_64", "=",
@@ -279,16 +283,29 @@ class PinScript(unittest.TestCase):
         return subprocess.run(["bash", PIN_SH, *args], env=env, capture_output=True,
                               text=True, check=False)
 
-    def bundle(self, *, mark: bool = True, runtime: str | None = None) -> str:
-        """What a tauri build leaves: the dd mark on linuxdeploy, and an
-        AppImage that is a runtime with a filesystem appended."""
-        if mark:
-            p = os.path.join(self.tools, "linuxdeploy-07333c6-x86_64.AppImage")
-            with open(p, "r+b") as f:
-                f.seek(8)
-                f.write(b"\0\0\0")
+    def bundle(self, *, copies: bool = True, mark: bool = True,
+               pinned: bool = True, runtime: str | None = None) -> str:
+        """What a tauri 2.13 build leaves: a copy of each tool in
+        bundle/appimage/tools (the linuxdeploy copy carrying the dd mark),
+        the cache untouched, and an AppImage that is a runtime with a
+        filesystem appended. pinned=False is a bundler that ran tools from
+        somewhere else; copies=False one that never ran prepare_tools()."""
         out = os.path.join(self.project, "src-tauri", "target", "release", "bundle", "appimage")
         os.makedirs(out, exist_ok=True)
+        if copies:
+            tools = os.path.join(out, "tools")
+            os.makedirs(tools, exist_ok=True)
+            for rel in ("AppRun-x86_64", LINUXDEPLOY, PLUGIN):
+                dst = os.path.join(tools, os.path.basename(rel))
+                if pinned:
+                    shutil.copyfile(os.path.join(self.tools, rel), dst)
+                else:
+                    with open(dst, "wb") as f:
+                        f.write(b"a continuous build of " + rel.encode())
+            if mark and pinned:
+                with open(os.path.join(tools, os.path.basename(LINUXDEPLOY)), "r+b") as f:
+                    f.seek(8)
+                    f.write(b"\0\0\0")
         img = os.path.join(out, "App_1.0.0_amd64.AppImage")
         with open(runtime or self.runtime, "rb") as src, open(img, "wb") as f:
             f.write(src.read() + b"hsqs" + b"\0" * 64)
@@ -302,7 +319,9 @@ class PinScript(unittest.TestCase):
             p = os.path.join(self.tools, name)
             self.assertEqual(sha(p), digest, name)
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o755, name)
-        self.assertEqual(sorted(os.listdir(self.tools)), sorted(r[0] for r in rows))
+        placed = sorted(os.path.relpath(os.path.join(d, n), self.tools)
+                        for d, _, files in os.walk(self.tools) for n in files)
+        self.assertEqual(placed, sorted(r[0] for r in rows))
         with open(self.genv, encoding="utf-8") as f:
             self.assertEqual(f.read(), f"LDAI_RUNTIME_FILE={self.tools}/{RUNTIME}\n")
 
@@ -352,17 +371,41 @@ class PinScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(f"AppImage runtime build {self.runtime_id}", r.stdout)
 
-    def test_verify_fails_when_the_bundler_never_read_the_directory(self):
+    def test_verify_fails_when_the_bundle_ran_other_tools(self):
+        self.assertEqual(self.pin("place", "", self.table).returncode, 0)
+        self.bundle(pinned=False)
+        r = self.pin("verify", self.project, self.table)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("is not the pinned one", r.stdout)
+
+    def test_verify_fails_on_an_unmarked_linuxdeploy_copy(self):
         self.assertEqual(self.pin("place", "", self.table).returncode, 0)
         self.bundle(mark=False)
         r = self.pin("verify", self.project, self.table)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("never ran prepare_tools()", r.stdout)
+        self.assertIn("without the 3-byte mark", r.stdout)
+
+    def test_verify_fails_when_the_bundle_left_no_tool_copies(self):
+        # A CLI older than 2.13 runs the cache in place and copies nothing.
+        self.assertEqual(self.pin("place", "", self.table).returncode, 0)
+        self.bundle(copies=False)
+        r = self.pin("verify", self.project, self.table)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("left no copy of", r.stdout)
+
+    def test_place_refuses_a_path_that_leaves_the_tools_directory(self):
+        for bad in ("../escape", "a/b/c", "/abs", "a/../b", "./x"):
+            table = os.path.join(self.t, "bad.txt")
+            with open(table, "w", encoding="utf-8") as f:
+                f.write(f"{bad} {'0' * 64} = https://example.invalid/x\n")
+            r = self.pin("place", "", table)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("malformed row", r.stdout + r.stderr, bad)
 
     def test_verify_fails_when_a_tool_was_replaced(self):
         self.assertEqual(self.pin("place", "", self.table).returncode, 0)
         self.bundle()
-        with open(os.path.join(self.tools, "linuxdeploy-plugin-appimage.AppImage"), "wb") as f:
+        with open(os.path.join(self.tools, PLUGIN), "wb") as f:
             f.write(b"continuous build")
         r = self.pin("verify", self.project, self.table)
         self.assertNotEqual(r.returncode, 0)

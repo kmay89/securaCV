@@ -10,8 +10,10 @@ description: >
 # appimage/linuxdeploy.rs) downloads each tool it does not find in its tools
 # directory, with no hash check, and one of them (the AppImage plugin) from
 # linuxdeploy-plugin-appimage's moving `continuous` release. Each download is
-# skipped when a file of that exact name exists, so files placed first are the
-# ones used. The appimagetool inside linuxdeploy and inside the plugin fetches
+# skipped when a file at that exact path exists, so files placed first are the
+# ones used. From tauri 2.13 the bundler caches linuxdeploy and the plugin in
+# directories of their own and runs copies it makes in the build's
+# bundle/appimage/tools/, which is where verify proves which bytes ran. The appimagetool inside linuxdeploy and inside the plugin fetches
 # the AppImage runtime, the code at the front of every shipped .AppImage, from
 # type2-runtime's `continuous` release unless LDAI_RUNTIME_FILE names a file.
 # Unpinned, a moved tag or a replaced asset would ship inside the Flasher and

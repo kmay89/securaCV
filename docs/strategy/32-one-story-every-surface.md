@@ -236,13 +236,13 @@ were not the owner's after all and are closed below.
    core major (the first error is an mbedTLS header). The PR build now
    floats on the 3.x line, so nothing is red; the port is a project with a
    decision in front of it (`firmware/PLATFORMS.md`).
-10. **Release the Home Assistant app on its new base image.** All four
-    bases, the stated Python and jq, and the CI pins moved to Alpine 3.24
-    together in #2017 (2026-12-04), and the change sits under Unreleased in
-    the app's changelog. `addon-image.yml` refuses to publish new bytes
-    over a version people already run, so its two build jobs are red on
-    main until the app's version moves past 0.9.3
-    (`scripts/bump_version.sh`). Cutting a release is the owner's.
+10. **Release the Home Assistant app on its new base image.** Done. All
+    four bases, the stated Python and jq, and the CI pins moved to Alpine
+    3.24 together in #2017 (2026-12-04), and `addon-image.yml` refused to
+    publish those bytes over 0.9.3, as it should. The kernel, the
+    integration and the app then moved to 0.9.4 together
+    (`scripts/bump_version.sh`), so the Supervisor offers the new image as
+    an update.
 11. **Let Actions open pull requests, in both repositories.** The website's
     weekly "Update everything" job builds the carry, pushes it to a branch,
     and then fails at the step that opens its pull request: on 2026-11-16

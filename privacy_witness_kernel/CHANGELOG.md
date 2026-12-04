@@ -1,5 +1,5 @@
 <!-- The Supervisor shows this file on the app's page after an update. Newest first. -->
-## Unreleased
+## 0.9.4
 
 - **The base image moves to Alpine 3.24.** The two runtime bases and both
   build stages move from 3.22 to 3.24 together (GStreamer 1.28, SQLite
