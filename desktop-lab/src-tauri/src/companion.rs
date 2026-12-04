@@ -329,7 +329,7 @@ fn tray_library_present() -> bool {
     .iter()
     // SAFETY: these are exactly the libraries tray-icon itself loads as soon
     // as the tray is built; loading one early runs nothing it would not.
-    .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
+    .any(|&name| unsafe { libloading::Library::new(name) }.is_ok())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -738,6 +738,30 @@ mod tests {
         // Present or not on this host, the probe is a bool — the panic lives
         // in the tray crate's own loader, which only runs after a `true`.
         let _ = tray_library_present();
+    }
+
+    #[test]
+    fn the_probe_and_the_tray_crate_share_one_libloading() {
+        // Cargo.toml says the probe adds no crate to the graph: it uses the
+        // libloading libappindicator-sys links. A Tauri bump can move that
+        // crate to another libloading line, and a bump of libloading alone
+        // moves only the probe; either way the lockfile then holds two.
+        let lock = include_str!("../Cargo.lock");
+        let mut held = Vec::new();
+        let mut lines = lock.lines();
+        while let Some(line) = lines.next() {
+            if line == "name = \"libloading\"" {
+                let version = lines.next().and_then(|l| l.strip_prefix("version = "));
+                held.push(version.unwrap_or("?").trim_matches('"'));
+            }
+        }
+        assert_eq!(
+            held.len(),
+            1,
+            "Cargo.lock holds libloading {held:?}. Set this crate's `libloading` \
+             requirement (Cargo.toml) to the line libappindicator-sys links and \
+             let cargo rewrite the lockfile (any cargo command without `--locked`)"
+        );
     }
 
     #[test]

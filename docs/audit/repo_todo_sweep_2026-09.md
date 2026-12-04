@@ -3959,20 +3959,6 @@ so — see D2 below.)
   `LampColorControl` do. From code; not run on a device. Found by the
   device-details design (`docs/design/device_details.md` §9).
 
-- [ ] **A135 [human] Dependabot's security update for `glib` fails on every
-  run, and its alert has no recorded answer on GitHub.** Both desktop apps'
-  lockfiles carry `glib` 0.18.5 (RUSTSEC-2024-0429, unsound) under `gtk`
-  0.18.2, which every release of `tauri`, `tao`, `wry` and `muda` still
-  requires; the fix is in `glib` 0.20 and later, which `gtk` 0.19 takes and
-  the Tauri stack does not yet, so the updater ends in
-  `security_update_not_possible` each time (seen 2026-11-21 for
-  `/desktop-lab/src-tauri`) and shows as a failed run on main. `SECURITY.md`
-  Group 8 has the reachability reading (no package in either graph but
-  `glib` names the affected type). What remains is a repository admin's:
-  dismiss the alert for both lockfiles with that reason, and drop this item
-  and the Group 8 entry when a Tauri release takes `gtk` 0.19. Found while
-  landing #1993.
-
 - [ ] **A136 [code] The Lab's native glass runs do not name the wordmark hold
   or the dash pass.** `canary-local/tests/onboard.test.js` pins
   `glass_splash_test.cpp`'s holds 1 to 8 by source text but not hold 9, the
@@ -5448,7 +5434,9 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   `libgsttauriasset-x86_64.so` (`tauri-apps/tauri-gstreamer-plugin`,
   `gst-plugin-tauri-v0.0.2`, its sha256 compiled into the bundler) and ships
   it under `usr/lib/<product>/gstreamer-1.0/`. Both apps build a `.deb`.
-  Decide whether the packages ship that binary, which the license notices do
+  The call in `debian.rs` (`copy_gst_plugin`) has no condition; an AppImage
+  takes the plugin only with `bundle.linux.appimage.bundleMediaFramework`,
+  which neither app sets, so the AppImages do not gain it. Decide whether the packages ship that binary, which the license notices do
   not list, or the `.deb` target changes. Then rework `pin.sh` for the new
   layout, add 2.13.0 to `tauri-cli-read-at` and prove both apps with the
   build-only dispatches. Until then `test_pin_appimage_tools.py` keeps

@@ -1,6 +1,64 @@
 # Changelog
 
 ## [Unreleased]
+### Both desktop apps are on Tauri 2.13, which ends the `glib` advisory; the Lab's tray probe keeps one `libloading`; the desktop apps state the Rust their lockfiles need
+
+- **Both desktop apps' lockfiles are on the Tauri 2.13 line (no backlog
+  id).** The Flasher's moved in #2033, a Dependabot bump whose text said
+  `tauri` 2.12.7: `tauri-plugin-dialog` 2.9.0 requires `tauri` ^2.13, so the
+  resolver took 2.13.0, with `wry` 0.58.2 and `tao` 0.38.0. The Lab's
+  lockfile takes the same line here (#2032's commit, carried unchanged). On
+  Linux
+  this is the GTK 3 bindings' next line for both apps: `gtk` 0.19.0,
+  `webkit2gtk` 3.1.0, `glib` 0.22.11. The macOS builds have no GTK; what
+  moves there is Tauri's own crates. The Tauri CLI, which carries the
+  bundler, stays at 2.12.5 (backlog CI37), and no pull-request check runs
+  `tauri build`, so each app's bundle was built once with that pairing by a
+  build-only release run before its lockfile landed: the AppImage and the
+  `.deb` with the pinned AppImage tools, and the macOS bundle signed and
+  notarized. Each app's debug build was also started once on a virtual X
+  display (Ubuntu 24.04, WebKitGTK 2.52.6, GTK 3.24.41): the window opened,
+  the first page rendered from the embedded frontend and showed the version
+  the app reports, and nothing was written to stderr in 30 seconds. Not run
+  by anyone: a desktop session (Wayland, a tray host, a GPU), the bundled
+  AppImage or `.deb`, a flash. Each app's next release notes should say its
+  Linux build moved to the new stack.
+- **`glib` (RUSTSEC-2024-0429) is fixed in both lockfiles (backlog A135,
+  closed).** The unsound `glib` 0.18.5 stayed while every release of Tauri's
+  Linux window stack required `gtk` 0.18. Tauri 2.13 is the first that
+  requires `gtk` 0.19, which takes `glib` 0.22, and `cargo audit` no longer
+  prints the advisory for either lockfile. `SECURITY.md` Group 8 now records
+  it as fixed and keeps the reading of why it was never reachable. Whether
+  GitHub has closed the Dependabot alert is for someone who can see the
+  repository's alerts.
+- **The Lab's tray probe keeps one `libloading` (no backlog id; #2005 is
+  the bump this does properly).** The Lab probes for the tray's library
+  before the tray crate loads it, with the `libloading` that crate links,
+  so the probe adds no crate to the graph. Tauri 2.13 moved the tray crate
+  (`libappindicator-sys` 0.10.0) from
+  `libloading` 0.7 to 0.9, which would have left the Lab's lockfile with
+  both. The Lab's requirement moves to 0.9 in the same change, with the one
+  call 0.9 no longer accepts (`&&str`) fixed. The names the tray crate tries,
+  and their order, are unchanged in 0.10.0 (read from its source), so the
+  probe still mirrors it. A new test in `companion.rs` fails when the
+  lockfile holds two; it fails on #2032's lockfile as proposed and passes
+  here. The Dependabot rule's comment no longer names a version.
+- **The desktop apps state the Rust their lockfiles need.** Both app
+  manifests said `rust-version = "1.88"` beside a comment about what Tauri's
+  dependencies require. The lockfiles already needed 1.90 before these
+  bumps (Tauri 2.12.6) and need 1.94 on 2.13 (`tauri-plugin-dialog` 2.9.0,
+  `tauri-plugin-fs` 2.8.0; read from `cargo metadata --locked`). Both now
+  say 1.94 and where the number comes from. `flash-engine` keeps 1.88,
+  which is what its own lockfile needs, with its comment corrected: it used
+  to give the apps' floor as the reason. Every workflow builds these crates
+  on stable, so no build changes.
+- **The cache-race lesson says what the build-only runs showed.**
+  `.github/RELEASE_LESSONS.md` 2026-12-04 ended on an open line: neither
+  release workflow had run with the new step. Both now have, build-only, on
+  macOS and Ubuntu. The entry says so, and what is still open: none of
+  those legs restored a cache, so the race itself is shown only by the
+  two-crate test.
+
 ### CI builds the crates of the checkout it is testing, the fuzz targets build again, and two flasher-catalog tests stop depending on which tags a clone has
 
 - **A restored build cache no longer decides what CI compiles (found
@@ -17,9 +75,10 @@
   the eight jobs that cache our own crates (Hub Core's three, the Lab's crate
   check, both desktop release builds, both fuzz jobs), and CI.md rule R13
   finds those jobs from the manifests and fails a workflow that leaves the
-  step out. Neither release workflow has run with the step yet (they build
-  on macOS and Ubuntu, and no job has run the script on macOS); the account
-  is `.github/RELEASE_LESSONS.md` 2026-12-04.
+  step out. Both release workflows have since run with the step, build-only,
+  on macOS and Ubuntu; none of those legs restored a cache, so they show the
+  step and a release build after it, not the race. The account is
+  `.github/RELEASE_LESSONS.md` 2026-12-04.
 - **The fuzz targets build again.** Wave 27 renamed the webhook listener's
   replay memory from `seen_nonces` to `seen`, and the constructor the fuzz
   harness uses (`fuzz_handle_connection`, compiled only under

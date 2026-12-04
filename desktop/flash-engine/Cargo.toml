@@ -13,9 +13,10 @@ authors = ["Errer Labs"]
 license = "Apache-2.0"
 repository = "https://github.com/kmay89/securaCV"
 edition = "2021"
-# The same floor as the two apps that build it (their Tauri 2 graph needs
-# 1.88); the engine itself uses `Option::is_none_or` (1.82) and
-# return-position `impl Trait` in traits (1.75).
+# What this crate's own Cargo.lock needs (sha2 0.11 declares 1.88); the
+# engine itself uses `Option::is_none_or` (1.82) and return-position
+# `impl Trait` in traits (1.75). The two apps that build it need more for
+# their Tauri graph: their manifests say how much.
 rust-version = "1.88"
 
 [lib]
