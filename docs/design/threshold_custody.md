@@ -59,7 +59,7 @@ G after F) → Y. S and T touch no shared format.
 ## 2. The mathematics
 
 **Group.** ristretto255 (prime order `ℓ = 2^252 + 27742317777372353535851937790883648493`)
-from `curve25519-dalek` 5.0.0. Points are the canonical 32-byte encoding;
+from `curve25519-dalek` 5.1.0. Points are the canonical 32-byte encoding;
 decoding refuses non-canonical encodings, and the identity is refused
 wherever a point is a commitment. Prime order makes commitment equality a
 byte comparison. `G` is the ristretto basepoint.
@@ -313,7 +313,11 @@ created, so a retry is not refused by an orphan.
 
 ## 7. The dependency line
 
-`Cargo.toml` names `curve25519-dalek = { version = "5.0.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }`.
+`Cargo.toml` names `curve25519-dalek = { version = "5.1.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }`.
+The line was written against 5.0.0, and the outputs below were recorded
+there; main then moved every lockfile to 5.1.0 for RUSTSEC-2026-0620, so the
+line now asks for at least 5.1.0 and `ed25519-dalek` 3.0.0 resolves the same
+5.1.0: one copy of the crate in the build, as before.
 The audit argument: `ed25519-dalek` 3.0.0 already compiles the same
 `curve25519-dalek` 5.0.0 into every build, enabling `digest` itself,
 `precomputed-tables` through `fast`, `zeroize` through `zeroize` and `alloc`

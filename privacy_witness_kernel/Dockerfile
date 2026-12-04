@@ -16,23 +16,23 @@ ARG TARGETARCH
 # that was reviewed. Both are written out on each FROM line (no ARG carries
 # the release or a digest), so an update is an edit to those four lines and
 # nothing else, which is the form Dependabot's docker updater rewrites.
-# Digests resolved 2026-11-15 from the registries' manifest HEAD
+# Digests resolved 2026-11-25 from the registries' manifest HEAD
 # (`docker buildx imagetools inspect <image>` prints the same ones). Move all
 # four lines to one Alpine release in one change.
 #
-# Alpine 3.22 is the oldest release Home Assistant still builds its base
-# images for. Its security support ends 2027-05-01
+# Alpine 3.24 is the newest release Home Assistant builds its base images
+# for (it builds 3.22, 3.23 and 3.24). Its security support ends 2028-06-01
 # (https://alpinelinux.org/releases/); move to a later release before then.
 
-# The runtime base, one stage per arch. Alpine 3.22 == GStreamer 1.26,
-# SQLite 3.49, Python 3.12, jq 1.8.2 (and, in the base, bashio 0.19.0 and
+# The runtime base, one stage per arch. Alpine 3.24 == GStreamer 1.28,
+# SQLite 3.53, Python 3.14, jq 1.8.2 (and, in the base, bashio 0.19.0 and
 # s6-overlay 3.2). pwk-wizard-tests.yml tests on that Python and that jq:
 # move its two pins when these tags move.
-FROM ghcr.io/home-assistant/amd64-base:3.22@sha256:1967b25b597a43fa46ce3eef5267b525e946d559d0b397c60af717dde15a2696 AS runtime-amd64
-FROM ghcr.io/home-assistant/aarch64-base:3.22@sha256:5f647e139079ca3d004d4e8e90495c1f77e97dcf533d0db4d62656ad66d8de1f AS runtime-arm64
+FROM ghcr.io/home-assistant/amd64-base:3.24@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f AS runtime-amd64
+FROM ghcr.io/home-assistant/aarch64-base:3.24@sha256:c1c5c5d83c7b5e75489c0751da127b07314fcf1984c99e24d0dbbe5f1184b4e5 AS runtime-arm64
 
 # Builder: pinned to the SAME Alpine release as the runtime base.
-# Alpine 3.22's own Rust (1.87) is older than the toolchain pinned below
+# Alpine 3.24's own Rust (1.96) is older than the toolchain pinned below
 # (RUST_TOOLCHAIN), so we install that one via rustup (which targets musl on
 # Alpine).
 #
@@ -41,7 +41,7 @@ FROM ghcr.io/home-assistant/aarch64-base:3.22@sha256:5f647e139079ca3d004d4e8e904
 # the cached dependency layer (and, with the buildx GHA cache wired in
 # .github/workflows/addon-image.yml, across CI runs too) — only the crate itself is
 # then recompiled.
-FROM docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS chef
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS chef
 # TARGETARCH is provided automatically by buildx (amd64 / arm64); a stage
 # re-declares it to read it.
 ARG TARGETARCH
@@ -136,7 +136,7 @@ RUN cargo build --release --features rtsp-gstreamer
 # equal the app's (config.yaml): this layer refuses a mismatch, as
 # scripts/lint_version_sync.sh and the pwk-wizard-tests job do before any
 # image is built.
-FROM docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS carry
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS carry
 COPY custom_components/securacv /carry/integration/securacv
 COPY docs/blueprints/ /carry/blueprints/
 COPY privacy_witness_kernel/config.yaml /carry/config.yaml

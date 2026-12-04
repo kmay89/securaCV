@@ -336,22 +336,24 @@ Flip the gate only after each is either bumped or given a real justification:
 | RUSTSEC-2026-0543 | `chrono` | unmaintained | under `c2pa` and its `rasn` ASN.1 crates; `c2pa-export` builds only |
 
 That is everything `cargo audit` reports for the root `Cargo.lock` as of
-2026-11-21: three unmaintained crates, none with a fixed release, and no
+2026-12-04: three unmaintained crates, none with a fixed release, and no
 unsound or yanked entry. Closed since this table was first written: the
 unmaintained `pqcrypto-*` crates (RUSTSEC-2026-0161, -0162, -0163 and -0166)
 left the tree when the kernel moved to `ml-dsa` and `ml-kem`, and `paste`
 (RUSTSEC-2024-0436) left with them; lockfile bumps took the fixed `memmap2`
 0.9.12 (RUSTSEC-2026-0186), `rustix` 1.1.6 (RUSTSEC-2026-0486) and `tokio`
 1.54.1 (RUSTSEC-2026-0386), all three unsound, and replaced the yanked `spin`
-0.9.8 and `chacha20` 0.10.0 with 0.9.9 and 0.10.2.
+0.9.8, `chacha20` 0.10.0 and `pin-project-lite` 0.2.17 with 0.9.9, 0.10.2 and
+0.2.19.
 
 Toolchain/image supply-chain items handled in this pass: the PWK builder
 pins an exact Rust toolchain (was the moving `stable`), every `FROM` in
 `privacy_witness_kernel/Dockerfile` carries a literal tag and `@sha256:` digest
-(the runtime bases and the build stage, now on Alpine 3.22), and the rustup
+(the runtime bases and the build stage, now on Alpine 3.24), and the rustup
 installer and the cargo-chef tarball are checked against pinned sha256 values
 before they run (`RUSTUP_INIT_SHA256_*`, `CARGO_CHEF_SHA256_*`; 2026-11-06,
-#1932, the base moved to 3.22 in the 0.9.1 add-on).
+#1932, the base moved to 3.22 in the 0.9.1 add-on, and to 3.24 on main in
+#2017, which no released add-on carries yet).
 
 ---
 
