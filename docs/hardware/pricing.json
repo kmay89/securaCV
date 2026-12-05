@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/bom_pricing.py",
- "as_of": "2026-12-03T11:28:26Z",
+ "as_of": "2026-12-05T17:56:01Z",
  "note": "Nightly distributor snapshot; provenance marks which rows are distributor-verified vs csv-seed.",
  "sources": {
   "csv": "docs/hardware/bom_*.csv (design intent + indicative seed prices)",
@@ -38,7 +38,7 @@
    "seed_usd": 13.99,
    "unit_usd": 15.9,
    "provenance": "digikey",
-   "stock": 422,
+   "stock": 402,
    "lifecycle": "Active",
    "sku": {
     "mouser": "713-102010469",
@@ -62,7 +62,7 @@
    "seed_usd": 18.0,
    "unit_usd": 18.0,
    "provenance": "digikey",
-   "stock": 111,
+   "stock": 98,
    "lifecycle": "Active",
    "sku": {
     "digikey": "1597-104030087-ND"
@@ -109,7 +109,7 @@
    "seed_usd": 7.49,
    "unit_usd": 7.49,
    "provenance": "digikey",
-   "stock": 7427,
+   "stock": 7328,
    "lifecycle": "Active",
    "sku": {
     "digikey": "1597-113991114-ND"
@@ -148,7 +148,7 @@
    "seed_usd": 18.0,
    "unit_usd": 26.29,
    "provenance": "digikey",
-   "stock": 48,
+   "stock": 47,
    "lifecycle": "Active",
    "sku": {
     "mouser": "546-1554F2GYCL",
@@ -197,7 +197,7 @@
    "seed_usd": 0.05,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 414848,
+   "stock": 413910,
    "lifecycle": "Active",
    "sku": {
     "mouser": "512-1N4148",
@@ -254,7 +254,7 @@
    "seed_usd": 0.1,
    "unit_usd": 0.29,
    "provenance": "digikey",
-   "stock": 266223,
+   "stock": 264878,
    "lifecycle": "Active",
    "sku": {
     "mouser": "512-2N3904BU",
@@ -309,12 +309,12 @@
    "sourcing": "orderable",
    "seed_usd": 0.1,
    "unit_usd": 0.16,
-   "provenance": "carried",
-   "stock": 2059,
+   "provenance": "digikey",
+   "stock": 209615,
    "lifecycle": "Active",
    "sku": {
     "mouser": "512-2N7002LT1G",
-    "digikey": "2N7002LT1GOSCT-ND",
+    "digikey": "4878-2N7002CT-ND",
     "lcsc": "C8545"
    },
    "breaks": [
@@ -383,7 +383,7 @@
    "seed_usd": 1.8,
    "unit_usd": 3.76,
    "provenance": "digikey",
-   "stock": 17920,
+   "stock": 17891,
    "lifecycle": "Active",
    "sku": {
     "digikey": "HE573-ND"
@@ -551,7 +551,7 @@
    "seed_usd": 0.12,
    "unit_usd": 0.35,
    "provenance": "digikey",
-   "stock": 14420,
+   "stock": 13758,
    "lifecycle": "Active",
    "sku": {
     "mouser": "653-B3F-1000",
@@ -609,7 +609,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 146204,
+   "stock": 144709,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-10K",
@@ -665,7 +665,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 149072,
+   "stock": 138581,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-1K",
@@ -721,7 +721,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 33866,
+   "stock": 33645,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-2K2",
@@ -793,7 +793,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 3724464,
+   "stock": 3694467,
    "lifecycle": "Active",
    "sku": {
     "lcsc": "C49678",
@@ -874,7 +874,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 6333,
+   "stock": 6183,
    "lifecycle": "Active",
    "sku": {
     "lcsc": "C1804",
@@ -1685,7 +1685,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 10723,
+   "stock": 4734,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-RC0805FR-07100KL",
@@ -1791,7 +1791,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 352733,
+   "stock": 345151,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-RC0805FR-071KL",
@@ -1844,7 +1844,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 417750,
+   "stock": 417013,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-RC0805FR-07330RL",
