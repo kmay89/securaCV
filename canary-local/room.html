@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>The workshop map — SecuraCV Lab</title>
-<meta name="description" content="The SecuraCV Lab's workshop map: a little workshop you can walk. Tap a station to open its bench.">
+<title>Build a Canary in six stages — SecuraCV Lab</title>
+<meta name="description" content="The SecuraCV Lab at a glance: six stages, from choosing a Canary to sealing its evidence, each with hands-on benches that run in your browser.">
 <!-- head:derived — written by canary-local/tools/gen_head.py from this page's own title and description. Edit those, then re-run it. -->
 <link rel="canonical" href="https://kmay89.github.io/securaCV/canary-local/room.html" />
 <meta property="og:site_name" content="SecuraCV Lab" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://kmay89.github.io/securaCV/canary-local/room.html" />
-<meta property="og:title" content="The workshop map" />
-<meta property="og:description" content="The SecuraCV Lab's workshop map: a little workshop you can walk. Tap a station to open its bench." />
+<meta property="og:title" content="Build a Canary in six stages" />
+<meta property="og:description" content="The SecuraCV Lab at a glance: six stages, from choosing a Canary to sealing its evidence, each with hands-on benches that run in your browser." />
 <meta property="og:image" content="https://securacv.com/share-card.jpg" />
 <meta property="og:image:width" content="2400" />
 <meta property="og:image:height" content="1260" />
@@ -41,45 +41,33 @@
 </nav>
 <script type="module" src="assets/lab-nav.js"></script>
 
-<div class="wrap">
+<!-- The Lab's Overview. The shell (lab.html) frames this page; it also stands
+     on its own. Everything below the heading is drawn by assets/room.js from
+     build-line.json: one bench per stage, and under the stage you pick, the
+     benches it opens. -->
+<main class="wrap">
   <header class="top">
-    <div class="brand">
+    <div class="intro">
       <p class="kicker">SecuraCV Lab</p>
-      <h1>The workshop <em>map</em></h1>
+      <h1>Build a Canary in six stages</h1>
+      <p class="lede">The Lab lets you try every part of a Canary in your browser, with or without the hardware. Work through the six stages in order, or open the one you need. Each stage has <b>benches</b>: hands-on pages where you do one thing.</p>
     </div>
-    <div class="utils" role="group" aria-label="Room controls">
-      <button class="ubtn" id="daynight" aria-label="Switch to night">🌙</button>
-      <button class="ubtn" id="sound" aria-pressed="true" aria-label="Sound on">🔊</button>
-      <button class="ubtn" id="infobtn" aria-expanded="false" aria-controls="infopane" aria-label="About this room">ⓘ</button>
+    <div class="next" id="next" hidden>
+      <a class="btn primary" id="cta" href="lab.html"></a>
+      <p class="aside">Already have a board or Home Assistant? <a id="guide" href="start.html">Get started</a> asks what you have and gives you the commands to copy.</p>
     </div>
   </header>
 
-  <div class="lab">
-    <div class="stage-shell" id="shell">
-      <svg id="scene" viewBox="0 44 960 566" role="img" aria-label="A cozy isometric workshop — six clickable build stations in one straight line, with a day and night mode"></svg>
-      <div class="infopane" id="infopane" hidden role="dialog" aria-label="About the Lab">
-        <button class="ip-close" id="infoclose" aria-label="Close">✕</button>
-        <h2>A workshop you can walk</h2>
-        <p>Every tool you built, in one warm room. One straight line, stage&nbsp;1 to&nbsp;6 — tap any machine to open its bench, or walk the whole line.</p>
-        <ul>
-          <li><b>A room, not a menu.</b> Each machine looks like the thing it stands for — you can't get lost in a place.</li>
-          <li><b>Options, not forks.</b> At stage&nbsp;4 you pick the sense right at the bench: camera or radar today, more senses will dock there.</li>
-          <li><b>Day &amp; night.</b> Same room, two moods. On a phone it folds back to the vertical build line.</li>
-        </ul>
-        <p class="ip-fine">Prototype — hand-built iso models; links open the live benches. An homage to the isometric rooms on kmay89.com &amp; dmeves.com.</p>
-      </div>
-      <aside class="panel" id="panel" aria-live="polite"></aside>
-    </div>
-    <div class="barrow">
-      <button class="btn primary" id="walk">▶ walk the line</button>
-      <div class="chips" id="chips" role="group" aria-label="Stations — jump to one; filled means built"></div>
-      <span class="prog-txt" id="progtxt">six stations · tap one to begin</span>
-      <button class="reset" id="reset" hidden>reset</button>
-    </div>
+  <div class="stages" id="stages" aria-busy="true">
+    <p class="loading" id="loading">Loading the six stages&hellip;</p>
   </div>
+  <noscript><p class="loading">This page needs JavaScript to draw the six stages.</p></noscript>
 
-  <div class="foot-space" aria-hidden="true"></div>
-</div>
+  <footer class="foot">
+    <p id="progress" tabindex="-1">Your place is saved in this browser only. Nothing is uploaded.</p>
+    <button class="linkbtn" id="reset" type="button" hidden>Clear my progress</button>
+  </footer>
+</main>
 
 <script src="assets/room.js"></script>
 </body>

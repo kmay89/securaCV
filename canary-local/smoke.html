@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Listen for a smoke alarm — the WAP's ears — SecuraCV Lab</title>
+  <title>Listen for a smoke alarm — the WAP's detector — SecuraCV Lab</title>
   <meta name="description" content="Hear what a Canary WAP hears: the firmware's real alarm detector, fed by your own microphone in the page. A demonstration, not a life-safety device." />
   <!-- head:derived — written by canary-local/tools/gen_head.py from this page's own title and description. Edit those, then re-run it. -->
   <link rel="canonical" href="https://kmay89.github.io/securaCV/canary-local/smoke.html" />
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="en_US" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kmay89.github.io/securaCV/canary-local/smoke.html" />
-  <meta property="og:title" content="Listen for a smoke alarm — the WAP's ears" />
+  <meta property="og:title" content="Listen for a smoke alarm — the WAP's detector" />
   <meta property="og:description" content="Hear what a Canary WAP hears: the firmware's real alarm detector, fed by your own microphone in the page. A demonstration, not a life-safety device." />
   <meta property="og:image" content="https://securacv.com/share-card.jpg" />
   <meta property="og:image:width" content="2400" />
@@ -55,21 +55,22 @@
     </div>
     <h1>Listen for a smoke alarm</h1>
     <p class="lede">
-      A Canary <strong>WAP</strong> can hear a smoke or CO alarm and pass it to your
-      Home Assistant — not by recording anything, but by recognizing the
-      <em>cadence</em> every UL-listed alarm sounds. This bench runs that exact
-      detector — the real firmware, compiled to WebAssembly — on <strong>your</strong>
-      microphone, so you can watch it work before you own a board. Press your
-      alarm's <strong>TEST</strong> button nearby and see the same code the device
-      runs light up, beep by beep.
+      A Canary <strong>WAP</strong> can hear a smoke or CO alarm and tell your
+      Home Assistant. It does not record anything: it recognizes the
+      <em>pattern</em> of beeps that every UL-listed alarm sounds. This bench
+      runs that exact detector (the real firmware, compiled to WebAssembly) on
+      <strong>your</strong> microphone, so you can see it work before you own
+      a board. Start listening, then press your alarm's <strong>TEST</strong>
+      button nearby and watch the same code the device runs respond to each
+      beep.
     </p>
     <div id="smoke-versions" aria-live="polite"></div>
     <p class="fineprint">
       <a href="lab.html">← the Lab</a> ·
-      <a href="flash.html">flash it in your browser</a> ·
-      <a href="wap.html">the WAP's guided first boot</a> ·
-      <a href="dash-mic.html">What the mic hears — the Dash (4.3C)</a> ·
-      <a href="homeassistant.html">the Hub</a> ·
+      <a href="flash.html">Flash over USB</a> ·
+      <a href="wap.html">First boot</a> ·
+      <a href="dash-mic.html">What the Dash's mic hears</a> ·
+      <a href="homeassistant.html">The Hub</a> ·
       runs in your browser · nothing is uploaded
     </p>
   </header>

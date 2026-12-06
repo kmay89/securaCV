@@ -941,7 +941,7 @@ function phaseConnect() {
   const box = el("section", "flash-card flash-connect");
   box.dataset.step = "1";
   box.append(el("div", "flash-big-emoji flash-plug", "🔌"));
-  box.append(el("h2", null, "Plug in your Canary, then let’s meet it"));
+  box.append(el("h2", null, "Plug in your board, then connect to it"));
   box.append(el("p", "muted",
     "Connect the board to this computer with a USB-C data cable. When you " +
     "click Connect, your browser asks which device — pick the one that " +

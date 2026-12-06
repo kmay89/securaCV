@@ -1,41 +1,34 @@
 {
-  "$comment": "The canonical build-line spine for the SecuraCV Lab. ONE source of truth for every surface: the isometric room, the stage rail, the all-pages index, the site's /lab page, and the Mac app's stage tabs. Add a bench = add an entry here; see build-line.README.md.",
+  "$comment": "The canonical build-line spine for the SecuraCV Lab. ONE source of truth for every surface: the Overview's bench line (room.html), the stage rail, the all-pages index, the site's /lab page, and the Mac app's stage tabs. Add a bench = add an entry here; see build-line.README.md.",
   "version": 1,
   "product": "SecuraCV Lab",
   "app": {
     "surface": "SecuraCV Lab (Tauri, macOS + Linux)",
     "nav": "lab-shell",
-    "note": "The desktop app opens lab.html and gets the same adaptive shell the web gets: a source-list sidebar of the six stages at desktop widths, a six-stage tab bar on narrow ones — both rendered from this manifest. One shell, every surface; the isometric room is the default 'Overview'."
+    "note": "The desktop app opens lab.html and gets the same adaptive shell the web gets: a source-list sidebar of the six stages at desktop widths, a six-stage tab bar on narrow ones — both rendered from this manifest. One shell, every surface; the bench line (room.html) is the default 'Overview'."
   },
-  "$room_note": "Maps each isometric-room station (room.html) to the benches/site links it opens, by slug + emoji. The room reads this so its tool lists stay in lockstep with the manifest; it falls back to its own hardcoded tools if the manifest can't load. The room is ONE straight line, stations 1–6; stage 4 is a single options bench (camera + radar today, more senses later), never a fork.",
-  "room": {
-    "1": [{ "e": "🐦", "slug": "fleet" }, { "e": "🧭", "slug": "choose" }],
-    "2": [{ "e": "🧱", "slug": "workshop" }, { "e": "🗂️", "slug": "catalog" }, { "e": "💎", "slug": "see-it-in-3d" }],
-    "3": [{ "e": "📌", "slug": "boards" }, { "e": "🎛️", "slug": "test-bench" }],
-    "4": [{ "e": "📷", "slug": "vision" }, { "e": "📡", "slug": "sense" }, { "e": "👂", "slug": "smoke" }],
-    "5": [{ "e": "🏠", "slug": "hub" }, { "e": "🏡", "slug": "house" }],
-    "6": [{ "e": "🔐", "slug": "vault" }, { "e": "🧠", "slug": "how-it-works" }]
-  },
+  "$copy_note": "Every string here is read by a person: `verb` is a stage's few-word task (cards, chips, the site map), `summary` is the sentence or two the Overview shows when the stage is picked, `desc` says what you do at a bench. Plain words, no metaphor, and no claim the bench itself does not make. `real` puts a badge on a bench or a depth; it reads \"Real firmware\" (the device's firmware runs in the page) unless `realNote` names what is real there instead: a board on a cable, real signatures, the real fleet. The Overview's bench line draws one station per stage straight from `stages`; there is no second map to keep in step.",
   "onramp": {
     "noun": "Get started",
     "slug": "start",
     "lab": "start.html",
     "site": "/lab",
-    "desc": "Pick your path (Home Assistant, a spare Pi, Docker, or a soldering iron) and your OS; copy-paste your way in. The guided thread across stages 1–5."
+    "desc": "The setup guide. Say what you are starting from (Home Assistant, a spare Raspberry Pi, Docker, or a bare board) and which computer you use, and get the commands to copy."
   },
   "stages": [
     {
-      "id": "choose", "n": 1, "name": "Choose", "verb": "which Canary",
+      "id": "choose", "n": 1, "name": "Choose", "verb": "Pick a Canary",
+      "summary": "Look at every Canary model, then answer four questions to find the one that fits your home.",
       "accent": "#f5b301", "icon": "compass",
       "benches": [
         { "noun": "Meet the fleet", "slug": "fleet", "lab": "fleet.html", "real": true, "kind": "firmware", "status": "promote",
-          "desc": "3D cards that boot each device's real firmware behind the glass.",
+          "desc": "Every Canary model on a 3D card. The cards marked “live firmware” run the device's real firmware in the page.",
           "depths": [
-            { "label": "What the mic hears (4.3C)", "lab": "dash-mic.html",
-              "desc": "The listening dash's decision core in the browser: alarm cadences, wake-on-sound, and the privacy barrier — what it does, and what it never does." }
+            { "label": "What the Dash's mic hears", "lab": "dash-mic.html",
+              "desc": "How the Dash with a microphone decides: it listens for the pattern of a smoke or CO alarm and, if you opt in, for a sudden loud sound that wakes the screen. See what it does, and what it never does." }
           ] },
         { "noun": "Find your Canary", "slug": "choose", "lab": "choose.html", "real": false, "kind": "chooser", "status": "keep",
-          "desc": "Four questions → ranked device matches with honest release status." }
+          "desc": "Answer four questions and get the Canary that fits, its printable case, and whether it is released or still in development." }
       ],
       "site": [
         { "noun": "Do you need a computer?", "href": "/linux" },
@@ -44,21 +37,22 @@
       ]
     },
     {
-      "id": "build", "n": 2, "name": "Build", "verb": "body & board",
+      "id": "build", "n": 2, "name": "Build", "verb": "Print and wire it",
+      "summary": "Configure the case and get its print plan and parts list, browse every printable case, and see where each wire goes on the board.",
       "accent": "#f0762e", "icon": "wrench",
       "benches": [
         { "noun": "The Workshop", "slug": "workshop", "lab": "workshop.html", "real": false, "kind": "configurator", "status": "keep",
-          "desc": "Spec options and watch the print-validated enclosure respond in 3D." },
+          "desc": "Tick the options you need and watch the case change in 3D. Then get the print plan, the parts list and the assembly steps." },
         { "noun": "The Case Catalog", "slug": "catalog", "lab": "catalog.html", "real": false, "kind": "chooser", "status": "keep",
-          "desc": "Browse every enclosure in one place — narrow by family, device, environment, status and options. Generated from the catalog manifest, so it can't drift from the OpenSCAD sources.",
+          "desc": "Browse every printable case. Filter by device, by where it will live, and by whether it is released yet.",
           "depths": [
             { "label": "Browse every case", "lab": "catalog.html" },
             { "label": "Find your case — three questions", "lab": "find.html",
-              "desc": "Answer three questions — what you're building, where it lives, how you mount it — and get one recommended, print-validated case with its options pre-checked." }
+              "desc": "Answer up to three questions (what you are building, where it lives, how you mount it) and get one recommended case with its options already ticked." }
           ] },
         { "noun": "Boards", "slug": "boards", "lab": "boards.html", "real": false, "kind": "viewer", "status": "rename", "redirectFrom": "board-room",
           "wasNamed": "The Board Room",
-          "desc": "Spin every real board in 3D; ‘Wire it’ stages the harness." }
+          "desc": "Turn each circuit board around in 3D and see what every pin does. “Wire it” shows where each wire goes." }
       ],
       "site": [
         { "noun": "See it in 3D", "slug": "see-it-in-3d", "href": "/showroom", "wasNamed": "Showroom" },
@@ -69,32 +63,34 @@
       ]
     },
     {
-      "id": "flash", "n": 3, "name": "Flash", "verb": "firmware on it",
+      "id": "flash", "n": 3, "name": "Flash", "verb": "Install the firmware",
+      "summary": "Plug the board in over USB and install its firmware from the browser, then practice its first start-up. “Flashing” is the word for installing firmware, the software a board runs.",
       "accent": "#8b5cf6", "icon": "bolt",
       "benches": [
-        { "noun": "Flash over USB", "slug": "flash", "lab": "flash.html", "real": true, "kind": "hardware", "status": "keep",
+        { "noun": "Flash over USB", "slug": "flash", "lab": "flash.html", "real": true, "realNote": "Real hardware", "kind": "hardware", "status": "keep",
           "wasNamed": "The Canary Nursery",
-          "desc": "The real in-browser USB flasher — detect, back up, write signed image, verify. The canonical one." },
+          "desc": "Plug a board in over USB and install its firmware. Only firmware built for that chip is offered, and it is checked against the signed release before anything is written." },
         { "noun": "First boot", "slug": "first-boot", "lab": "wap.html", "real": false, "kind": "sim", "status": "rename", "redirectFrom": "wap",
-          "wasNamed": "The WAP", "desc": "Guided first boot: meet the board, watch it come up, drive the phone setup wizard." }
+          "wasNamed": "The WAP", "desc": "Practice a Canary WAP's first start-up: see the board, read its boot log, and go through the setup wizard it shows on your phone." }
       ],
       "site": [
         { "noun": "Download the app", "href": "/download" }
       ]
     },
     {
-      "id": "sense", "n": 4, "name": "Sense", "verb": "pick its sense",
+      "id": "sense", "n": 4, "name": "Sense", "verb": "Try its sensor",
+      "summary": "A Canary senses with a camera, a radar or a microphone. Open the one yours uses and see what it detects and what stays on the device.",
       "accent": "#2563eb", "icon": "eye", "options": true,
-      "optionsNote": "Camera, radar and sound are options at this one stage, not separate paths — pick the sense your Canary carries. More senses will dock here. The line runs straight on to Home.",
+      "optionsNote": "Camera, radar and sound are options at this one stage. Open the one your Canary uses, then carry on to stage 5.",
       "tracks": [
         {
           "track": "vision", "label": "Camera", "accent": "#2563eb",
           "benches": [
             { "noun": "The Vision", "slug": "vision", "lab": "vision.html", "real": false, "kind": "sim", "status": "keep",
-              "desc": "On-device person detection — boxes, not pixels. SenseCraft model load + aim.",
+              "desc": "The camera Canary. See how it detects a person on the camera module itself, load its model, and aim it with boxes instead of video.",
               "depths": [
                 { "label": "Through Canary eyes — your webcam", "lab": "eyes.html", "real": true,
-                  "desc": "Your webcam on the sensor side of the boundary: a stand-in motion sensor stages the boxes, and the real firmware wasm makes every presence, dwell and event call after it. Frames never leave the page." }
+                  "desc": "Use your webcam to see what the firmware sees: boxes, not pictures. A stand-in motion detector draws the boxes, and the device's real firmware decides presence from them. Frames never leave the page." }
               ] }
           ]
         },
@@ -102,12 +98,13 @@
           "track": "radar", "label": "Radar", "accent": "#3b82f6",
           "benches": [
             { "noun": "The Sense", "slug": "sense", "lab": "sense.html", "real": false, "kind": "sim", "status": "keep",
-              "desc": "60 GHz presence. Drag people through the cone; watch the real FSM decide.",
+              "desc": "The radar Canary: no camera and no microphone. Drag people through its range and watch it decide whether someone is there.",
               "depths": [
-                { "label": "Basic — radar school", "lab": "sense.html" },
-                { "label": "Advanced — the deep lab", "lab": "senselab.html", "real": true, "wasNamed": "The Sense Lab", "status": "fold" },
-                { "label": "Dev — the Proving Ground: test your flashed Sense, live or emulated", "lab": "radar-dev.html", "real": true,
-                  "desc": "Post-flash bench: Web Serial to the real radar or the emulated twin — same console dialect, drills, zone calibration, placement scoring." }
+                { "label": "Basic — how the radar works", "lab": "sense.html" },
+                { "label": "Advanced — the full radar lab", "lab": "senselab.html", "real": true, "wasNamed": "The Sense Lab", "status": "fold",
+                  "desc": "The radar in depth: the data it sends, how the firmware judges presence and breathing, where to mount it, and what it costs in power." },
+                { "label": "Dev — test a flashed Sense", "lab": "radar-dev.html", "real": true, "realNote": "Real hardware",
+                  "desc": "After flashing: plug the Sense in over USB and test it, or run the same tests on a built-in emulated one. Run the drills, calibrate the zones, and score where you mount it." }
               ] }
           ]
         },
@@ -115,25 +112,26 @@
           "track": "sound", "label": "Sound", "accent": "#1d4ed8",
           "benches": [
             { "noun": "Listen for a smoke alarm", "slug": "smoke", "lab": "smoke.html", "real": true, "kind": "firmware", "status": "keep",
-              "desc": "The WAP's ears: the real firmware acoustic detector — the 3.4 kHz alarm-band tone gate and the T3/T4 cadence templates — compiled to WebAssembly, fed by your own microphone. Audio is processed locally, frame by frame, and never recorded, stored, or sent anywhere." }
+              "desc": "Let the Canary WAP's real alarm detector listen through your microphone, then press your smoke alarm's test button. The audio is processed in the page, a frame at a time, and never recorded, stored or sent anywhere." }
           ]
         }
       ]
     },
     {
-      "id": "home", "n": 5, "name": "Home", "verb": "bring it home",
+      "id": "home", "n": 5, "name": "Home", "verb": "Add it to your home",
+      "summary": "Set up Home Assistant as the hub, see where Canaries go in a house, and put the whole fleet on one screen.",
       "accent": "#0d9488", "icon": "house",
       "benches": [
         { "noun": "The Hub", "slug": "hub", "lab": "homeassistant.html", "real": false, "kind": "setup", "status": "rename", "redirectFrom": "homeassistant",
-          "desc": "Home Assistant on a Pi — 3D build + a replayable setup terminal." },
+          "desc": "Set up Home Assistant on a Raspberry Pi, one small step at a time, with every command shown." },
         { "noun": "The Canary House", "slug": "house", "lab": "house.html", "real": false, "kind": "sim", "status": "keep",
-          "desc": "The whole fleet at home, each device sensing its own way.",
+          "desc": "Walk through an example home to see where each Canary goes and what it reports.",
           "depths": [
             { "label": "Watch it work", "lab": "scenes.html", "wasNamed": "Scenes", "status": "fold",
-              "desc": "Zoom into one witness doing its one honest thing." }
+              "desc": "One Canary at a time: what it senses, and the one small signed message it sends." }
           ] },
-        { "noun": "The Witness Wall", "slug": "witness-wall", "lab": "witness-wall.html", "real": true, "kind": "sim", "status": "keep",
-          "desc": "Your fleet on the TV — home, business, and apartment views; the desktop Lab finds your real Canaries on the Wi-Fi." }
+        { "noun": "The Witness Wall", "slug": "witness-wall", "lab": "witness-wall.html", "real": true, "realNote": "Real fleet in the desktop app", "kind": "sim", "status": "keep",
+          "desc": "Your fleet on a TV-sized screen, with home, business and apartment views. The desktop Lab app also finds the real Canaries on your Wi-Fi." }
       ],
       "site": [
         { "noun": "Watch over a parent", "slug": "why-canary", "href": "/watch-over", "wasNamed": "Watched over, never watched" },
@@ -141,15 +139,16 @@
       ]
     },
     {
-      "id": "prove", "n": 6, "name": "Prove", "verb": "evidence that holds",
+      "id": "prove", "n": 6, "name": "Prove", "verb": "Seal the evidence",
+      "summary": "See how a Canary seals evidence so that no one person can open it, then practice the group approval it takes to open it.",
       "accent": "#059669", "icon": "shield-check",
       "benches": [
-        { "noun": "The Vault", "slug": "vault", "lab": "vault.html", "real": true, "kind": "crypto", "status": "keep",
-          "desc": "Watch a frame get sealed, then break the glass yourself with real N-of-M approvals.",
+        { "noun": "The Vault", "slug": "vault", "lab": "vault.html", "real": true, "realNote": "Real signatures", "kind": "crypto", "status": "keep",
+          "desc": "See how evidence is sealed so that no one can open it alone, then open it yourself in a demo that needs several approvals.",
           "depths": [
             { "label": "Understand it", "lab": "vault.html" },
-            { "label": "Set up break-glass", "lab": "operator.html", "wasNamed": "The Operator's Bench", "status": "fold",
-              "desc": "Stand up and rehearse a quorum vault in four commands." }
+            { "label": "Set up break-glass", "lab": "operator.html", "real": false, "wasNamed": "The Operator's Bench", "status": "fold",
+              "desc": "Set up a vault that needs several approvals to open, and rehearse opening it, in four commands." }
           ] }
       ],
       "site": [
@@ -190,7 +189,7 @@
           { "noun": "Lab shell", "href": "lab.html", "purpose": "Canonical adaptive Lab shell; iPad sidebar and phone tab bar come from the same bundle." },
           { "noun": "Site map", "href": "site-map.html", "purpose": "The complete Lab sitemap, rendered from this manifest: every bench, depth, site handoff, redirect and documentation page." },
           { "noun": "Legacy Lab front door", "href": "index.html", "purpose": "Redirects old links to the Lab shell or fleet cards." },
-          { "noun": "Isometric room", "href": "room.html", "purpose": "Embedded workshop overview used by the Lab shell." },
+          { "noun": "Bench line", "href": "room.html", "purpose": "The Overview the Lab shell embeds: the six stages drawn as a line of benches." },
           { "noun": "Canary Voice sound board", "href": "voice/index.html", "purpose": "Hear the display's acoustic signatures (boot, alerts, interactions) — generated from voice_score.h and CI-gated, so it never drifts from the firmware." }
         ]
       },

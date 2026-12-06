@@ -1,6 +1,84 @@
 # Changelog
 
 ## [Unreleased]
+### The Lab's front door is one map of six stages, drawn plainly, and every bench opens by saying what to do
+
+- **The Overview is redrawn, and the cartoon room is gone.** The Lab's
+  landing view was an isometric workshop with dogs, a cat, birds, bunting, a
+  day and night switch, sounds and confetti, and it named its six stations
+  differently from the rest of the Lab (Choose, Enclosure, Board, Sense,
+  Home, Proof against the rail's Choose, Build, Flash, Sense, Home, Prove).
+  `room.html` is now six workbenches in one flat line style, one per stage
+  of `build-line.json`: the stage's number, its name, what you do there in
+  a few words, and how many benches it has. Pick a stage and its benches are
+  listed under it with what each one does. One button says what to do next:
+  "Start at stage 1: Choose" on a first visit, then "Continue:" and the
+  bench you opened last. It follows the light and dark theme, fits a phone
+  without sideways scroll, and the arrow keys move between stages. **The
+  animals, the sounds and the confetti were removed with the room.** They
+  are in git history, not behind a setting.
+- **One name per thing.** A *stage* is one of the six steps and a *bench* is
+  a hands-on page at a stage. The shell, the bar on every bench, the site
+  map and the desktop app's Home said "the build line", "the workshop map",
+  "the guided thread" and "walk the build line" for those two ideas and the
+  pages that list them. They now say "The six stages", "Overview", "Setup
+  guide" and "start at stage 1", a bench's bar reads "Stage 4 of 6 · Sense",
+  and `tests/lab_shell.test.js` refuses the retired names in the shell's
+  strings.
+- **Plain copy that says what to do.** Every stage's `verb` and `summary`
+  and every bench's `desc` in the manifest were rewritten, and so were the
+  opening lines of the 21 pages a bench or a depth opens and of the setup
+  guide: what the page is, then what to do on it first. Six page titles
+  moved with them (`lab.html`, `room.html`, and the Vision, Sense, smoke
+  alarm and Dash mic benches, which no longer say "first watch", "radar
+  school" or "ears"), and the flasher's first heading reads "Plug in your
+  board, then connect to it". The words past each bench's opening are not
+  rewritten here; most are generated from firmware or mirrored with the
+  desktop Flasher and held by parity tests. The flasher still calls itself
+  the Nursery inside, which its opening now says.
+- **A badge says what is real.** The yellow badge read "Real firmware" on
+  every bench flagged `real`, including four where that is not the thing
+  that is real. A new optional `realNote` names it: "Real hardware" on
+  Flash over USB and the radar tuning depth, "Real signatures" on the
+  Vault, "Real fleet in the desktop app" on the Witness Wall. The operator
+  walkthrough, which runs nothing, lost its flag.
+- **One progress record, whichever door you came in by.** Opening a bench
+  from a link or a bookmark used to mark its stage and nothing else; which
+  bench it was, and where you were last, were recorded only inside the
+  shell. `lab-nav.js` now writes the same three keys the shell writes, so
+  the Overview's "Continue" button and its "Opened" ticks are right however
+  you arrived. The shell repaints its own ticks when another tab or a framed
+  page changes them, and "Clear my progress" on the Overview clears all
+  three.
+- **The Overview is one page, framed like a bench.** The shell drew its own
+  second overview (a hero, stage cards, the room in a frame) and the two
+  talked by `postMessage`. That copy is deleted: the shell frames
+  `room.html` the way it frames any bench, and the Overview's links travel
+  the same hand-off as a bench's.
+- **The keyboard keeps its place.** The Overview redraws its whole list of
+  stages when you pick or close one, when you clear your progress, and when
+  another tab opens a bench. A redraw now puts focus back on the control
+  that had it, so Enter on a stage and then the arrow keys work as one
+  motion (the first version of this page left focus on nothing after
+  Enter; a review of the change caught it). "Clear my progress" hides
+  itself once there is nothing to clear, so the line beside it says the
+  progress is cleared and takes focus. `tests/overview_probe.mjs` walks all
+  of it in Chromium: wide, stacked, cleared, and framed by the shell.
+- **Without JavaScript**, `lab.html` lists every bench under its stage in
+  the manifest's order (the list left out three benches and named no
+  stage), and `tests/build_line.test.js` holds the list to the manifest.
+- **The website's `/lab` page follows, held by a carry.** It named six
+  different stops (Pick, Case, Wire, Switch on, Home, Check) and put
+  flashing one stop away from where the Lab files it. A new `lab-stages`
+  carry in `scripts/carry_to_site.py` writes the six stages, the pages
+  under each and each stage's site links to the website as
+  `lab-stages.json`, and the website's own test holds its page to that
+  file (the page change is a pull request in the website repository). A
+  stage or bench renamed in `build-line.json` now turns the website's
+  weekly carry pull request red until its page follows. This closes backlog
+  item 1 in
+  `docs/strategy/32-one-story-every-surface.md`.
+
 ### CI builds the crates of the checkout it is testing, the fuzz targets build again, and two flasher-catalog tests stop depending on which tags a clone has
 
 - **A restored build cache no longer decides what CI compiles (found

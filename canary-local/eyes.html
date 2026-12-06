@@ -55,21 +55,22 @@
     </div>
     <h1>Through Canary eyes</h1>
     <p class="lede">
-      On a Canary <strong>Vision</strong>, the camera module hands the firmware
-      <em>boxes</em> — six integers per moving thing — and the firmware never
-      sees a pixel. This bench puts <strong>your</strong> webcam on the sensor
-      side of that boundary: a stand-in motion sensor stages the boxes, and the
-      real firmware — the same detection filter, voxel tracker and presence
-      engine the device runs, compiled to WebAssembly — makes every call after
-      it. Walk into frame and watch yourself become a box, a voxel, and a
-      <strong>presence</strong> event. Never a picture.
+      This bench uses <strong>your</strong> webcam to show what a Canary
+      <strong>Vision</strong>'s firmware sees. On the device, the camera
+      module gives the firmware <em>boxes</em> (six numbers for each moving
+      thing) and the firmware never sees a pixel. Here a stand-in motion
+      detector turns your webcam picture into those boxes. Everything after
+      that is the real firmware, compiled to WebAssembly: the same detection
+      filter, voxel tracker and presence engine the device runs. Start the
+      camera, walk into frame, and watch yourself become a box, then a voxel,
+      then a <strong>presence</strong> event. Never a picture.
     </p>
     <div id="eyes-versions" aria-live="polite"></div>
     <p class="fineprint">
       <a href="lab.html">← the Lab</a> ·
-      <a href="vision.html">the Vision's guided bench</a> ·
-      <a href="smoke.html">the WAP's ears (mic bench)</a> ·
-      <a href="house.html">the whole house</a> ·
+      <a href="vision.html">The Vision</a> ·
+      <a href="smoke.html">Listen for a smoke alarm</a> ·
+      <a href="house.html">The Canary House</a> ·
       runs in your browser · nothing is uploaded
     </p>
   </header>

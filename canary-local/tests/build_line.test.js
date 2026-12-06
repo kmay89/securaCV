@@ -11,8 +11,8 @@
 // desktop app, while remaining perfectly functional. This test makes that
 // class of drift impossible: every committed page must be on the manifest,
 // every manifest reference must resolve, and the manifest's own invariants
-// (unique slugs, resolvable redirects, room slugs, the room's offline slug
-// map) hold by construction.
+// (unique slugs, resolvable redirects, one map of the stages that the
+// Overview draws from and never copies) hold by construction.
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { readFileSync, readdirSync } = require("node:fs");
@@ -136,18 +136,48 @@ test("no documentation entry links into tests/, which neither deploy ships", () 
   }
 });
 
-test("every room station slug resolves; stations are exactly 1..6", () => {
-  const known = new Set([
-    M.onramp.slug,
-    ...allBenches.map((b) => b.slug),
-    ...allSite.map((x) => x.slug).filter(Boolean),
-  ]);
-  assert.deepStrictEqual(Object.keys(M.room).sort(), ["1", "2", "3", "4", "5", "6"]);
-  for (const [station, tools] of Object.entries(M.room)) {
-    for (const t of tools) {
-      assert.ok(t.e && t.slug, `room station ${station}: tool needs {e, slug}`);
-      assert.ok(known.has(t.slug), `room station ${station}: unknown slug "${t.slug}"`);
+test("the stages are one map: each says what you do there, and no second map of stations exists", () => {
+  // The manifest used to carry a `room` key: a second list of the six
+  // stations, with its own bench assignments, for the illustrated Overview.
+  // It drifted from `stages` in the one way a person notices: the room and
+  // the sidebar gave the same six things different names and different
+  // contents. The Overview now draws a station per entry of `stages`.
+  assert.ok(!("room" in M),
+    "build-line.json grew a `room` map again: the Overview reads `stages`, and a second map is a second set of names");
+  for (const s of M.stages) {
+    // `verb` is the few-word task under a stage's name (the Overview's
+    // headings, the app's chips); it has a narrow column to fit.
+    assert.ok(typeof s.verb === "string" && s.verb.length >= 6 && s.verb.length <= 24,
+      `stage ${s.id}: verb "${s.verb}" must be a few words (6 to 24 characters)`);
+    // `summary` is the sentence or two shown when the stage is picked.
+    assert.ok(typeof s.summary === "string" && s.summary.length >= 60 && s.summary.length <= 200,
+      `stage ${s.id}: summary must be one or two sentences (60 to 200 characters), got ${(s.summary || "").length}`);
+    assert.match(s.summary, /\.[”"]?$/, `stage ${s.id}: summary is a sentence and ends like one`);
+    // The Overview shades its drawing from the accent, so it has to be a
+    // plain six-digit hex color.
+    assert.match(s.accent || "", /^#[0-9a-f]{6}$/i, `stage ${s.id}: accent must be #rrggbb`);
+    if (s.tracks) {
+      assert.ok(s.optionsNote, `stage ${s.id} has tracks, so it needs an optionsNote that says they are options`);
     }
+  }
+});
+
+test("a realNote only names what is real where something is flagged real, in a badge's width", () => {
+  // `real` puts a badge on a bench. It reads "Real firmware" unless realNote
+  // says what is real there instead (a board on a cable, real signatures):
+  // the flasher and the vault were both badged "Real firmware" for years,
+  // and neither runs firmware in the page.
+  const flagged = [...allBenches, ...allDepths].filter((x) => "realNote" in x);
+  assert.ok(flagged.length > 0, "no realNote left: the flasher at least is real hardware, not firmware in the page");
+  for (const x of flagged) {
+    const name = x.noun || x.label;
+    assert.strictEqual(x.real, true, `"${name}" carries a realNote but is not flagged real`);
+    assert.match(x.realNote, /^Real \S/, `"${name}": a realNote starts "Real …", like the default it replaces`);
+    assert.ok(x.realNote.length <= 32, `"${name}": realNote "${x.realNote}" is a badge, 32 characters at most`);
+  }
+  for (const consumer of ["assets/lab-shell.js", "assets/room.js"]) {
+    assert.match(read(join(ROOT, consumer)), /realNote/,
+      `${consumer} shows the real badge, so it must read realNote and not say "Real firmware" of everything`);
   }
 });
 
@@ -222,29 +252,94 @@ test("the Lab's own site map page is in the manifest it renders", () => {
   );
 });
 
-// ── the room's offline slug map matches the manifest ────────────────────────
+// ── the Overview draws from the manifest and keeps no copy of it ────────────
 
-test("the room's FILE2SLUG fallback (assets/room.js) covers every bench and depth page", () => {
-  // The room's script is an external file (the page carries a no-inline-script
-  // CSP), so the offline slug map is read from there.
+test("the Overview (assets/room.js) reads the manifest and names no bench page itself", () => {
+  // The Overview's script is an external file (the page carries a
+  // no-inline-script CSP). It used to hold a FILE2SLUG table, a hand copy of
+  // which page belongs to which bench, checked against the manifest by this
+  // test. A copy that needs a test to stay true is worth less than no copy:
+  // the script now builds every link from the manifest it fetches.
   const room = read(join(ROOT, "assets/room.js"));
-  const m = room.match(/var FILE2SLUG = \{([^}]*)\}/);
-  assert.ok(m, "assets/room.js lost its FILE2SLUG fallback map");
-  const map = {};
-  for (const pair of m[1].matchAll(/'([^']+)':'([^']+)'/g)) map[pair[1]] = pair[2];
-
-  const expect = { [basename(M.onramp.lab, ".html")]: M.onramp.slug };
+  assert.match(room, /"build-line\.json"/, "room.js must fetch build-line.json");
+  for (const page of [M.onramp.lab, ...allBenches.map((b) => b.lab), ...allDepths.map((d) => d.lab)]) {
+    assert.ok(!room.includes(page),
+      `room.js names "${page}" itself; a bench's page comes from the manifest (bench.lab), never from a literal`);
+  }
   for (const b of allBenches) {
-    expect[basename(b.lab, ".html")] = b.slug;
-    for (const d of b.depths || []) expect[basename(d.lab, ".html")] ||= b.slug;
+    assert.ok(!new RegExp(`["']${b.slug}["']`).test(room) || M.stages.some((s) => s.id === b.slug),
+      `room.js names the bench slug "${b.slug}" itself; benches come from the manifest`);
   }
-  for (const [file, slug] of Object.entries(expect)) {
-    assert.strictEqual(
-      map[file], slug,
-      `room.js FILE2SLUG: "${file}" should map to "${slug}" (got "${map[file]}") — ` +
-        `the offline fallback must route every bench page the manifest routes`,
-    );
+  // What it does own is the drawing: one per stage, keyed by the stage's id,
+  // so a stage added to the manifest without a drawing fails here and not as
+  // a blank tile on the page.
+  const art = room.slice(room.indexOf("var ART = {"));
+  assert.ok(art.length > 20, "room.js lost its ART table (the drawing for each stage)");
+  for (const s of M.stages) {
+    assert.match(art, new RegExp(`\\n\\s+${s.id}: function \\(`),
+      `room.js has no drawing for stage "${s.id}" (ART.${s.id})`);
   }
+});
+
+test("every material the Overview draws with has its three tones in the stylesheet", () => {
+  // box() and cyl() take a material by name and look its face classes up in
+  // FACES. A name missing from the table draws a face with no fill class
+  // (solid black on the page), and a class missing from room.css draws one
+  // with no tone. Neither throws in a browser, so both fail here. The names
+  // are written out in the table for tools/lint_css_selectors.mjs, which
+  // cannot see a class a script builds as material + "-t".
+  const room = read(join(ROOT, "assets/room.js"));
+  const css = read(join(ROOT, "assets/room.css"));
+  const table = room.slice(room.indexOf("var FACES = {"), room.indexOf("function face("));
+  const mats = [...table.matchAll(/^\s+(\w+):\s*\{ t: "([\w-]+)",\s*l: "([\w-]+)",\s*r: "([\w-]+)" \}/gm)];
+  assert.ok(mats.length >= 6, "room.js lost its FACES table");
+  const known = new Set(mats.map((m) => m[1]));
+  for (const [, mat, ...faces] of mats) {
+    for (const cls of faces) {
+      assert.match(css, new RegExp(`\\.${cls}\\b`), `room.css has no rule for .${cls} (material "${mat}")`);
+    }
+  }
+  assert.doesNotMatch(room, /mat \+ "-/, "room.js builds a face class from the material's name again");
+  const calls = [...room.matchAll(/\.(?:box|cyl)\(([^;]*?)\);/g)];
+  assert.ok(calls.length > 10, "found no box()/cyl() calls to check");
+  for (const [whole, args] of calls) {
+    const m = /^"(\w+)"$/.exec(args.split(",").pop().trim());
+    assert.ok(m && known.has(m[1]), `${whole.slice(0, 80)} names a material FACES does not have`);
+  }
+});
+
+test("the Overview keeps one progress record: the shell's, and no key of its own", () => {
+  const room = read(join(ROOT, "assets/room.js"));
+  const shell = read(join(ROOT, "assets/lab-shell.js"));
+  const pkey = (shell.match(/const PKEY = "([^"]+)"/) || [])[1];
+  assert.ok(pkey, "lab-shell.js lost its PKEY (the stages-opened record)");
+  assert.ok(room.includes(`"${pkey}"`),
+    `room.js must read the shell's progress record ("${pkey}"), not keep its own`);
+  // The old room counted "stations visited" under its own key, so the room
+  // said 2 of 6 while the sidebar ticked 4.
+  assert.ok(!/scv-lab-3d/.test(room), "room.js reads the retired scv-lab-3d key again");
+  // And it tells the shell nothing by message: its links are plain links,
+  // handed up by lab-nav.js like every framed page's.
+  assert.ok(!/postMessage/.test(room), "room.js posts messages again; a framed page's links go through lab-nav.js");
+  assert.ok(!/canary-room/.test(shell), "lab-shell.js still listens for the old room's own message");
+});
+
+test("lab.html's no-JavaScript list names every bench, under its stage, in the manifest's order", () => {
+  // The shell draws its menu with a script. Without one, this list is the
+  // Lab. It was a hand copy and it had drifted: three benches (the Case
+  // Catalog, the smoke-alarm listener, the Witness Wall) were on the line and
+  // not in it, and the lines carried no stage names.
+  const lab = read(join(ROOT, "lab.html"));
+  const ns = (lab.match(/<noscript>([\s\S]*?)<\/noscript>/) || [])[1] || "";
+  const rows = [...ns.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+  assert.strictEqual(rows.length, M.stages.length, "one line per stage, in order");
+  M.stages.forEach((s, i) => {
+    assert.ok(rows[i].includes(`<b>${s.name}.</b>`), `line ${i + 1} must be headed by its stage name, "${s.name}"`);
+    const links = [...rows[i].matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]);
+    assert.deepStrictEqual(links, stageBenches(s).map((b) => [b.lab, b.noun]),
+      `stage ${s.id}: the no-JavaScript line must link exactly this stage's benches, by their manifest names`);
+  });
+  assert.ok(ns.includes(`<a href="${M.onramp.lab}">${M.onramp.noun}</a>`), "the list must also point at the setup guide");
 });
 
 // ── CI wiring: this gate cannot be silently dropped ─────────────────────────
