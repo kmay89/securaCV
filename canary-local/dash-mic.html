@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>What the mic hears — the Dash's ears — SecuraCV Lab</title>
+  <title>What the mic hears — the Canary Dash — SecuraCV Lab</title>
   <meta name="description" content="What the mic-bearing Canary Dash does and does not do with sound: the firmware's real decision core, in your browser. A demonstration, not a life-safety device." />
   <!-- head:derived — written by canary-local/tools/gen_head.py from this page's own title and description. Edit those, then re-run it. -->
   <link rel="canonical" href="https://kmay89.github.io/securaCV/canary-local/dash-mic.html" />
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="en_US" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kmay89.github.io/securaCV/canary-local/dash-mic.html" />
-  <meta property="og:title" content="What the mic hears — the Dash's ears" />
+  <meta property="og:title" content="What the mic hears — the Canary Dash" />
   <meta property="og:description" content="What the mic-bearing Canary Dash does and does not do with sound: the firmware's real decision core, in your browser. A demonstration, not a life-safety device." />
   <meta property="og:image" content="https://securacv.com/share-card.jpg" />
   <meta property="og:image:width" content="2400" />
@@ -55,20 +55,21 @@
     </div>
     <h1>What the mic hears</h1>
     <p class="lede">
-      Two Canaries in the line have a microphone: the
-      <a href="smoke.html">WAP</a>, and the <strong>Dash</strong> on the
-      Waveshare&nbsp;4.3C, which this bench is about. It listens for the <em>cadence</em> a smoke or CO alarm
-      sounds, and — if you opt in — a sudden loud onset (a door) to wake the
-      screen. It never listens for <em>words</em>. This bench runs that exact
-      decision core — the firmware's own logic, ported 1:1 to JavaScript and
-      re-pinned to the header in CI — so you can watch what it does, and prove
-      what it doesn't, before you own a board.
+      Two Canaries have a microphone: the <a href="smoke.html">WAP</a>, and
+      the <strong>Dash</strong> on the Waveshare&nbsp;4.3C board, which this
+      bench is about. The Dash listens for the <em>pattern</em> of a smoke or
+      CO alarm and, if you opt in, for a sudden loud sound (such as a door) to
+      wake its screen. It never listens for <em>words</em>. This bench runs
+      the same decision logic as the firmware, ported line for line to
+      JavaScript and checked against the firmware's header file in CI. Use it
+      to see what the Dash does with sound, and to check what it does not do,
+      before you own a board.
     </p>
     <div id="mic-versions" aria-live="polite"></div>
     <p class="fineprint">
-      <a href="fleet.html">← meet the fleet</a> ·
-      <a href="smoke.html">the WAP's ears (live acoustic bench)</a> ·
-      <a href="flash.html">flash it in your browser</a> ·
+      <a href="fleet.html">← Meet the fleet</a> ·
+      <a href="smoke.html">Listen for a smoke alarm: the WAP, live on your microphone</a> ·
+      <a href="flash.html">Flash over USB</a> ·
       runs in your browser · nothing is uploaded
     </p>
   </header>

@@ -32,15 +32,24 @@ const rule = (text, selector) => {
   return m[1].replace(/\s+/g, " ");
 };
 
-test("a decoration that bleeds past its box is clipped by the column, not left to widen the page", () => {
-  // .ov-glow is absolutely placed with a negative inset on purpose. The main
-  // column runs to the viewport's edge at every width, so clipping there
-  // keeps the bleed on screen and stops it widening the document. clip, not
-  // hidden: hidden would make the column a scroll container and unstick the
-  // bars inside it.
+test("nothing in the shell's pane can widen the page, and the Overview's line of six cannot outgrow it", () => {
+  // The first cause measured here was the old Overview's glow (.ov-glow): a
+  // decoration placed with a negative inset on purpose, which widened the
+  // landing page by 142px. The glow went with the old Overview, as this test
+  // said it might; the clip on the main column stays, because the column runs
+  // to the viewport's edge at every width and whatever bleeds next should be
+  // cut there. clip, not hidden: hidden would make the column a scroll
+  // container and unstick the bars inside it.
   const shell = css("lab-shell.css");
-  assert.match(rule(shell, ".ov-glow"), /inset:\s*-\d+px -\d+px/, "the glow no longer bleeds; this guard may be retired with it");
   assert.match(rule(shell, ".main"), /overflow-x:\s*clip/);
+  assert.doesNotMatch(shell, /\.ov-glow/, "the old Overview's glow is back; so is the 142px it added");
+  // The Overview that replaced it is six stage headings in one row. A bare
+  // 1fr track is as wide as its widest word ("Install the firmware" in a
+  // 150px column), which is the next test's bug waiting to happen here.
+  const room = css("room.css");
+  assert.match(rule(room, ".stages"), /grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/,
+    "the six stage headings share the row evenly and may shrink below their words");
+  assert.match(rule(room, ".st-h"), /min-width:\s*0/);
 });
 
 test("a grid track is not allowed to be as wide as its widest item", () => {

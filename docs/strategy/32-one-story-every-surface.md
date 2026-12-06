@@ -320,21 +320,21 @@ were not the owner's after all and are closed below.
 The first three are choices about how the product is drawn and named, not
 defects with one right fix; each is stated as the choice it is.
 
-1. **One map for the six stages.** Three surfaces draw the journey and no
-   two agree. The Lab's stage rail (`stages` in `canary-local/build-line.json`)
-   says Choose, Build, Flash, Sense, Home, Prove. The Lab's room
-   (`canary-local/assets/room.js`) says Choose, Enclosure, Board, Sense,
-   Home, Proof, and its third station is "Wire & flash". The site's `/lab`
-   deck says Pick, Case, Wire, Switch on, Home, Check, and puts flashing
-   under "Switch on". So the site's stop 4 opens a page the Lab's rail
-   files under stage 3, and "Watch it work" is a Check on the site and a
-   Home bench in the Lab. The Lab's own landing page shows two of the sets
-   at once: the room's chips read Choose, Enclosure, Board, Sense, Home,
-   Proof, and the cards under them Choose, Build, Flash. Taking the rail's
-   six means one station redrawn in the room and one scene in the deck;
-   taking the older six means re-sorting the rail. After the choice, the
-   deck should be held to the manifest by a test and a carried copy, not
-   restated by hand.
+1. **One map for the six stages.** Half done. Three surfaces drew the
+   journey and no two agreed; the two inside the Lab now do. Its stage rail,
+   its sidebar and its Overview (`canary-local/room.html`, drawn by
+   `assets/room.js`) all read `stages` in `canary-local/build-line.json`:
+   Choose, Build, Flash, Sense, Home, Prove. The room that said Choose,
+   Enclosure, Board, Sense, Home, Proof is gone, along with the landing page
+   that showed both sets at once, and `canary-local/tests/build_line.test.js`
+   refuses a second map of stations. What is left is the site's `/lab` deck,
+   which says Pick, Case, Wire, Switch on, Home, Check and puts flashing
+   under "Switch on". So the site's stop 4 opens a page the Lab files under
+   stage 3, and "Watch it work" is a Check on the site and a Home bench in
+   the Lab. Taking the Lab's six there means Case and Wire become one Build
+   stop, Switch on splits into Flash and Sense, and "Watch it work" moves to
+   Home. After that the deck should be held to the manifest by a test and a
+   carried copy, not restated by hand.
 2. **The device status vocabulary.** The site's four words (Available, Maker
    build, Preview, Concept) are each mapped onto the ladder
    `canary-local/devices/figures.json` derives. The Lab has two more

@@ -1,6 +1,6 @@
 /* lab-app — what the Lab is when it runs as an app (desktop-lab/).
 
-   The website Lab is a guided build line. The desktop app is that AND a
+   The website Lab is six stages of benches. The desktop app is that AND a
    machine with native reach: it can list the USB ports (`list_ports`),
    hear every Canary announcing itself on the LAN (`fleet_scan`, mDNS) and
    ask a kernel for its fleet report (`witness_discover`). Before this module
@@ -488,7 +488,7 @@ function setupCard(ctx, onChange) {
     h("button", { class: "link", onclick: hide, title: "Hide this list; Updates & about can bring it back" }, "Hide"));
   if (done === steps.length) {
     return h("section", { class: "dash-sec setup" }, head,
-      h("p", { class: "set-lede" }, "Every step done. The fleet is yours to watch; the build line below goes deeper."));
+      h("p", { class: "set-lede" }, "Every step is done. Your Canaries are listed under Your fleet, and the six stages below go into each part in more depth."));
   }
   let current = true;
   const rows = steps.map((s, i) => {
@@ -535,11 +535,11 @@ export function dashboardView(ctx) {
 
     const quick = [
       ["flash", "Flash a board", "Put signed firmware on a Canary over USB", I.flash, CAPS.serial],
-      ["first-boot", "First boot", "Name it, join Wi-Fi, prove it is alive", I.start, true],
-      ["workshop", "Build a case", "Spec a body, print its shell", I.build, true],
-      ["hub", "Set up the hub", "Home Assistant, the kernel, the broker", I.home, true],
-      ["witness-wall", "Watch the wall", "Your fleet's record, live", I.wall, true],
-      ["vault", "Prove it", "Evidence that holds, break-glass", I.prove, true],
+      ["first-boot", "First boot", "Name it, join Wi-Fi, check it started", I.start, true],
+      ["workshop", "Build a case", "Configure a case and get its print plan", I.build, true],
+      ["hub", "Set up the hub", "Home Assistant on a Raspberry Pi, step by step", I.home, true],
+      ["witness-wall", "Watch the wall", "Your whole fleet on one screen", I.wall, true],
+      ["vault", "Seal the evidence", "The Vault, and the approvals it takes to open it", I.prove, true],
     ].filter((q) => q[4]);
 
     const list = devices.slice(0, 6).map((r) => deviceRow(r, ctx, { compact: true }));
@@ -553,7 +553,7 @@ export function dashboardView(ctx) {
       last ? h("section", { class: "dash-sec" },
         h("h2", {}, "Pick up where you left off"),
         h("button", { class: "resume-card", onclick: () => ctx.navigate(last.slug) },
-          h("span", { class: "rc-stage" }, last.n + " · " + last.stage),
+          h("span", { class: "rc-stage" }, "Stage " + last.n + " · " + last.stage),
           h("span", { class: "rc-noun" }, last.noun),
           h("span", { class: "rc-when" }, relTime(last.at)),
           h("span", { class: "dc-go", html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${I.go}</svg>` }))) : null,
@@ -569,8 +569,8 @@ export function dashboardView(ctx) {
             ico(icon), h("b", {}, title), h("span", {}, sub))))),
       h("section", { class: "dash-sec" },
         h("div", { class: "dash-sec-head" },
-          h("h2", {}, "The build line"),
-          h("button", { class: "link", onclick: () => ctx.navigate("overview") }, "Workshop map →")),
+          h("h2", {}, "The six stages"),
+          h("button", { class: "link", onclick: () => ctx.navigate("overview") }, "Overview →")),
         h("div", { class: "line-chips" }, ...ctx.stages().map((s) =>
           h("button", { class: "lchip" + (ctx.visited().has(s.id) ? " done" : ""), style: `--ac:${s.accent}`, onclick: () => ctx.goBench(ctx.firstOf(s).slug) },
             h("span", { class: "n" }, String(s.n)), h("span", {}, s.name), h("small", {}, s.verb))))),
@@ -596,7 +596,7 @@ function welcomeCard(ctx, onDone) {
       h("button", { class: "wpath", onclick: () => { close(); ctx.navigate("devices"); } },
         ico(I.fleet), h("b", {}, "I have Canaries running"), h("span", {}, "See who is on your network and open each one.")),
       h("button", { class: "wpath", onclick: () => { close(); ctx.navigate("overview"); } },
-        ico(I.map), h("b", {}, "Just exploring"), h("span", {}, "Walk the workshop: choose, build, flash, sense, home, prove."))));
+        ico(I.map), h("b", {}, "Just exploring"), h("span", {}, "Look around the six stages: Choose, Build, Flash, Sense, Home, Prove."))));
 }
 
 /* ---- Your fleet ---- */
@@ -704,7 +704,7 @@ export function statusStrip(ctx) {
 export const SHORTCUTS = [
   ["⌘ K", "Search benches"],
   ["⌘ ⇧ H", "Home"],
-  ["⌘ 1 – 6", "Jump to a stage of the build line"],
+  ["⌘ 1 – 6", "Open stage 1 to 6 (Choose to Prove)"],
   ["⌘ [ / ⌘ ]", "Previous / next bench"],
   ["⌘ R", "Reload the bench you are on"],
   ["⌘ ,", "Settings"],

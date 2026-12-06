@@ -46,7 +46,8 @@ const shellRules = shellCss.replace(/\/\*[\s\S]*?\*\//g, "");
 const navJs = read(join(CANARY, "assets/lab-nav.js"));
 
 // Every page the shell can frame: a bench's own page and each of its depths.
-// (The onramp and the isometric room are framed too, so they come along.)
+// (The onramp and the Overview's page, room.html, are framed too, so they
+// come along.)
 const framedPages = new Set([manifest.onramp.lab, "room.html"]);
 for (const stage of manifest.stages) {
   const benches = stage.tracks ? stage.tracks.flatMap((t) => t.benches) : stage.benches || [];
@@ -72,19 +73,57 @@ test("the shell frames the bench itself rather than describing it", () => {
     "lab-shell.css must not rely on :has() — macOS 10.15's WebView silently ignores it");
 });
 
-test("the guided thread is framed under the bar, not linked out of the shell", () => {
+test("the setup guide is framed under the bar, not linked out of the shell", () => {
   // "Open the setup guide" used to be a plain link that left lab.html — in
   // the app, the sidebar, the strip and the shortcuts all vanished a click
   // into the path a new person is most likely to take.
   const start = shellJs.slice(shellJs.indexOf("function startView("), shellJs.indexOf("function allView("));
   assert.match(start, /benchFrame\(o\.lab, o\.noun\)/, "startView must frame the onramp page");
   assert.doesNotMatch(start, /href: o\.lab(?![\s\S]{0,80}target: "_blank")/, "no plain link to start.html that navigates the shell away");
-  assert.match(shellJs, /classList\.toggle\("content-full", view === "bench" \|\| view === "start"\)/,
-    "the framed guide must fill the pane like a bench");
+  assert.match(shellJs, /classList\.toggle\("content-full", view === "bench" \|\| view === "start" \|\| view === "overview"\)/,
+    "the framed guide (and the framed Overview) must fill the pane like a bench");
   // The bar names what a bench is and the way onward.
   assert.match(shellJs, /class: "bb-desc", title: desc/, "the bench bar must carry the manifest's one-line description");
   assert.match(shellJs, /"Next: " \+ e\.bench\.noun/, "the next stepper must name the next bench");
   assert.match(shellJs, /class: "trackbar"/, "a stage with tracks must render its tracks as a picker");
+});
+
+test("the Overview is one page, framed like a bench, and the shell keeps no second copy of it", () => {
+  // The Overview used to be three things stacked: the illustrated room in a
+  // fixed-height box, a row of chips, and a grid of stage cards, each naming
+  // the six stages again in its own words. It is one page now (room.html),
+  // and the shell frames it exactly as it frames a bench, so the links inside
+  // it reach the shell through the same hand-off and it reads the same on its
+  // own address as in the app.
+  const ov = shellJs.slice(shellJs.indexOf("function overviewView("), shellJs.indexOf("function startView("));
+  assert.match(ov, /benchFrame\("room\.html",/, "overviewView must frame room.html with benchFrame()");
+  assert.doesNotMatch(ov, /M\.stages/,
+    "overviewView lists the stages itself again; the Overview's page draws them, from the same manifest");
+  // The old room told the shell where to go with a message of its own
+  // ("canary-room"), a second door beside the hand-off every bench uses.
+  assert.doesNotMatch(shellJs, /canary-room/, "the shell still listens for the old room's own message");
+  // And the rules that staged the old one are gone with it, not orphaned.
+  for (const gone of [".ov-glow", ".scard", ".stage-cards", ".room-wrap"]) {
+    assert.ok(!shellRules.includes(gone + "{") && !shellRules.includes(gone + ":") && !shellRules.includes(gone + " "),
+      `lab-shell.css still styles ${gone}, which nothing renders`);
+  }
+});
+
+test("the shell says stage and bench the same way everywhere, and never the retired names", () => {
+  // The words, once: the Lab is six STAGES; a stage has BENCHES. The sidebar
+  // header, the Overview and the bench bar's crumb used to say "the build
+  // line", "the workshop" (also a bench's name: The Workshop, stage 2) and
+  // "the guided thread" for the same two ideas.
+  const strings = [...shellJs.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]);
+  for (const retired of [/build line/i, /workshop map/i, /guided thread/i, /the workshop\b/i, /family map/i]) {
+    const hit = strings.find((t) => retired.test(t));
+    assert.ok(!hit, `lab-shell.js still shows "${hit}" (matches ${retired}); say stage, bench, Overview or setup guide`);
+  }
+  assert.match(shellJs, /class: "side-sec" \}, "The six stages"\)/, "the sidebar's list is headed by what it lists");
+  assert.match(shellJs, /"Stage " \+ stage\.n \+ " of " \+ M\.stages\.length/,
+    "a bench's crumb must say which stage of how many it belongs to");
+  // "● offline" read as a fault on the phone top bar; it meant the opposite.
+  assert.doesNotMatch(shellJs, /"● offline"/, "the phone top bar says what is true in plain words");
 });
 
 test("every page the shell frames can actually be framed", () => {

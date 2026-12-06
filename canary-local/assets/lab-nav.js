@@ -7,7 +7,7 @@
    staged bundle as the whole origin, with no browser chrome) an external link
    navigated the webview off the bundle and stranded the user with no Back
    button. This module upgrades the static bar in place from the SAME manifest
-   the Lab shell, the isometric room, and the sitemap render from, so the nav
+   the Lab shell, the Overview and the site map render from, so the nav
    cannot rot or disagree across pages, and it routes external links through
    the OS browser when running inside the app.
 
@@ -15,7 +15,7 @@
    - shell/minimal (lab.html itself, or an embedded frame): keep the bar as
      authored; only apply the app adaptations.
    - bench (page found in the manifest): rebuild the bar — back to the Lab in
-     context, stage › bench breadcrumb, prev/next along the build line.
+     context, stage › bench breadcrumb, the bench before and the bench after.
    - support (any other page carrying the bar, e.g. site-map.html): rebuild
      with back-to-Lab + brand, no crumbs.
 
@@ -25,6 +25,8 @@
 const MANIFEST_URL = "build-line.json";
 const SITE_ORIGIN = "https://securacv.com";
 const PKEY = "scv-lab-progress"; // shared with lab-shell.js — same key, same shape
+const BKEY = "scv-lab-benches";  // every bench opened, by slug   } shared with lab-app.js
+const LKEY = "scv-lab-last";     // the bench opened last         } rememberBench()
 
 const IN_APP = !!window.__TAURI__;
 
@@ -165,12 +167,23 @@ function forwardShortcuts() {
   }, true);
 }
 
-/* ---- progress (shared with the shell's sidebar checkmarks) ---- */
-function markVisited(stageId) {
+/* ---- progress (shared with the shell's sidebar checkmarks) ----
+   One record, whichever way a bench was reached. Inside the shell, the shell
+   writes it (lab-shell.js navigate()). A bench opened on its own address has
+   no shell, so it writes the same three keys in the same shapes here; without
+   that, the Overview's "Opened" marks and its "Continue" button knew only
+   about benches opened through the sidebar. */
+function markVisited(entry) {
   try {
-    const s = new Set(JSON.parse(localStorage.getItem(PKEY) || "[]"));
-    s.add(stageId);
-    localStorage.setItem(PKEY, JSON.stringify([...s]));
+    const stages = new Set(JSON.parse(localStorage.getItem(PKEY) || "[]"));
+    stages.add(entry.stage.id);
+    localStorage.setItem(PKEY, JSON.stringify([...stages]));
+    const benches = new Set(JSON.parse(localStorage.getItem(BKEY) || "[]"));
+    benches.add(entry.bench.slug);
+    localStorage.setItem(BKEY, JSON.stringify([...benches]));
+    localStorage.setItem(LKEY, JSON.stringify({
+      slug: entry.bench.slug, noun: entry.bench.noun, stage: entry.stage.name, n: entry.stage.n, at: Date.now(),
+    }));
   } catch { /* private mode: progress just isn't remembered */ }
 }
 
@@ -214,7 +227,7 @@ function rebuildBar(bar, M, route, at) {
   if (entry) {
     crumbs.push(
       h("span", { class: "scv-sep", "aria-hidden": "true" }, "/"),
-      h("span", { class: "scv-crumb scv-stage" }, entry.stage.n + " · " + entry.stage.name),
+      h("span", { class: "scv-crumb scv-stage" }, "Stage " + entry.stage.n + " · " + entry.stage.name),
       h("span", { class: "scv-sep", "aria-hidden": "true" }, "›"),
     );
     if (at.depth) {
@@ -237,8 +250,11 @@ function rebuildBar(bar, M, route, at) {
   if (entry) {
     const i = route.indexOf(entry);
     const prev = route[i - 1], next = route[i + 1];
-    if (prev) nav.append(h("a", { class: "scv-pn", href: prev.bench.lab, title: "Previous on the build line — " + prev.stage.name }, "‹ ", h("span", { class: "scv-pn-lb" }, prev.bench.noun)));
-    if (next) nav.append(h("a", { class: "scv-pn", href: next.bench.lab, title: "Next on the build line — " + next.stage.name }, h("span", { class: "scv-pn-lb" }, next.bench.noun), " ›"));
+    // The title says which bench and where it sits, since the label is cut
+    // short on a narrow bar.
+    const where = (e) => e.bench.noun + " (stage " + e.stage.n + ", " + e.stage.name + ")";
+    if (prev) nav.append(h("a", { class: "scv-pn", href: prev.bench.lab, title: "Previous bench: " + where(prev) }, "‹ ", h("span", { class: "scv-pn-lb" }, prev.bench.noun)));
+    if (next) nav.append(h("a", { class: "scv-pn", href: next.bench.lab, title: "Next bench: " + where(next) }, h("span", { class: "scv-pn-lb" }, next.bench.noun), " ›"));
   }
   nav.append(
     h("a", { class: "scv-gloss", href: SITE_ORIGIN + "/glossary" }, "Glossary"),
@@ -260,7 +276,7 @@ function rebuildBar(bar, M, route, at) {
     nav,
   );
   bar.replaceWith(fresh);
-  if (entry) markVisited(entry.stage.id);
+  if (entry) markVisited(entry);
 }
 
 /* ---- boot ---- */

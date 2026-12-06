@@ -1,6 +1,10 @@
 /* The Lab shell — renders build-line.json into an adaptive nav:
    a source-list sidebar on big screens, a six-stage bottom tab bar on phones.
-   No build step; pure ES module. Progress is remembered on-device only. */
+   No build step; pure ES module. Progress is remembered on-device only.
+
+   The words, in one place: the Lab is six STAGES (Choose, Build, Flash,
+   Sense, Home, Prove); a stage has BENCHES, the hands-on pages; what you do
+   inside a bench is its steps. Every label below keeps to that. */
 
 import { SETTINGS_AVAILABLE, probeSettings, settingsView } from "./lab-settings.js";
 import { probeApp, appViews, dashboardView, devicesView, statusStrip, installShortcuts,
@@ -92,7 +96,7 @@ const siteHref = (href) => (href && href.startsWith("/") ? SITE_ORIGIN + href : 
 function depthsFor(bench) {
   if (!bench.depths || !bench.depths.length) return null;
   if (bench.depths.some((d) => d.lab === bench.lab)) return bench.depths;
-  return [{ label: bench.noun, lab: bench.lab, desc: bench.desc, real: bench.real }, ...bench.depths];
+  return [{ label: bench.noun, lab: bench.lab, desc: bench.desc, real: bench.real, realNote: bench.realNote }, ...bench.depths];
 }
 
 // A depth label in the manifest is authored as "Name — what it is", and the
@@ -102,6 +106,10 @@ function depthsFor(bench) {
 // is the ladder the author meant — Basic / Advanced / Dev — so tabs and tree
 // rows show that, and the full text stays one hover away.
 const depthTab = (d) => d.label.split(" — ")[0];
+// What a `real` flag says, in a word a person can check. Most real benches
+// run the device's firmware in the page; one that is real in another way (a
+// board on a cable, real signatures) says which in the manifest's realNote.
+const realText = (x) => (x && x.realNote) || "Real firmware";
 const depthTitle = (d) => d.label + (d.desc ? "\n" + d.desc : "");
 
 /* ---- navigation ---- */
@@ -151,7 +159,7 @@ function arrive() {
   const site = siteRoute(raw);
   if (site) goToSite(site, true);
   // The app opens on its Home (what is plugged in, what is on the network,
-  // where you were); the website keeps the Overview — the isometric room.
+  // where you were); the website keeps the Overview — the six stages.
   else if (!raw && appViews()) navigate("dashboard", false);
   else navigate(routeId(raw), false);
 }
@@ -218,7 +226,7 @@ function stageRow(stage, curEntry, done) {
     // sidebar search matches on it, so "usb" finds Flash over USB's bench.
     kids.append(h("button", { class: "item" + (sel ? " sel" : ""), title: b.desc || null, onclick: () => navigate(b.slug) },
       h("span", { class: "lb", html: benchLabel(b) }),
-      h("span", { class: "meta" }, b.real ? h("span", { class: "rf", title: "boots real firmware" }) : null),
+      h("span", { class: "meta" }, b.real ? h("span", { class: "rf", title: realText(b) }) : null),
     ));
     // Sub-rows for the depths that are genuinely OTHER pages. A depth whose
     // `lab` is the bench's own page is the bench — listing it here produced
@@ -263,13 +271,13 @@ function renderSidebar(view, entry) {
       appViews() ? navItem("dashboard", view === "dashboard", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 11l9-7 9 7"/><path d="M5 10v9h14v-9"/></svg>', "Home") : null,
       appViews() ? navItem("devices", view === "devices", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>', "Your fleet", fleetBadge()) : null,
       appViews() && BY_SLUG.has("flash") ? navItem("flash", entry && entry.bench.slug === "flash", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z" fill="currentColor" stroke="none"/></svg>', "Flash a board") : null,
-      navItem("overview", view === "overview", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9l9-6 9 6v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 21V12h6v9"/></svg>', appViews() ? "Workshop map" : "Overview — the workshop"),
+      navItem("overview", view === "overview", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9l9-6 9 6v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 21V12h6v9"/></svg>', "Overview"),
       navItem("start", view === "start", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 3l14 9-14 9z"/></svg>', "Get started"),
-      h("div", { class: "side-sec" }, "The build line"),
+      h("div", { class: "side-sec" }, "The six stages"),
       ...M.stages.map(s => stageRow(s, entry, done.has(s.id))),
       h("div", { class: "side-sec" }, "Reference"),
-      navItem("all", view === "all", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', "All benches, by stage"),
-      navLink("site-map.html", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18l6-12M4 6h5v5H4zM15 13h5v5h-5z"/></svg>', "Complete site map"),
+      navItem("all", view === "all", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', "All benches"),
+      navLink("site-map.html", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18l6-12M4 6h5v5H4zM15 13h5v5h-5z"/></svg>', "Site map"),
       navItem("family", view === "family", '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="8" height="6" rx="1"/><rect x="13" y="3" width="8" height="10" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="17" width="8" height="4" rx="1"/></svg>', "SecuraCV everywhere"),
       // The two references people actually reach for. On the website these sit
       // in the "still on SecuraCV" strip along the top, which earns its place
@@ -359,12 +367,15 @@ function renderTopbar(view, entry) {
     : view === "dashboard" ? "Home" : view === "devices" ? "Your fleet" : "The Lab";
   // The app's window title follows the view (Tauri mirrors document.title);
   // the website keeps the page's own.
-  if (appViews()) document.title = (view === "overview" ? "Workshop map" : title) + " — SecuraCV Lab";
+  if (appViews()) document.title = (view === "overview" ? "Overview" : title) + " — SecuraCV Lab";
   const content = [
     h("button", { class: "back", hidden: view === "overview", onclick: () => navigate("overview") },
       h("span", { html: "‹" }), " Lab"),
     h("span", { class: "ttl" }, title),
-    h("span", { class: "off" }, "● offline"),
+    // What the bar under it says at full width ("runs in your browser,
+    // nothing uploaded"), in the two words a phone has room for. It used to
+    // be a dot and the word offline, which reads as a fault.
+    h("span", { class: "off" }, "Nothing uploaded"),
   ];
   if (!bar) { bar = h("div", { class: "topbar" }); document.querySelector(".main").prepend(bar); }
   bar.replaceChildren(...content);
@@ -406,7 +417,7 @@ function renderContent(view, entry) {
   // here rather than with `.content:has(.bench-wrap)` because the app supports
   // macOS back to 10.15 (tauri.conf.json), whose WebView predates :has() — the
   // selector would silently no-op there and leave the bench in a 1020px column.
-  c.classList.toggle("content-full", view === "bench" || view === "start");
+  c.classList.toggle("content-full", view === "bench" || view === "start" || view === "overview");
   // On a phone the depth strip scrolls sideways rather than clipping labels,
   // so the tab you are actually on can start off-screen. Bring it into the
   // strip after the paint that put it there.
@@ -417,8 +428,8 @@ function renderContent(view, entry) {
 /* A bench IS the bench. Selecting one used to land on a card describing it,
    with an "Open bench" button that navigated away — a click-through that left
    most of a large window empty and made the app feel like a table of contents.
-   Now the bench itself fills the pane, the way the isometric room already
-   filled the Overview, and the shell keeps only a slim toolbar above it:
+   Now the bench itself fills the pane, as the Overview's page does, and
+   the shell keeps only a slim toolbar above it:
    where you are, which depth you're reading, and the way onward.
 
    Everything the old card duplicated is gone: "Open bench" (you're already
@@ -436,6 +447,8 @@ function benchView(entry) {
   const src = depth ? depth.lab : bench.lab;
   const idx = ROUTE.indexOf(entry);
   const prev = ROUTE[idx - 1], next = ROUTE[idx + 1];
+  // The stage after this one, for the line under a stage of options.
+  const after = M.stages[M.stages.indexOf(stage) + 1];
 
   // The way onward is named, not just pointed at: "Next: First boot" on a
   // wide window (the label folds to the arrow below 1100px), so walking the
@@ -454,11 +467,11 @@ function benchView(entry) {
   const bar = h("header", { class: "bench-bar" },
     h("div", { class: "bb-where" },
       h("div", { class: "crumbs" },
-        h("b", {}, stage.n + " · " + stage.name),
+        h("b", {}, "Stage " + stage.n + " of " + M.stages.length + " · " + stage.name),
         track ? [h("span", { class: "sep" }, "›"), track.label.replace(" path", "")] : null),
       h("div", { class: "bb-title" },
         h("h1", {}, bench.noun),
-        real ? h("span", { class: "badge" }, "Real firmware") : null),
+        real ? h("span", { class: "badge" }, realText(depth && depth.real != null ? depth : bench)) : null),
       desc ? h("div", { class: "bb-desc", title: desc }, desc) : null),
     // Depths are how one bench teaches at two levels (overview vs. deep lab).
     // Kept as a segmented control because switching should feel like changing
@@ -495,16 +508,16 @@ function benchView(entry) {
     bar,
     // A stage with tracks is a choice, so the choice is a control: one chip
     // per sense, the current one lit, each a click to that track's bench.
-    // The manifest's optionsNote (a paragraph) stays the room's caption.
+    // The manifest's optionsNote is the Overview's caption for the same choice.
     stage.tracks
-      ? h("div", { class: "trackbar", role: "group", "aria-label": "Pick a sense" },
-          h("span", { class: "tk" }, "Pick the sense your Canary carries:"),
+      ? h("div", { class: "trackbar", role: "group", "aria-label": "Pick a sensor" },
+          h("span", { class: "tk" }, "Open the one your Canary uses:"),
           ...stage.tracks.map((t) => h("button", { class: "tchip" + (t === track ? " on" : ""), style: `--ac:${t.accent}`,
               "aria-pressed": t === track ? "true" : "false", onclick: () => navigate(t.benches[0].slug) },
             h("b", {}, t.label), h("span", {}, t.benches[0].noun))),
-          h("span", { class: "tk tail" }, "The line runs straight on to Home."))
+          after ? h("span", { class: "tk tail" }, "Then carry on to stage " + after.n + ", " + after.name + ".") : null)
       : stage.fork
-        ? h("div", { class: "forknote" }, "✦ " + (stage.optionsNote || "Options at this stage — pick the sense your Canary carries."))
+        ? h("div", { class: "forknote" }, stage.optionsNote || "This stage has options. Open the one your Canary uses.")
         : null,
     benchFrame(src, bench.noun),
   );
@@ -620,52 +633,22 @@ window.addEventListener("message", (e) => {
   for (const b of document.querySelectorAll(".bench-bar .stepper.reload")) b.disabled = benchBusy;
 });
 
-// The ink that reads best on a #rrggbb accent, by WCAG contrast: dark on the
-// bright accents (canary yellow ≈1.85:1 under white), white on the deep ones.
-function accentInk(hex) {
-  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  const c = hex.replace("#", "");
-  const L = 0.2126 * lin(parseInt(c.slice(0, 2), 16)) + 0.7152 * lin(parseInt(c.slice(2, 4), 16)) + 0.0722 * lin(parseInt(c.slice(4, 6), 16));
-  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.058 ? "#fff" : "#1f1608";
-}
+/* The Overview is a page of its own (room.html): the six stages drawn as a
+   line of benches, each one opening the list of what it holds. It is framed
+   here exactly as a bench is, so its links hand up to the shell the same way
+   (lab-nav.js inside the frame, followFramed() above) and it looks the same
+   on its own address as it does in the app.
 
+   It used to be three things stacked in this view: an illustrated room with
+   its own names for the stages, a row of chips repeating them, and a grid of
+   cards repeating them again under the manifest's names. One page now, one
+   set of names, and nothing here to keep in step with it. */
 function overviewView() {
-  const done = visited();
-  // Each card owns its stage's accent as --ac and its place in line as --i —
-  // the CSS does the rest: colored number badge, hover glow and shine sweep in
-  // that color, and a staggered entrance that walks the line 1 → 6.
-  const cards = M.stages.map((s, i) => {
-    const n = (s.tracks ? s.tracks.flatMap(t => t.benches) : s.benches).length;
-    const isDone = done.has(s.id);
-    return h("button", { class: "scard" + (isDone ? " done" : ""),
-        style: `--ac:${s.accent};--ac-ink:${accentInk(s.accent)};--i:${i}`, onclick: () => navigate(firstOf(s).slug) },
-      h("span", { class: "sc-shine", "aria-hidden": "true" }),
-      h("div", { class: "top" },
-        h("span", { class: "circ" }, isDone ? h("span", { class: "sc-chk", html: CHECK }) : String(s.n)),
-        h("h3", {}, s.name),
-        h("span", { class: "sc-go", "aria-hidden": "true", html:
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' })),
-      h("div", { class: "verb" }, s.verb),
-      h("div", { class: "cnt" }, n + (n === 1 ? " bench" : " benches") + ((s.options || s.fork) ? " · options" : "")));
-  });
-  const nDone = M.stages.filter(s => done.has(s.id)).length;
-  return h("div", { class: "ov" },
-    h("div", { class: "ov-hero" },
-      h("div", { class: "ov-glow", "aria-hidden": "true" }),
-      h("div", { class: "room-wrap" },
-        h("iframe", { class: "room", src: "room.html", loading: "eager",
-          title: "The workshop map — a workshop you can walk. Tap a station to open its bench." }))),
-    h("div", { class: "ov-line" },
-      h("div", { class: "ov-cards-head" }, "Jump straight to a stage"),
-      h("div", { class: "ov-prog", role: "img",
-          "aria-label": nDone + " of " + M.stages.length + " stages visited" },
-        ...M.stages.map(s => h("span", { class: "pip" + (done.has(s.id) ? " lit" : ""), style: `--ac:${s.accent}` })),
-        h("span", { class: "pt" }, nDone + "/" + M.stages.length + " visited"))),
-    h("div", { class: "stage-cards" }, ...cards),
-  );
+  return h("div", { class: "bench-wrap" },
+    benchFrame("room.html", "Lab overview: the six stages, and the benches at each one"));
 }
 
-/* The guided thread, framed like a bench. It used to be a card with an "Open
+/* The setup guide (start.html), framed like a bench. It used to be a card with an "Open
    the setup guide" link that left the shell — in the app that meant the
    sidebar, the strip and the shortcuts all vanished a click into the one
    path a new person is most likely to take. Now the guide fills the pane
@@ -676,13 +659,13 @@ function startView() {
   const first = firstOf(M.stages[0]);
   const bar = h("header", { class: "bench-bar" },
     h("div", { class: "bb-where" },
-      h("div", { class: "crumbs" }, h("b", {}, "The guided thread"), h("span", { class: "sep" }, "›"), "stages 1 – 5"),
+      h("div", { class: "crumbs" }, h("b", {}, "Setup guide")),
       h("div", { class: "bb-title" }, h("h1", {}, o.noun)),
       h("div", { class: "bb-desc", title: o.desc }, o.desc)),
     h("div", { class: "bb-go" },
-      h("button", { class: "stepper next", title: "Or walk the build line from stage 1: " + first.noun,
-          "aria-label": "Walk the build line: " + first.noun, onclick: () => navigate(first.slug) },
-        h("span", { class: "sl" }, "Or walk the build line"),
+      h("button", { class: "stepper next", title: "Or look around first. Stage 1 opens with: " + first.noun,
+          "aria-label": "Start at stage 1: " + first.noun, onclick: () => navigate(first.slug) },
+        h("span", { class: "sl" }, "Or start at stage 1"),
         h("span", { html: ARROW("M9 6l6 6-6 6") })),
       appViews()
         ? h("button", { class: "stepper out", title: "Reload the guide (⌘R)", "aria-label": "Reload the guide",
@@ -701,8 +684,8 @@ function allView() {
     const benches = s.tracks ? s.tracks.flatMap(t => t.benches) : s.benches;
     return h("div", { class: "allcol" },
       h("h4", {}, s.n + " · " + s.name),
-      ...benches.map(b => h("a", { href: "#" + b.slug, onclick: linkNav(b.slug) },
-        b.noun, b.real ? h("span", { class: "rf" }) : null)),
+      ...benches.map(b => h("a", { href: "#" + b.slug, title: b.desc || null, onclick: linkNav(b.slug) },
+        b.noun, b.real ? h("span", { class: "rf", title: realText(b) }) : null)),
       // The stage's pages on securacv.com. They used to hang off each bench
       // card, which is gone now that a bench opens as itself — but they are a
       // property of the STAGE, not of any one bench, so this per-stage index is
@@ -717,7 +700,8 @@ function allView() {
   });
   return h("div", {},
     h("div", { class: "crumbs" }, h("b", {}, "Reference")),
-    h("div", { class: "c-h" }, h("h1", {}, "All benches, by stage")),
+    h("div", { class: "c-h" }, h("h1", {}, "All benches")),
+    h("p", { class: "verb" }, "Every bench in the Lab, under the stage it belongs to. A yellow dot marks a bench that runs the real thing, not a simulation."),
     h("div", { class: "allgrid" }, ...cols),
   );
 }
@@ -738,7 +722,7 @@ const FAMILY_STATUS_COPY = {
 };
 function familyView() {
   const grid = h("div", { class: "allgrid" },
-    h("p", {}, "Reading the family map…"));
+    h("p", {}, "Loading the list…"));
   fetch("devices/ecosystem.json", { cache: "no-cache" })
     .then((r) => { if (!r.ok) throw new Error("ecosystem " + r.status); return r.json(); })
     .then((eco) => {
@@ -754,17 +738,17 @@ function familyView() {
       // No circular dead ends: when ecosystem.json is unreachable, say the
       // short version outright and link somewhere that actually resolves.
       grid.replaceChildren(h("p", {},
-        "The family map (ecosystem.json) didn't load, so here is the short " +
-        "version: the same fleet is watched from the iPhone app, the Apple " +
-        "TV Witness Wall, the desktop Flasher and Lab apps, the Home " +
-        "Assistant integration, and the hub kernel. ",
-        h("a", { href: "site-map.html" }, "The complete site map"),
-        " still knows the way to every Lab surface."));
+        "The list didn't load, so here is the short version: the same " +
+        "fleet is watched from the iPhone app, the Apple TV Witness Wall, " +
+        "the desktop Flasher and Lab apps, the Home Assistant integration, " +
+        "and the hub kernel. ",
+        h("a", { href: "site-map.html" }, "The site map"),
+        " lists every page in the Lab."));
     });
   return h("div", {},
     h("div", { class: "crumbs" }, h("b", {}, "Reference")),
     h("div", { class: "c-h" }, h("h1", {}, "SecuraCV everywhere")),
-    h("p", {}, "Every window onto the same fleet — the Lab, the apps, the Wall, the hub. One machine-readable map names them all, read live by this page."),
+    h("p", { class: "verb" }, "The other places you can see and manage the same fleet: the phone app, the Apple TV wall, the desktop apps, the Home Assistant integration and the hub. Each says whether you can install it today."),
     grid);
 }
 
@@ -806,9 +790,10 @@ async function boot() {
   } catch (err) {
     root.removeAttribute("data-loading");
     root.append(h("div", { style: "padding:40px;max-width:520px;margin:0 auto" },
-      h("h1", {}, "Couldn't load the Lab"),
-      h("p", { style: "color:var(--text-2)" }, "The build-line manifest didn't load (" + err.message + "). Every bench is still reachable from the index."),
-      h("a", { class: "btn primary", href: "index.html" }, "Go to the index")));
+      h("h1", {}, "The Lab didn't load"),
+      h("p", { style: "color:var(--text-2)" }, "The list of stages and benches could not be read (" + err.message + "). Check your connection, then try again."),
+      // Not a link to index.html: that page only redirects back here.
+      h("button", { class: "btn primary", onclick: () => location.reload() }, "Try again")));
     return;
   }
   flatten();
@@ -848,12 +833,17 @@ async function boot() {
   // network, which build this is — the app's always-on answer.
   if (appViews()) document.querySelector(".main").append(statusStrip(APP_CTX));
   window.addEventListener("hashchange", arrive);
-  // The embedded isometric room (Overview) posts a slug when a station's tool is
-  // tapped; route it through the same allowlist sanitizer before navigating.
-  window.addEventListener("message", (e) => {
-    if (e.origin !== location.origin) return; // the room is our own iframe
-    const d = e.data;
-    if (d && d.source === "canary-room" && typeof d.slug === "string") navigate(routeId(d.slug));
+  // Progress changed somewhere else: the Overview's "Clear my progress" (it
+  // runs inside the frame, a document of its own), or another tab. Re-mark
+  // the stages, but never under a search in progress or the keyboard: a
+  // rebuild would drop the filter and the focus.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== PKEY) return;
+    const q = document.querySelector(".side-search input");
+    const side = document.querySelector(".side");
+    if ((q && q.value) || (side && side.contains(document.activeElement))) return;
+    if (side) renderSidebar(currentView(), CUR);
+    renderTabbar(CUR);
   });
 }
 boot();
