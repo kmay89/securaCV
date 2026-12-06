@@ -29,6 +29,11 @@ and several of its pages state facts whose source of truth lives HERE:
                                                    sim.js: the bench's PG1 driver port
                                                    and the /modes page's mode registry
                                                    port, each drift-gated here
+  lab-stages.json                               canary-local/build-line.json: the
+                                                   Lab's six stages (number, name,
+                                                   what you do there) and the pages
+                                                   filed under each, which the /lab
+                                                   page's six stops are held to
   download.html's app-v<x.y.z> and              this repo's newest PUBLISHED app-v*
     flasher-v<x.y.z> tokens: the /download         and flasher-v* releases (not draft,
     buttons' exact release pages and the           not prerelease, installers uploaded),
@@ -53,6 +58,13 @@ same month: the /download buttons had opened GitHub's release search, which
 matches text, not tags, and a hand-typed tag goes stale with the next release.
 (The weekly job commits only the paths in its CARRY_PATHS, which does not list
 download.html yet; until the website adds it, run `--only downloads` by hand.)
+The lab-stages carry joined them in 2026-12: the /lab page named its six stops
+by hand (Pick, Case, Wire, Switch on, Home, Check) while the Lab it opens into
+named them Choose, Build, Flash, Sense, Home, Prove, and filed flashing one
+stop apart. The page is hand-written still; its tests/lab-stages.test.mjs
+reads this file and holds the page's map, cards and links to it, so a stage or
+bench renamed here turns the weekly carry's pull request red until the page
+follows.
 
 Direction, honestly: onboarding-spec.json as a whole is WEBSITE-authored (the
 probe fixes, the serial-command copy, the OS table). Only its `builds` block is
@@ -81,6 +93,7 @@ Usage (DIR is the website checkout root):
   python3 scripts/carry_to_site.py --site DIR --only kernel-status
   python3 scripts/carry_to_site.py --site DIR --only verifier
   python3 scripts/carry_to_site.py --site DIR --only playground
+  python3 scripts/carry_to_site.py --site DIR --only lab-stages
   python3 scripts/carry_to_site.py --site DIR --only downloads
   python3 scripts/carry_to_site.py --site DIR --only downloads --check
 
@@ -153,6 +166,13 @@ MODE_SIM = REPO / "canary-local" / "assets" / "mode-sim.js"
 SITE_PLAYGROUND_DATA = "js/playground-data.js"
 SITE_PLAYGROUND_SIM = "js/playground-sim.js"
 SITE_MODE_SIM = "js/mode-sim.js"
+
+# The Lab's six stages. canary-local/build-line.json is the one manifest the
+# Lab's shell, its Overview, its bench bar and its site map are drawn from; the
+# website's /lab page draws the same journey and used to name it by hand. The
+# site path is the website's contract (its tests/lab-stages.test.mjs reads it).
+BUILD_LINE = REPO / "canary-local" / "build-line.json"
+SITE_LAB_STAGES = "lab-stages.json"
 
 # Website-only decoration for the /checkup product chips. Not a fact about the
 # firmware, so it lives in the transform rather than in build_matrix.json; a
@@ -555,7 +575,93 @@ def carry_playground(site: Path) -> list[Path]:
 
 
 # --------------------------------------------------------------------------- #
-# 5. download.html's app-v / flasher-v tokens <- the newest published releases
+# 5. lab-stages.json <- canary-local/build-line.json
+# --------------------------------------------------------------------------- #
+
+LAB_STAGES_NOTE = (
+    "CARRIED from kmay89/securaCV canary-local/build-line.json by "
+    "scripts/carry_to_site.py --only lab-stages. Never edit it here: change "
+    "the manifest there and rerun the carry. tests/lab-stages.test.mjs holds "
+    "the /lab page's six stops to it."
+)
+
+
+def _stage_benches(stage: dict) -> list[dict]:
+    """A stage's benches in the manifest's order; a stage with tracks (Sense:
+    camera, radar, sound) lists each track's benches in track order."""
+    benches = list(stage.get("benches") or [])
+    for track in stage.get("tracks") or []:
+        benches += track.get("benches") or []
+    return benches
+
+
+def _words(obj: dict, key: str, what: str) -> str:
+    """A string the website shows or links to; a manifest entry without it
+    stops the carry and says which entry, instead of carrying a blank."""
+    value = obj.get(key)
+    if not isinstance(value, str) or not value.strip():
+        fail(f"build-line.json: {what} has no {key!r} — the website's /lab page needs it")
+    return value
+
+
+def project_lab_stages(manifest: dict) -> dict:
+    """The six stages as the website states them: number, id, name, what you do
+    there, and every page the Lab files under the stage.
+
+    A bench's depths are carried only when they open a page of their own; a
+    depth that is a second view of the bench's own page (the manifest uses one
+    to label the bench's tab) adds no page and is left out. `site` is the
+    stage's own list of securacv.com pages, so the website can tell when it
+    files one of its pages under a different stage than the Lab does."""
+    stages = []
+    for stage in manifest.get("stages") or []:
+        here = f"stage {stage.get('id')!r}"
+        benches = []
+        for bench in _stage_benches(stage):
+            page = _words(bench, "lab", f"a bench of {here}")
+            entry = {"name": _words(bench, "noun", f"the bench {page!r} of {here}"), "lab": page}
+            depths = [{"name": _words(d, "label", f"a depth of {page!r} in {here}"),
+                       "lab": _words(d, "lab", f"a depth of {page!r} in {here}")}
+                      for d in bench.get("depths") or [] if d.get("lab") != page]
+            if depths:
+                entry["depths"] = depths
+            benches.append(entry)
+        if not benches:
+            fail(f"build-line.json: {here} has no bench — the website cannot draw a "
+                 "stop with nothing to open")
+        stages.append({
+            "n": stage.get("n"),
+            "id": _words(stage, "id", "a stage"),
+            "name": _words(stage, "name", here),
+            "verb": _words(stage, "verb", here),
+            "summary": _words(stage, "summary", here),
+            "benches": benches,
+            "site": [{"name": _words(link, "noun", f"a site link of {here}"),
+                      "href": _words(link, "href", f"a site link of {here}")}
+                     for link in stage.get("site") or []],
+        })
+    if not stages:
+        fail("build-line.json has no stages")
+    numbers = [s["n"] for s in stages]
+    if numbers != list(range(1, len(stages) + 1)):
+        fail(f"build-line.json stages are numbered {numbers}, not 1..{len(stages)} in order")
+    return {"$comment": LAB_STAGES_NOTE, "stages": stages}
+
+
+def lab_stages_text() -> str:
+    doc = project_lab_stages(load_json(BUILD_LINE))
+    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
+def carry_lab_stages(site: Path) -> list[Path]:
+    text = lab_stages_text()  # read and projected before the write
+    dest = site / SITE_LAB_STAGES
+    dest.write_text(text, encoding="utf-8")
+    return [dest]
+
+
+# --------------------------------------------------------------------------- #
+# 6. download.html's app-v / flasher-v tokens <- the newest published releases
 # --------------------------------------------------------------------------- #
 
 # The /download buttons open exact release pages (.../releases/tag/app-v<x.y.z>
@@ -740,6 +846,7 @@ CARRIES = {
     "kernel-status": carry_kernel_status,
     "verifier": carry_verifier,
     "playground": carry_playground,
+    "lab-stages": carry_lab_stages,
     "downloads": carry_downloads,
 }
 

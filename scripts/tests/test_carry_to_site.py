@@ -39,6 +39,15 @@ What is pinned and why:
     CARRIED, names its upstream file and this tool within the twelve lines the
     website's tests/carry-claims.test.mjs reads, and never says HAND-COPIED;
     a missing or unparsable upstream file stops it before any of its writes;
+  • the lab-stages carry writes the Lab's stages at the one path the website's
+    tests/lab-stages.test.mjs reads, with every key that test reads: each
+    stage's number, name, verb and summary as canary-local/build-line.json
+    states them, every page the Lab files under the stage (each bench, and
+    each depth that opens a page of its own; a depth that is a second view of
+    its bench's page adds none), and the stage's own securacv.com links, under
+    a `$comment` that says CARRIED and names the manifest and this tool. A
+    stage with nothing to open, a stage or bench missing a word the page
+    shows, or stages not numbered 1..n in order, stops it before the write;
   • the downloads carry moves each app-v<x.y.z> / flasher-v<x.y.z> token in
     download.html to its family's newest PUBLISHED release (not a draft, not a
     prerelease, not an -rc tag, not one without its installers uploaded;
@@ -100,6 +109,47 @@ PLAYGROUND_FILES = {
 # How the website's tests/carry-claims.test.mjs reads a header: the first
 # twelve lines of the file.
 WEBSITE_HEADER_LINES = 12
+
+# The lab-stages carry: the one site path the website's
+# tests/lab-stages.test.mjs reads, and the manifest it carries. Stated here,
+# not read off the script, so a carry that lands the file anywhere else fails.
+SITE_LAB_STAGES = "lab-stages.json"
+UPSTREAM_BUILD_LINE = REPO / "canary-local" / "build-line.json"
+# Every key that website test reads, by where it reads it. A projection that
+# renames or drops one fails here, not in a weekly carry PR over there.
+WEBSITE_READS_OF_A_STAGE = ("n", "name", "verb", "summary", "benches", "site")
+WEBSITE_READS_OF_A_BENCH = ("name", "lab")
+WEBSITE_READS_OF_A_DEPTH = ("lab",)
+WEBSITE_READS_OF_A_SITE_LINK = ("href",)
+
+
+def labs_under(node) -> list[str]:
+    """Every `lab` value anywhere under a manifest node, in document order.
+    Deliberately blind to the manifest's shape (benches, tracks, depths): the
+    projection knows that shape, and an oracle that walked it the same way
+    would agree with a projection that skipped a branch."""
+    if isinstance(node, dict):
+        return ([node["lab"]] if isinstance(node.get("lab"), str) else []) + [
+            lab for key, value in node.items() if key != "lab" for lab in labs_under(value)]
+    if isinstance(node, list):
+        return [lab for item in node for lab in labs_under(item)]
+    return []
+
+
+def carried_pages(stage: dict) -> list[str]:
+    """The pages a carried stage lists, as the website's test collects them."""
+    return [page for bench in stage["benches"]
+            for page in [bench["lab"], *(d["lab"] for d in bench.get("depths", []))]]
+
+
+def tiny_manifest(**stage_over) -> dict:
+    """One valid stage, for the rules a real manifest is not allowed to break."""
+    stage = {"id": "choose", "n": 1, "name": "Choose", "verb": "Pick a Canary",
+             "summary": "Look at every model.",
+             "benches": [{"noun": "Meet the fleet", "lab": "fleet.html"}],
+             "site": [{"noun": "Compare", "href": "/compare"}]}
+    stage.update(stage_over)
+    return {"stages": [stage]}
 
 # How the website's tests/tv-wall.test.mjs reads tv/vendor/PROVENANCE.txt: one
 # pin per line, and a pinned name resolves to tv/vendor/verify_core.js or to
@@ -415,6 +465,7 @@ class EndToEnd(unittest.TestCase):
         *(f"tests/fixtures/export_bundle/{f}" for f in cs.BUNDLE_FIXTURES),
         SITE_VECTORS,
         *PLAYGROUND_FILES,
+        SITE_LAB_STAGES,
     }
 
     def test_full_run_is_byte_reproducible_and_complete(self):
@@ -445,6 +496,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(json.loads(first["kernel-status.json"]),
                          cs.kernel_status_module().site_document())
         self.assert_playground_bytes(first)
+        self.assertEqual(first[SITE_LAB_STAGES], cs.lab_stages_text().encode("utf-8"))
         self.assertEqual(first["download.html"], STAMPED_DOWNLOAD.encode("utf-8"))
 
     def test_a_page_with_no_release_tokens_is_left_and_every_other_carry_lands(self):
@@ -566,6 +618,49 @@ class EndToEnd(unittest.TestCase):
                                 if not p.endswith("_playground.json")}
                 self.assertEqual(after, before_files, "a stopped playground carry wrote a file")
 
+    def test_only_lab_stages_writes_exactly_its_one_file(self):
+        out = self.run_carry("--only", "lab-stages")
+        snap = self.snapshot()
+        self.assertEqual(set(snap), {"onboarding-spec.json", "download.html", SITE_LAB_STAGES})
+        self.assertEqual(out, f"wrote {SITE_LAB_STAGES}\n")
+        self.assertEqual(snap["onboarding-spec.json"], SAMPLE_SPEC.encode("utf-8"))
+        text = snap[SITE_LAB_STAGES].decode("utf-8")
+        self.assertTrue(text.endswith("}\n") and not text.endswith("\n\n"), "one object, one newline")
+        self.assertNotIn("\r", text)
+        self.assertIsNone(re.search(r"\b20\d\d\b", text), "no date: a carry that moves every run says nothing")
+        doc = json.loads(text)
+        self.assertEqual(list(doc), ["$comment", "stages"])
+        self.assertEqual(text, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+
+    def test_a_manifest_the_page_cannot_be_drawn_from_stops_the_lab_stages_carry_before_the_write(self):
+        # The website keeps the file it had: a half-right list of stages would
+        # turn its test red for a reason that was decidable here.
+        (self.tmp / SITE_LAB_STAGES).write_text("the website's current stages\n", encoding="utf-8")
+        before = self.snapshot()
+        cases = (
+            ("no_bench", tiny_manifest(benches=[]), "has no bench"),
+            ("no_verb", tiny_manifest(verb=""), "has no 'verb'"),
+            ("no_name", tiny_manifest(benches=[{"lab": "fleet.html"}]), "has no 'noun'"),
+            ("numbered_from_two", tiny_manifest(n=2), "numbered [2], not 1..1"),
+            ("no_stages", {"stages": []}, "has no stages"),
+        )
+        for name, manifest, says in cases:
+            with self.subTest(case=name):
+                broken = self.tmp / f"{name}_build_line.json"
+                broken.write_text(json.dumps(manifest), encoding="utf-8")
+                with mock.patch.object(cs, "BUILD_LINE", broken):
+                    with self.assertRaises(SystemExit) as stop:
+                        self.run_carry("--only", "lab-stages")
+                self.assertIn(says, str(stop.exception.code))
+                broken.unlink()
+                self.assertEqual(self.snapshot(), before, "a stopped lab-stages carry wrote a file")
+        missing = REPO / "canary-local" / "no_such_build_line.json"
+        with mock.patch.object(cs, "BUILD_LINE", missing):
+            with self.assertRaises(SystemExit) as stop:
+                self.run_carry("--only", "lab-stages")
+        self.assertIn("no_such_build_line.json", str(stop.exception.code))
+        self.assertEqual(self.snapshot(), before)
+
     def test_refuses_a_directory_that_is_not_the_website(self):
         other = Path(tempfile.mkdtemp(prefix="not_site_"))
         try:
@@ -641,6 +736,119 @@ class PlaygroundCarry(unittest.TestCase):
             first = src.split("\n", 1)[0]
             self.assertTrue(first.startswith(f"// {PLAYGROUND_FILES[rel].relative_to(REPO)} — "), rel)
             self.assertIn("\n" + first + "\n", self.out[rel])
+
+
+class LabStagesCarry(unittest.TestCase):
+    """The Lab's stages as the website's /lab page is held to them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads(UPSTREAM_BUILD_LINE.read_text(encoding="utf-8"))
+        cls.doc = json.loads(cs.lab_stages_text())
+        cls.pairs = list(zip(cls.manifest["stages"], cls.doc["stages"]))
+
+    def test_lands_at_the_path_the_website_test_reads(self):
+        self.assertEqual(cs.SITE_LAB_STAGES, SITE_LAB_STAGES)
+        self.assertEqual(cs.BUILD_LINE, UPSTREAM_BUILD_LINE)
+
+    def test_the_note_says_carried_and_names_the_manifest_and_this_tool(self):
+        # the two phrases the website's test matches, and no hand-copy claim
+        note = self.doc["$comment"]
+        self.assertIn("CARRIED from kmay89/securaCV canary-local/build-line.json", note)
+        self.assertIn("carry_to_site.py --only lab-stages", note)
+        self.assertNotIn("HAND-COPIED", note)
+
+    def test_every_stage_is_carried_in_order_with_the_manifests_own_words(self):
+        self.assertEqual(len(self.doc["stages"]), len(self.manifest["stages"]))
+        self.assertEqual([s["n"] for s in self.doc["stages"]],
+                         list(range(1, len(self.doc["stages"]) + 1)))
+        for upstream, carried in self.pairs:
+            for key in ("n", "id", "name", "verb", "summary"):
+                self.assertEqual(carried[key], upstream[key], f"stage {upstream['id']}: {key}")
+
+    def test_every_key_the_website_test_reads_is_there(self):
+        for carried in self.doc["stages"]:
+            for key in WEBSITE_READS_OF_A_STAGE:
+                self.assertIn(key, carried, f"stage {carried.get('id')}")
+            self.assertTrue(carried["benches"], f"stage {carried['id']}: a stop with nothing to open")
+            for bench in carried["benches"]:
+                for key in WEBSITE_READS_OF_A_BENCH:
+                    self.assertTrue(bench.get(key), f"stage {carried['id']}: a bench without {key}")
+                for depth in bench.get("depths", []):
+                    for key in WEBSITE_READS_OF_A_DEPTH:
+                        self.assertTrue(depth.get(key), f"stage {carried['id']}: a depth without {key}")
+            for link in carried["site"]:
+                for key in WEBSITE_READS_OF_A_SITE_LINK:
+                    self.assertTrue(link.get(key), f"stage {carried['id']}: a site link without {key}")
+
+    def test_every_page_the_lab_files_under_a_stage_is_carried_under_it_and_no_other(self):
+        for upstream, carried in self.pairs:
+            filed = labs_under({k: v for k, v in upstream.items() if k in ("benches", "tracks")})
+            self.assertTrue(filed, f"stage {upstream['id']}: the oracle found no page")
+            pages = carried_pages(carried)
+            self.assertEqual(len(pages), len(set(pages)), f"stage {upstream['id']}: a page carried twice")
+            self.assertEqual(set(pages), set(filed), f"stage {upstream['id']}")
+            # document order, so the website can list them the way the Lab does
+            self.assertEqual(pages, list(dict.fromkeys(filed)), f"stage {upstream['id']}")
+
+    def test_every_carried_page_is_a_committed_lab_page(self):
+        # the website builds a link to the hosted Lab from each one
+        for carried in self.doc["stages"]:
+            for page in carried_pages(carried):
+                self.assertNotRegex(page, r"[#?]", f"{page}: a page, not a place on one")
+                self.assertTrue((REPO / "canary-local" / page).is_file(), f"canary-local/{page} is not in the tree")
+
+    def test_every_bench_keeps_the_name_the_lab_shows(self):
+        for upstream, carried in self.pairs:
+            nouns = {}
+
+            def collect(node):
+                if isinstance(node, dict):
+                    if "noun" in node and "lab" in node:
+                        nouns[node["lab"]] = node["noun"]
+                    for value in node.values():
+                        collect(value)
+                elif isinstance(node, list):
+                    for item in node:
+                        collect(item)
+
+            collect({k: v for k, v in upstream.items() if k in ("benches", "tracks")})
+            self.assertEqual({b["lab"]: b["name"] for b in carried["benches"]}, nouns,
+                             f"stage {upstream['id']}")
+
+    def test_site_links_are_the_stages_own_in_order(self):
+        for upstream, carried in self.pairs:
+            self.assertEqual([(link["name"], link["href"]) for link in carried["site"]],
+                             [(link["noun"], link["href"]) for link in upstream.get("site") or []],
+                             f"stage {upstream['id']}")
+
+    def test_a_depth_that_opens_its_own_page_is_carried_and_a_second_view_of_the_bench_is_not(self):
+        manifest = tiny_manifest(benches=[{
+            "noun": "The Vault", "lab": "vault.html",
+            "depths": [{"label": "Understand it", "lab": "vault.html"},
+                       {"label": "Set up break-glass", "lab": "operator.html"}]}])
+        (bench,) = cs.project_lab_stages(manifest)["stages"][0]["benches"]
+        self.assertEqual(bench, {"name": "The Vault", "lab": "vault.html",
+                                 "depths": [{"name": "Set up break-glass", "lab": "operator.html"}]})
+        # a bench whose depths are all views of its own page carries no `depths` key
+        manifest = tiny_manifest(benches=[{
+            "noun": "Boards", "lab": "boards.html",
+            "depths": [{"label": "Look", "lab": "boards.html"}]}])
+        self.assertEqual(cs.project_lab_stages(manifest)["stages"][0]["benches"],
+                         [{"name": "Boards", "lab": "boards.html"}])
+
+    def test_a_stage_of_tracks_lists_each_tracks_benches_in_track_order(self):
+        manifest = tiny_manifest(benches=None, tracks=[
+            {"id": "camera", "benches": [{"noun": "The Vision", "lab": "vision.html"}]},
+            {"id": "radar", "benches": [{"noun": "The Sense", "lab": "sense.html"}]},
+        ])
+        self.assertEqual(cs.project_lab_stages(manifest)["stages"][0]["benches"],
+                         [{"name": "The Vision", "lab": "vision.html"},
+                          {"name": "The Sense", "lab": "sense.html"}])
+
+    def test_a_stage_without_site_links_carries_an_empty_list(self):
+        manifest = tiny_manifest(site=None)
+        self.assertEqual(cs.project_lab_stages(manifest)["stages"][0]["site"], [])
 
 
 class DownloadsStamp(unittest.TestCase):

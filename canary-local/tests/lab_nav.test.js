@@ -6,7 +6,7 @@
 // native app (which has no browser chrome, so no Back button) an external
 // link in that bar navigated the webview clean off the bundled Lab and
 // stranded the user. The fix is ONE module, rendered from build-line.json —
-// the same manifest the shell, the isometric room and the sitemap render
+// the same manifest the shell, the Overview and the site map render
 // from — upgrading ONE canonical static bar. This test pins every half of
 // that contract so a new page can't quietly opt out of it:
 //
@@ -256,4 +256,35 @@ test("module contract: manifest-driven, styled by a real stylesheet", () => {
     "lab-nav.js must render from build-line.json — the one manifest every surface shares");
   assert.ok(existsSync(join(CANARY, "assets/lab-nav.css")),
     "assets/lab-nav.css is missing — lab-nav.js links it (flash.html's CSP forbids injected <style>)");
+});
+
+test("one progress record: a bench opened on its own writes what the shell writes", () => {
+  // Three keys say where a person has been: the stages with a bench opened
+  // (the sidebar's ticks), the benches opened (the Overview's "Opened"
+  // marks), and the bench opened last (its "Continue" button, the app's
+  // "Pick up where you left off"). Inside the shell, lab-shell.js navigate()
+  // writes all three through lab-app.js rememberBench(). A bench opened on
+  // its own address has no shell, and lab-nav.js used to write only the
+  // first, so the Overview's marks depended on which door a bench was opened
+  // through.
+  const appJs = read(join(CANARY, "assets/lab-app.js"));
+  const roomJs = read(join(CANARY, "assets/room.js"));
+  const keyOf = (name) => {
+    const m = appJs.match(new RegExp(`\\b${name}: "([^"]+)"`));
+    assert.ok(m, `lab-app.js KEYS lost "${name}"`);
+    return m[1];
+  };
+  for (const name of ["progress", "benches", "last"]) {
+    const key = keyOf(name);
+    assert.ok(navJs.includes(`"${key}"`), `lab-nav.js must write "${key}" (lab-app.js KEYS.${name})`);
+    assert.ok(roomJs.includes(`"${key}"`), `room.js must read "${key}" (lab-app.js KEYS.${name})`);
+  }
+  // Same shape as rememberBench()'s record, field for field: the Overview and
+  // the app's Home both read it without knowing who wrote it.
+  const shape = /\{\s*slug: entry\.bench\.slug, noun: entry\.bench\.noun, stage: entry\.stage\.name, n: entry\.stage\.n, at: Date\.now\(\),?\s*\}/;
+  assert.match(appJs, shape, "lab-app.js rememberBench() changed the last-bench record; lab-nav.js writes the same one");
+  assert.match(navJs, shape, "lab-nav.js must write the last-bench record in rememberBench()'s shape");
+  // Only a page found in the manifest counts, and only when it stands alone:
+  // inside the frame the shell has already written it.
+  assert.match(navJs, /if \(entry\) markVisited\(entry\);/);
 });

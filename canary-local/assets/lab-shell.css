@@ -13,7 +13,10 @@
   --mono:ui-monospace,"SF Mono","Fira Code",Menlo,Consolas,monospace;
   --sans:"Inter",-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",sans-serif;
   --side-w:264px;
-  --glow-op:.3;
+  /* The "real" badge (a bench that runs the real thing): amber ink on a pale
+     amber ground. It was white on canary yellow, about 2:1; this is over 6:1.
+     Same three values the Overview's page uses (assets/room.css). */
+  --real-ink:#7a5500;--real-bg:#fff5d6;--real-line:#ecd28a;
 }
 @media (prefers-color-scheme:dark){:root{
   --brand:#6899f2;--brand-dark:#86adf5;--brand-light:#18243c;
@@ -23,7 +26,7 @@
   --sep:#26262c;--sep-strong:#3a3a41;--rail:#2f2f36;
   --sel:#3b6fd4;--sel-soft:#20304e;--hover:#212127;
   --shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px -18px rgba(0,0,0,.7);
-  --glow-op:.55;
+  --real-ink:#f0c04a;--real-bg:#2a2311;--real-line:#5a4a1c;
 }}
 
 *{box-sizing:border-box;}
@@ -35,7 +38,10 @@ button{font:inherit;color:inherit;cursor:pointer;}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px;}
 
 .ns{max-width:640px;margin:40px auto;padding:0 24px;}
-.ns ul{line-height:2;}
+.ns ol{line-height:2;padding-left:1.4em;}
+/* Links here have to look like links: the reset above strips every anchor,
+   and this list is the whole page when there is no script. */
+.ns a{color:var(--brand);text-decoration:underline;}
 
 /* ===== layout ===== */
 .shell{display:grid;grid-template-columns:var(--side-w) 1fr;min-height:100vh;}
@@ -82,16 +88,19 @@ button{font:inherit;color:inherit;cursor:pointer;}
 .lvl2 .item .lb{font-weight:450;}
 
 /* ===== content ===== */
-/* overflow-x:clip — the Overview's glow (.ov-glow) bleeds past its hero on
-   purpose, and with nothing to stop it the bleed widened the document: the
-   landing page scrolled 141px sideways at 1280 wide and 99px on a phone.
+/* overflow-x:clip — nothing in the pane may widen the document. It was added
+   for a decorative glow behind the old Overview that bled past its box on
+   purpose (the landing page scrolled 141px sideways at 1280 wide, 99px on a
+   phone); the glow is gone and the guard stays for whatever bleeds next.
    Clip, not hidden: no scroll container, so the sticky bars keep working. */
 .main{min-width:0;display:flex;flex-direction:column;min-height:0;overflow-x:clip;}
 .topbar{display:none;} /* phone only */
 .content{flex:1;padding:30px 40px 40px;max-width:1020px;width:100%;min-height:0;}
 /* A bench fills the pane instead of sitting in a reading column — it is an
    application surface, not prose, and the 1020px cap left most of a desktop
-   window empty. The reading views (overview, start, all, settings) keep it.
+   window empty. The Overview and the setup guide are framed pages too, so
+   they fill it the same way; the reading views (all, family, settings) keep
+   the column.
    Class set by renderContent, not `:has()`, which macOS 10.15's WebView lacks. */
 .content.content-full{max-width:none;padding:0;display:flex;flex-direction:column;}
 
@@ -104,7 +113,11 @@ button{font:inherit;color:inherit;cursor:pointer;}
    full text is on the button's title. */
 .bench-bar{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;
   padding:12px 22px;border-bottom:1px solid var(--sep);background:var(--surface);}
-.bb-where{min-width:0;flex:0 1 auto;}
+/* Grows, so the way onward (.bb-go) sits at the right edge on every bench.
+   It used to hug its text: a bench with depth tabs had them pushed right by
+   the tabs' own auto margin, and a bench without tabs left its arrows
+   stranded mid-bar, in a different place from one bench to the next. */
+.bb-where{min-width:0;flex:1 1 auto;}
 .bb-where .crumbs{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .bb-title{display:flex;align-items:center;gap:9px;margin-top:2px;min-width:0;}
 .bb-title h1{font-size:19px;font-weight:680;letter-spacing:-.02em;margin:0;
@@ -124,44 +137,23 @@ button{font:inherit;color:inherit;cursor:pointer;}
 .bench-wrap .forknote{margin:10px 22px 0;}
 .bench-frame{flex:1;width:100%;border:0;display:block;min-height:0;background:var(--bg);}
 
-/* ===== the Overview — the isometric room staged as a hero ===== */
-.ov-hero{position:relative;isolation:isolate;}
-/* ambient color pooling behind the room: two soft blobs (canary + brand)
-   drifting very slowly — pure CSS, composited transforms only */
-.ov-glow{position:absolute;inset:-48px -64px;z-index:-1;pointer-events:none;opacity:var(--glow-op,.3);}
-.ov-glow::before,.ov-glow::after{content:"";position:absolute;width:46%;height:60%;border-radius:50%;
-  filter:blur(70px);will-change:transform;}
-.ov-glow::before{left:-6%;top:-12%;background:radial-gradient(closest-side,var(--canary-strong),transparent 72%);
-  animation:ovdrift 16s ease-in-out infinite alternate;}
-.ov-glow::after{right:-8%;bottom:-16%;background:radial-gradient(closest-side,var(--brand),transparent 72%);
-  animation:ovdrift 21s ease-in-out -9s infinite alternate-reverse;}
-@keyframes ovdrift{from{transform:translate3d(0,0,0) scale(1);}to{transform:translate3d(6%,10%,0) scale(1.14);}}
-.room-wrap{border:1px solid var(--sep);border-radius:20px;overflow:hidden;box-shadow:var(--shadow);background:var(--surface);
-  animation:ovin .7s cubic-bezier(.2,.9,.3,1) backwards;}
-.room{width:100%;height:min(76vh,680px);border:0;display:block;}
-@keyframes ovin{from{opacity:0;transform:translateY(18px) scale(.985);}to{opacity:1;transform:none;}}
-
-.ov-line{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:28px 0 14px;}
-.ov-cards-head{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0;}
-/* six pips, one per stage, lit in the stage's accent once visited */
-.ov-prog{display:inline-flex;align-items:center;gap:5px;margin-left:auto;}
-.ov-prog .pip{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--ac);opacity:.45;transition:opacity .3s,box-shadow .3s;}
-.ov-prog .pip.lit{background:var(--ac);opacity:1;box-shadow:0 0 8px var(--ac);}
-.ov-prog .pt{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:5px;}
+/* The Overview has no rules of its own here: it is room.html in a
+   .bench-frame, styled by assets/room.css. */
 
 .crumbs{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-family:var(--mono);}
 .crumbs b{color:var(--text-2);font-weight:600;}
 .crumbs .sep{opacity:.5;}
 .c-h{display:flex;align-items:center;gap:11px;margin:12px 0 2px;flex-wrap:wrap;}
 .c-h h1{font-size:clamp(22px,3vw,29px);font-weight:700;letter-spacing:-.025em;margin:0;}
-.badge{font-size:10px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 8px;border-radius:5px;color:#fff;background:var(--canary);}
+.badge{flex:none;font-size:11px;font-weight:650;line-height:1.5;padding:1px 8px;border-radius:5px;white-space:nowrap;
+  color:var(--real-ink);background:var(--real-bg);border:1px solid var(--real-line);}
 .verb{color:var(--text-2);font-size:15px;margin:2px 0 0;}
 
 .seg{display:inline-flex;background:var(--bg-alt);border-radius:9px;padding:3px;border:1px solid var(--sep);margin:16px 0 2px;gap:2px;flex-wrap:wrap;}
 .seg button{border:0;background:transparent;font-size:13px;font-weight:550;color:var(--text-2);padding:6px 14px;border-radius:6px;}
 .seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.12);}
 
-.forknote{display:flex;align-items:center;gap:8px;margin-top:18px;font-size:13px;color:var(--canary);
+.forknote{display:flex;align-items:center;gap:8px;margin-top:18px;font-size:13px;color:var(--text-2);
   background:color-mix(in srgb,var(--canary-strong) 13%,transparent);
   border:1px solid color-mix(in srgb,var(--canary-strong) 32%,transparent);padding:9px 13px;border-radius:10px;width:fit-content;max-width:100%;}
 
@@ -181,40 +173,7 @@ button{font:inherit;color:inherit;cursor:pointer;}
 /* The prev/next booklet that used to close a bench card lives on as the two
    arrow steppers in .bench-bar — its rules are gone rather than orphaned. */
 
-/* overview + all-index views */
-.stage-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}
-/* each stage card carries its accent as --ac (set inline by overviewView) —
-   the badge, hover glow, top rail and shine all key off it */
-.scard{position:relative;overflow:hidden;border:1px solid var(--sep);background:var(--surface);border-radius:14px;padding:16px;
-  box-shadow:var(--shadow);text-align:left;display:flex;flex-direction:column;gap:2px;
-  transition:transform .35s cubic-bezier(.18,1.25,.4,1),border-color .2s ease,box-shadow .35s ease;
-  animation:cardin .6s cubic-bezier(.18,1.25,.4,1) backwards;animation-delay:calc(var(--i,0)*70ms + 150ms);}
-@keyframes cardin{from{opacity:0;transform:translateY(22px) scale(.96);}to{opacity:1;transform:none;}}
-.scard::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--ac,var(--brand));
-  transform:scaleX(0);transform-origin:left;transition:transform .35s cubic-bezier(.2,.9,.3,1);}
-.scard:hover{transform:translateY(-4px);border-color:var(--ac,var(--brand));box-shadow:0 18px 40px -22px var(--ac,var(--brand));}
-.scard:hover::before{transform:scaleX(1);}
-.sc-shine{position:absolute;inset:0;pointer-events:none;
-  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.15) 46%,transparent 62%);
-  transform:translateX(-110%);}
-.scard:hover .sc-shine{animation:shine .8s cubic-bezier(.3,.6,.4,1) .05s;}
-@keyframes shine{to{transform:translateX(110%);}}
-.scard .top{display:flex;align-items:center;gap:9px;}
-.scard .circ{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12.5px;font-weight:700;
-  flex:none;color:var(--ac-ink,#fff);background:var(--ac,var(--brand));box-shadow:0 4px 12px -4px var(--ac,var(--brand));
-  transition:transform .35s cubic-bezier(.18,1.6,.4,1);}
-.scard:hover .circ{transform:scale(1.12) rotate(-6deg);}
-.scard .sc-chk{display:grid;place-items:center;}
-.scard .sc-chk svg{width:13px;height:13px;display:block;}
-.scard.done .circ{background:var(--good);color:#fff;box-shadow:0 4px 12px -4px var(--good);}
-.scard h3{font-size:15.5px;margin:0;font-weight:660;}
-.scard .sc-go{margin-left:auto;color:var(--ac,var(--brand));opacity:0;transform:translateX(-6px);
-  transition:opacity .25s ease,transform .3s cubic-bezier(.2,1.4,.4,1);}
-.scard .sc-go svg{width:16px;height:16px;display:block;}
-.scard:hover .sc-go{opacity:1;transform:none;}
-.scard .verb{font-size:12.5px;color:var(--text-2);margin-top:8px;}
-.scard .cnt{font-size:11.5px;color:var(--muted);margin-top:6px;font-family:var(--mono);}
-
+/* the all-benches index */
 .allgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px;margin-top:20px;}
 .allcol h4{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 8px;font-family:var(--mono);}
 .allcol a{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:7px;font-size:13.5px;}
@@ -285,7 +244,6 @@ button{font:inherit;color:inherit;cursor:pointer;}
   .topbar .ttl{font-weight:660;font-size:15px;flex:1;text-align:center;}
   .topbar .off{font-size:10.5px;color:var(--good);font-weight:600;}
   .content{padding:20px 18px 96px;}
-  .room{height:min(64vh,500px);}
   .foot{display:none;}
 
   /* The bench bar on a phone. At 420px the desktop layout collapsed into
@@ -329,7 +287,6 @@ button{font:inherit;color:inherit;cursor:pointer;}
 
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;}
-  .ov-glow::before,.ov-glow::after,.room-wrap,.scard,.scard:hover .sc-shine{animation:none !important;}
 }
 
 /* ── "still on SecuraCV" bar ─────────────────────────────────────────────

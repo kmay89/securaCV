@@ -5,13 +5,14 @@ Canary**: every device is a live 3D pairing card; the displays run their
 *actual firmware* in the browser; guided tours and symptom-first fix-it
 flows stage the device into the exact state they're describing.
 
-The whole Lab is one **six-stage build line** — Choose · Build · Flash ·
-Sense · Home · Prove — described once in `build-line.json` and rendered
-everywhere from that single manifest: the adaptive shell (`lab.html`), the
-isometric room, the site map, the desktop app, and the marketing site's
-`/lab` page. If a page isn't on the manifest, it isn't on the line —
+The whole Lab is **six stages** — Choose · Build · Flash · Sense · Home ·
+Prove — described once in `build-line.json` and rendered everywhere from
+that single manifest: the adaptive shell (`lab.html`), its Overview
+(`room.html`), the site map, the desktop app, and the marketing site's
+`/lab` page. If a page isn't on the manifest, it isn't in the Lab —
 and `tests/build_line.test.js` fails CI the moment a committed page and
-the manifest disagree. See [`build-line.README.md`](build-line.README.md).
+the manifest disagree. See [`build-line.README.md`](build-line.README.md),
+and §0 below for the words the Lab uses for itself.
 
 ```
 canary-local/
@@ -22,7 +23,9 @@ canary-local/
                         bench and depth, site handoffs, redirects, and the
                         HTML documentation inventory
   site-map.html         the complete Lab map, rendered from the same manifest
-  room.html             the isometric workshop (the shell's Overview iframe)
+  room.html             the Overview: the six stages drawn as a line of
+                        benches, each opening the list of what it holds.
+                        Framed by the shell; also a page on its own address
   index.html            legacy front door — redirects to lab.html (or to
                         fleet.html#… for old card deep-links)
   fleet.html            "Meet the fleet" — every device as a live 3D pairing card
@@ -124,6 +127,50 @@ flasher's official images stay unavailable there, and the page says this
 site's copy of the release is missing (`docs/browser_flasher.md` § Where the
 page reads the release from says how to try it locally). Invariant IV extends
 to the docs.
+
+---
+
+## 0. The front door: six stages, their benches, one manifest
+
+Three words, used the same way on every surface:
+
+- A **stage** is one of the six parts of getting a Canary working: Choose,
+  Build, Flash, Sense, Home, Prove. They run in order, and stage 4 offers
+  options (camera, radar, sound) rather than a sequence.
+- A **bench** is a hands-on page at a stage: Flash over USB, The Vault. Some
+  benches have **depths**, a second page on the same subject (The Sense:
+  Basic, Advanced, Dev).
+- What a person does inside a bench is its **steps**. The word "step" is not
+  used for a stage: the desktop app has its own five-step "Set up a Canary"
+  checklist, and two things called steps is how people get lost.
+
+`build-line.json` holds all of it, including the words a person reads: a
+stage's `verb` (its task in a few words) and `summary`, a bench's `desc`.
+Those strings say what to do, in plain words, and make no claim the bench
+does not make itself. `real` puts a badge on a bench; it reads "Real
+firmware" unless `realNote` names what is real there instead ("Real
+hardware" on the flasher, "Real signatures" on the Vault).
+
+**The Overview** (`room.html`, `assets/room.js`, `assets/room.css`) is the
+page the Lab opens on: six benches drawn in one isometric line, one per
+stage, with the stage you pick listing its benches underneath. The script
+owns only the six drawings (its `ART` table, keyed by stage id); every name,
+sentence and link comes from the manifest it fetches. The shell frames the
+page exactly as it frames a bench, so a link inside it reaches the shell
+through the same hand-off (`lab-nav.js` in the frame, `followFramed()` in
+`lab-shell.js`). There is no second map of stations to keep in step, and
+`tests/build_line.test.js` fails if one comes back. The script redraws the
+whole list when a stage is picked or closed, when progress is cleared and
+on a `storage` event, and puts keyboard focus back on the control that had
+it; `tests/overview_probe.mjs` walks that in headless Chromium (wide,
+stacked, cleared, and framed by the shell).
+
+**Progress** is three `localStorage` keys, written the same way whether a
+bench was opened through the shell or on its own address: `scv-lab-progress`
+(stages with a bench opened: the sidebar's ticks), `scv-lab-benches` (the
+Overview's "Opened" marks) and `scv-lab-last` (its "Continue" button, and
+the app's "Pick up where you left off"). Nothing is uploaded; the Overview's
+"Clear my progress" removes all three.
 
 ---
 
