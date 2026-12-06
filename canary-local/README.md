@@ -159,7 +159,11 @@ sentence and link comes from the manifest it fetches. The shell frames the
 page exactly as it frames a bench, so a link inside it reaches the shell
 through the same hand-off (`lab-nav.js` in the frame, `followFramed()` in
 `lab-shell.js`). There is no second map of stations to keep in step, and
-`tests/build_line.test.js` fails if one comes back.
+`tests/build_line.test.js` fails if one comes back. The script redraws the
+whole list when a stage is picked or closed, when progress is cleared and
+on a `storage` event, and puts keyboard focus back on the control that had
+it; `tests/overview_probe.mjs` walks that in headless Chromium (wide,
+stacked, cleared, and framed by the shell).
 
 **Progress** is three `localStorage` keys, written the same way whether a
 bench was opened through the shell or on its own address: `scv-lab-progress`

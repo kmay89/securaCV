@@ -55,6 +55,15 @@
   talked by `postMessage`. That copy is deleted: the shell frames
   `room.html` the way it frames any bench, and the Overview's links travel
   the same hand-off as a bench's.
+- **The keyboard keeps its place.** The Overview redraws its whole list of
+  stages when you pick or close one, when you clear your progress, and when
+  another tab opens a bench. A redraw now puts focus back on the control
+  that had it, so Enter on a stage and then the arrow keys work as one
+  motion (the first version of this page left focus on nothing after
+  Enter; a review of the change caught it). "Clear my progress" hides
+  itself once there is nothing to clear, so the line beside it says the
+  progress is cleared and takes focus. `tests/overview_probe.mjs` walks all
+  of it in Chromium: wide, stacked, cleared, and framed by the shell.
 - **Without JavaScript**, `lab.html` lists every bench under its stage in
   the manifest's order (the list left out three benches and named no
   stage), and `tests/build_line.test.js` holds the list to the manifest.

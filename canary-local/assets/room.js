@@ -404,6 +404,39 @@
       walk);
   }
 
+  // render() rebuilds every stage, so the control that had focus inside the
+  // list is replaced by a copy of itself. Note where focus was in terms the
+  // copy can be found by, and put it back. Without this, a keyboard user who
+  // presses Enter on a stage heading is left on <body> and the arrow keys stop
+  // reaching the headings; a redraw from another tab did the same.
+  function focusMark() {
+    var a = document.activeElement;
+    // Framed by the shell, this document can remember a focused heading while
+    // the reader is in the shell's sidebar. Putting focus "back" then would
+    // pull it out of the sidebar, so only a document that has focus keeps it.
+    if (!a || !document.hasFocus() || !host.contains(a)) return null;
+    var section = a.closest(".stage");
+    var head = section ? section.querySelector(".st-head") : null;
+    if (!head) return null;
+    return { stage: head.getAttribute("data-stage"), head: a === head,
+             go: a.getAttribute("data-go"), href: a.getAttribute("href") };
+  }
+  function focusBack(mark) {
+    if (!mark) return;
+    var again = null;
+    var body = mark.head ? null : document.getElementById("st-body-" + mark.stage);
+    if (body) Array.prototype.some.call(body.querySelectorAll("a[href], button"), function (x) {
+      var same = mark.go ? x.getAttribute("data-go") === mark.go
+        : mark.href !== null && x.getAttribute("href") === mark.href;
+      if (same) again = x;
+      return same;
+    });
+    // Its stage closed, so the control is gone: that stage's heading is the
+    // nearest thing left.
+    again = again || document.getElementById("st-head-" + mark.stage);
+    if (again) again.focus({ preventScroll: true });
+  }
+
   function render() {
     var opened = loadSet(PKEY);
     var kids = STAGES.map(function (stage, i) {
@@ -430,7 +463,9 @@
       section.style.setProperty("--i", String(i));
       return section;
     });
+    var mark = focusMark();
     host.replaceChildren.apply(host, kids);
+    focusBack(mark);
     host.removeAttribute("aria-busy");
     host.style.setProperty("--open", String(Math.max(0, STAGES.findIndex(function (s) { return s.id === OPEN; }))));
     renderNext(opened);
@@ -499,9 +534,17 @@
 
   var resetBtn = document.getElementById("reset");
   if (resetBtn) resetBtn.addEventListener("click", function () {
+    var held = document.activeElement === resetBtn;
     [PKEY, BKEY, LKEY].forEach(function (k) { try { localStorage.removeItem(k); } catch { /* nothing was kept */ } });
     OPEN = STAGES.length ? STAGES[0].id : null;
     render();
+    // The button hides itself once there is nothing left to clear. Say what
+    // happened on the line beside it, and hand focus to that line instead of
+    // dropping it. The next redraw puts the standing sentence back.
+    var prog = document.getElementById("progress");
+    if (!prog || !resetBtn.hidden) return;
+    prog.textContent = "Your progress is cleared. Your place is only ever saved in this browser, and nothing is uploaded.";
+    if (held) prog.focus({ preventScroll: true });
   });
   // Another tab, or the shell around this frame, opened a bench.
   window.addEventListener("storage", function (e) {
