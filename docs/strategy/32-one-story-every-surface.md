@@ -320,21 +320,25 @@ were not the owner's after all and are closed below.
 The first three are choices about how the product is drawn and named, not
 defects with one right fix; each is stated as the choice it is.
 
-1. **One map for the six stages.** Half done. Three surfaces drew the
-   journey and no two agreed; the two inside the Lab now do. Its stage rail,
-   its sidebar and its Overview (`canary-local/room.html`, drawn by
-   `assets/room.js`) all read `stages` in `canary-local/build-line.json`:
-   Choose, Build, Flash, Sense, Home, Prove. The room that said Choose,
-   Enclosure, Board, Sense, Home, Proof is gone, along with the landing page
-   that showed both sets at once, and `canary-local/tests/build_line.test.js`
-   refuses a second map of stations. What is left is the site's `/lab` deck,
-   which says Pick, Case, Wire, Switch on, Home, Check and puts flashing
-   under "Switch on". So the site's stop 4 opens a page the Lab files under
-   stage 3, and "Watch it work" is a Check on the site and a Home bench in
-   the Lab. Taking the Lab's six there means Case and Wire become one Build
-   stop, Switch on splits into Flash and Sense, and "Watch it work" moves to
-   Home. After that the deck should be held to the manifest by a test and a
-   carried copy, not restated by hand.
+1. **One map for the six stages.** Done, in two pull requests that land
+   together. Three surfaces drew the journey and no two agreed. Inside the
+   Lab, the stage rail, the sidebar and the Overview
+   (`canary-local/room.html`, drawn by `assets/room.js`) all read `stages` in
+   `canary-local/build-line.json`: Choose, Build, Flash, Sense, Home, Prove.
+   The room that said Choose, Enclosure, Board, Sense, Home, Proof is gone,
+   along with the landing page that showed both sets at once, and
+   `canary-local/tests/build_line.test.js` refuses a second map of stations.
+   The site's `/lab` deck said Pick, Case, Wire, Switch on, Home, Check and
+   put flashing under "Switch on", so its stop 4 opened a page the Lab files
+   under stage 3. It now carries the Lab's six: Case and Wire became one
+   Build stop, Switch on split into Flash and Sense, and "Watch it work"
+   moved to Home. The deck is not restated by hand any more:
+   `scripts/carry_to_site.py --only lab-stages` carries the stages to the
+   site as `lab-stages.json`, and the site's `tests/lab-stages.test.mjs`
+   holds the deck's names, order, words and links to it. What the deck keeps
+   of its own is its look (the egg, the nest, the stars), which the Lab's
+   plain Overview does not share. Whether those two should look like one
+   product is a design question this item did not settle.
 2. **The device status vocabulary.** The site's four words (Available, Maker
    build, Preview, Concept) are each mapped onto the ladder
    `canary-local/devices/figures.json` derives. The Lab has two more

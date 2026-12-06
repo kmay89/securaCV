@@ -9,7 +9,8 @@ it** so they can never drift apart:
 - the **desktop app** (`desktop-lab/`), which opens the same adaptive shell in
   a native window (`app.nav: "lab-shell"` — the sidebar/tab bar the shell
   already renders from this manifest, not a second native nav)
-- the marketing site's **`/lab`** page (the linear "stops")
+- the marketing site's **`/lab`** page (the linear "stops"), through a
+  carried copy that a test there holds the page to (see "The website's copy")
 
 If it's not in here, it doesn't appear in the Lab. That's the point: nothing gets
 orphaned, and the surfaces stay in lockstep. **This is enforced, not hoped:**
@@ -112,10 +113,33 @@ same source of truth instead of maintaining a separate tablet map.
 1. **Add one entry** to the right stage's `benches` (or a `depths` item) here.
 2. **Drop the page** — add the HTML, or let `tools/gen_*.py` generate its
    `devices/*.json` from firmware, exactly as today.
-3. **Done.** It appears on the Overview, in the sidebar, the index, the desktop
-   app, and `/lab` — correctly named and placed. If you renamed a slug, add it to
+3. **Done.** It appears on the Overview, in the sidebar, the index and the
+   desktop app, correctly named and placed. If you renamed a slug, add it to
    `redirects` so the old URL still resolves. (A whole new *stage* also needs a
    drawing: an entry in `assets/room.js`'s `ART` table. The test names it.)
+   The website's `/lab` page is the one surface that does not follow by
+   itself: see the next section.
+
+## The website's copy
+
+securacv.com's `/lab` page draws the same six stages for someone who has not
+opened the Lab yet. It is a hand-written page in another repository
+(`kmay89/securacv_website`), so it cannot read this file. It is held to a
+carried copy instead:
+
+- `python3 scripts/carry_to_site.py --site <website checkout> --only lab-stages`
+  writes `lab-stages.json` there: each stage's number, `name`, `verb` and
+  `summary`, every page filed under it (each bench, and each depth that opens
+  a page of its own), and its `site` links. The website's weekly "Update
+  everything" job runs every carry, this one included.
+- The website's `tests/lab-stages.test.mjs` holds the page to that file: the
+  names on its map, each card's headline (`verb`) and line (`summary`), and
+  that each card opens that stage's benches under their `noun`s.
+
+So a stage or bench renamed here, a bench added, or a bench moved to another
+stage, turns the website's carry pull request red until its page is edited to
+match. That is the signal working. Nothing in this repository's CI waits on
+it, and `scripts/tests/test_carry_to_site.py` pins what the carry writes.
 
 ## Naming rule
 

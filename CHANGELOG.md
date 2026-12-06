@@ -58,9 +58,16 @@
 - **Without JavaScript**, `lab.html` lists every bench under its stage in
   the manifest's order (the list left out three benches and named no
   stage), and `tests/build_line.test.js` holds the list to the manifest.
-- **Not changed, and still open:** the website's `/lab` deck names six
-  different stops (Pick, Case, Wire, Switch on, Home, Check). That is the
-  remaining half of backlog item 1 in
+- **The website's `/lab` page follows, held by a carry.** It named six
+  different stops (Pick, Case, Wire, Switch on, Home, Check) and put
+  flashing one stop away from where the Lab files it. A new `lab-stages`
+  carry in `scripts/carry_to_site.py` writes the six stages, the pages
+  under each and each stage's site links to the website as
+  `lab-stages.json`, and the website's own test holds its page to that
+  file (the page change is a pull request in the website repository). A
+  stage or bench renamed in `build-line.json` now turns the website's
+  weekly carry pull request red until its page follows. This closes backlog
+  item 1 in
   `docs/strategy/32-one-story-every-surface.md`.
 
 ### CI builds the crates of the checkout it is testing, the fuzz targets build again, and two flasher-catalog tests stop depending on which tags a clone has
