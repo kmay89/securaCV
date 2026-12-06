@@ -169,7 +169,8 @@ pub(crate) fn random_scalar(rng: &mut dyn CustodyRng) -> Zeroizing<Scalar> {
 
 /// `count` random bytes as one draw.
 pub(crate) fn random_array<const N: usize>(rng: &mut dyn CustodyRng) -> [u8; N] {
-    let mut out = [0u8; N];
+    // Output buffer: the draw overwrites all `N` bytes before it is returned.
+    let mut out = [u8::default(); N];
     rng.fill(&mut out);
     out
 }

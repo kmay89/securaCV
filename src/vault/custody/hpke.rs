@@ -44,7 +44,17 @@ pub(crate) const MLKEM768_SK_LEN: usize = 2400;
 /// Length of box 2's `enc`: `ct_M ‖ enc_X`.
 pub(crate) const BOX2_ENC_LEN: usize = MLKEM768_CT_LEN + 32;
 
-fn labeled_extract(suite: &[u8], salt: &[u8], label: &[u8], ikm: &[u8]) -> Zeroizing<[u8; 32]> {
+/// `LabeledExtract(salt, label, ikm)` (RFC 9180 §4). Every empty salt the
+/// RFC writes (`""`) is passed as `None`: HKDF-Extract replaces a missing
+/// salt with `HashLen` zero bytes (RFC 5869 §2.2), and HMAC pads both that
+/// and the empty key to the same block of zeros (RFC 2104 §2), so the PRK is
+/// byte-identical; the HPKE editor's vectors pin it.
+fn labeled_extract(
+    suite: &[u8],
+    salt: Option<&[u8]>,
+    label: &[u8],
+    ikm: &[u8],
+) -> Zeroizing<[u8; 32]> {
     let mut labeled = Zeroizing::new(Vec::with_capacity(
         7 + suite.len() + label.len() + ikm.len(),
     ));
@@ -52,7 +62,7 @@ fn labeled_extract(suite: &[u8], salt: &[u8], label: &[u8], ikm: &[u8]) -> Zeroi
     labeled.extend_from_slice(suite);
     labeled.extend_from_slice(label);
     labeled.extend_from_slice(ikm);
-    let (prk, _) = Hkdf::<Sha256>::extract(Some(salt), &labeled);
+    let (prk, _) = Hkdf::<Sha256>::extract(salt, &labeled);
     let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(&prk);
     out
@@ -88,7 +98,7 @@ pub(crate) fn x25519_public(sk: &[u8; 32]) -> [u8; 32] {
 /// `DeriveKeyPair(ikm)` for DHKEM(X25519, HKDF-SHA256): the secret is
 /// `LabeledExpand(LabeledExtract("", "dkp_prk", ikm), "sk", "", 32)`.
 pub(crate) fn derive_keypair(ikm: &[u8]) -> (Zeroizing<[u8; 32]>, [u8; 32]) {
-    let dkp_prk = labeled_extract(KEM_SUITE_ID, b"", b"dkp_prk", ikm);
+    let dkp_prk = labeled_extract(KEM_SUITE_ID, None, b"dkp_prk", ikm);
     let mut sk = Zeroizing::new([0u8; 32]);
     labeled_expand(KEM_SUITE_ID, &dkp_prk, b"sk", b"", sk.as_mut());
     let pk = x25519_public(&sk);
@@ -96,7 +106,7 @@ pub(crate) fn derive_keypair(ikm: &[u8]) -> (Zeroizing<[u8; 32]>, [u8; 32]) {
 }
 
 fn extract_and_expand(dh: &[u8; 32], enc: &[u8; 32], pk_r: &[u8; 32]) -> Zeroizing<[u8; 32]> {
-    let eae_prk = labeled_extract(KEM_SUITE_ID, b"", b"eae_prk", dh);
+    let eae_prk = labeled_extract(KEM_SUITE_ID, None, b"eae_prk", dh);
     let mut kem_context = [0u8; 64];
     kem_context[..32].copy_from_slice(enc);
     kem_context[32..].copy_from_slice(pk_r);
@@ -186,16 +196,18 @@ fn key_schedule(
     if got_psk != got_psk_id || (mode == MODE_BASE && got_psk) || (mode == MODE_PSK && !got_psk) {
         return Err(CustodyError::HpkePskInputs);
     }
-    let psk_id_hash = labeled_extract(HPKE_SUITE_ID, b"", b"psk_id_hash", psk_id);
-    let info_hash = labeled_extract(HPKE_SUITE_ID, b"", b"info_hash", info);
+    let psk_id_hash = labeled_extract(HPKE_SUITE_ID, None, b"psk_id_hash", psk_id);
+    let info_hash = labeled_extract(HPKE_SUITE_ID, None, b"info_hash", info);
     let mut ctx = [0u8; 65];
     ctx[0] = mode;
     ctx[1..33].copy_from_slice(psk_id_hash.as_ref());
     ctx[33..].copy_from_slice(info_hash.as_ref());
-    let secret = labeled_extract(HPKE_SUITE_ID, shared_secret, b"secret", psk);
+    let secret = labeled_extract(HPKE_SUITE_ID, Some(shared_secret), b"secret", psk);
     let mut key = Zeroizing::new([0u8; 32]);
     labeled_expand(HPKE_SUITE_ID, &secret, b"key", &ctx, key.as_mut());
-    let mut base_nonce = [0u8; 12];
+    // Output buffer: `LabeledExpand` overwrites all twelve bytes before
+    // anything reads them.
+    let mut base_nonce = [u8::default(); 12];
     labeled_expand(HPKE_SUITE_ID, &secret, b"base_nonce", &ctx, &mut base_nonce);
     let mut exporter_secret = Zeroizing::new([0u8; 32]);
     labeled_expand(
