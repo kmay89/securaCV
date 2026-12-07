@@ -181,7 +181,7 @@
   },
   "meta": {
     "design": "docs/design/raspberry_pi_hub_flashing.md",
-    "upstream_fetched_at": "2026-11-30",
+    "upstream_fetched_at": "2026-12-07",
     "sources": [
       "canary-local/devices/homeassistant.json",
       "desktop/hub-core/src/hub_disk.rs",
