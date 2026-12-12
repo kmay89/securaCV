@@ -9,7 +9,7 @@
 # platform churns the file on each bump for packages installed only into
 # CI's throwaway interpreter. Revisit if a test dependency ever ships into a
 # user's install.
-cryptography==50.0.2   # tests/test_signature.py + signature.py Ed25519 verify
+cryptography==51.0.1   # tests/test_signature.py + signature.py Ed25519 verify
 pytest==9.2.0
 PyYAML==6.0.4          # tests/test_quality_scale.py reads quality_scale.yaml (the HA lane pins the same)
 ruff==0.17.6
