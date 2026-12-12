@@ -2,7 +2,7 @@
 # Pinned by digest (the index for node:22-slim as resolved from Docker Hub on
 # 2026-11-06): a tag moves, the digest is the image that was reviewed. Bump
 # both together.
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 WORKDIR /app
 COPY package.json ./
 COPY bin ./bin
