@@ -427,7 +427,7 @@ upstream fix lets the ignore go.
   the crates were removed and is recorded in the fixture README; it is not a
   standing test, because the old implementation is no longer a dependency.
 
-### Group 8 — the desktop apps' lockfiles: `tokio` and `event-listener` (RUSTSEC-2026-0386, -0221) FIXED by bumps; `glib` (RUSTSEC-2024-0429) NOT REACHABLE, no fix Tauri can take yet
+### Group 8 — the desktop apps' lockfiles: `tokio` and `event-listener` (RUSTSEC-2026-0386, -0221) FIXED by bumps; `glib` (RUSTSEC-2024-0429) FIXED by the Tauri 2.13 lockfiles
 
 - **What the audit said.** `cargo audit` files all three under *unsound*, a
   warning: it prints them and exits 0, so `audit.yml` stayed green over them.
@@ -451,29 +451,31 @@ upstream fix lets the ignore go.
   `concurrent-queue`); no manifest changed, and each lockfile passes
   `cargo metadata --locked`. Whether either unsound API was on a path the
   apps ran was not analyzed: the fixed releases were one lockfile bump away.
-- **`glib`: no fix the apps can reach yet.** `glib` 0.18.5 is required by
-  `gtk` 0.18.2, the GTK 3 bindings, and `gtk` 0.18 is what `tauri` 2.12.5,
-  `tao` 0.37.1, `wry` 0.57.0, `webkit2gtk` 2.0.2 and `muda` 0.20.0 build
-  their Linux windows on. The bindings do have a release on a fixed `glib`
-  (`gtk` 0.19.0 and `webkit2gtk` 3.0.0, both on `glib` 0.22), and nothing in
-  the Tauri stack requires it: the newest `tao` (0.37.3), `wry` (0.57.3,
-  which pins `webkit2gtk` to exactly 2.0.2), `muda` (0.21.2) and `tauri`
-  (2.12.7, and the 3.0 alpha) all still require `gtk` 0.18 (their manifests
-  on crates.io, 2026-11-21). It is compiled into the Linux builds only: the
-  macOS and Windows apps have no GTK.
-- **Reachable? No.** The advisory names one iterator type, which
-  `Variant::array_iter_str` returns. Of the 605 registry packages in the
-  Flasher's graph and the 552 in the Lab app's, the only one whose source
-  names `VariantStrIter` or `array_iter_str` is `glib` itself (2026-11-21:
-  `grep -rlE 'VariantStrIter|array_iter_str'` over every package directory
-  `cargo metadata --locked` resolves for each app), and neither app's own
-  source uses `glib`.
-- **No ignore entry.** [`.cargo/audit.toml`](.cargo/audit.toml)'s list is for
-  an advisory that fails the gate, and this one warns. Dependabot's security
-  update for it fails on every run (the newest `glib` it can resolve is
-  0.18.5) and will until the alert is dismissed with this reasoning, which
-  takes a repository admin (backlog A135). The bump comes with the first
-  release of `tauri`, `tao` and `wry` that requires `gtk` 0.19.
+- **`glib`: fixed on 2026-12-04, when both lockfiles took Tauri 2.13.**
+  Until then `glib` 0.18.5 was required by `gtk` 0.18.2, the GTK 3 bindings,
+  and `gtk` 0.18 was what every release of `tauri`, `tao`, `wry`,
+  `webkit2gtk` and `muda` built its Linux windows on (their manifests on
+  crates.io, 2026-11-21). `tauri` 2.13.0, with `tao` 0.38.0, `wry` 0.58.2
+  and `muda` 0.22.1, is the first line that requires `gtk` 0.19, and
+  `tauri-plugin-dialog` 2.9.0 requires that line, so the lockfile bump that
+  took the plugin took all of it: `gtk` 0.19.0, `webkit2gtk` 3.1.0 and
+  `glib` 0.22.11 in both apps' lockfiles (the Flasher's in #2033). `cargo
+  audit` no longer prints the advisory for either. It was compiled into the
+  Linux builds only: the macOS and Windows apps have no GTK.
+- **Was it reachable while it was there? No.** The advisory names one
+  iterator type, which `Variant::array_iter_str` returns. Of the 605
+  registry packages then in the Flasher's graph and the 552 in the Lab
+  app's, the only one whose source named `VariantStrIter` or
+  `array_iter_str` was `glib` itself (2026-11-21: `grep -rlE
+  'VariantStrIter|array_iter_str'` over every package directory `cargo
+  metadata --locked` resolved for each app), and neither app's own source
+  uses `glib`.
+- **No ignore entry, then or now.** [`.cargo/audit.toml`](.cargo/audit.toml)'s
+  list is for an advisory that fails the gate, and this one warned.
+  Dependabot's security update for it failed on every run while the newest
+  `glib` it could resolve was 0.18.5. With 0.22.11 in both lockfiles its
+  alert has nothing left to point at; whether GitHub has closed it is for
+  someone with access to the repository's alerts to see.
 - **Still printed.** The same audits list unmaintained crates in the
   transitive long tail. [`deny.toml`](deny.toml) states the policy for those:
   an error when the workspace depends on one directly, a warning otherwise.
@@ -521,6 +523,91 @@ upstream fix lets the ignore go.
   made to be incorrect"; the x-only multiplication `x25519-dalek` uses is
   unaffected; and for `ed25519-dalek`, "in the worst case, a valid signature
   under an attacker-chosen public key would appear as invalid".
+- **No ignore entry.** A fixed release was reachable in every lockfile.
+
+### Group 10 — `serde_json` (RUSTSEC-2026-0649, -0650, -0659) and `p521` (RUSTSEC-2026-0662) — FIXED by bumps in every lockfile
+
+- **What the audit said.** Four advisories, each filed as a vulnerability,
+  so `cargo audit` exits non-zero. The weekly `audit.yml` run on main failed
+  on 2026-12-07 on the first two below; the other two entered the advisory
+  database after that run (read here on 2026-12-12, database of
+  2026-12-11).
+  - RUSTSEC-2026-0650, `serde_json` from 1.0.29: "Parsing Value from
+    untrusted input can overflow stack"; patched in 1.0.157.
+  - RUSTSEC-2026-0649, `serde_json` from 1.0.131: "Deserializing RawValue
+    from Map skips JSON validation"; patched in 1.0.157.
+  - RUSTSEC-2026-0659, `serde_json` from 1.0.105: "Deserialization of `bool`
+    in a map key can produce non-UTF-8 error message"; patched in 1.0.156.
+  - RUSTSEC-2026-0662, `p521` 0.14.0-rc.15 and 0.14.0: "`p521` can
+    potentially leak private keys used with digest/prehash signing APIs",
+    when the signer is `ecdsa` 0.17.0-rc.23 or 0.17.0; patched in `p521`
+    0.14.1, which requires `ecdsa` 0.17.1.
+  - Five yanked versions: `serde`, `serde_core` and `serde_derive` 1.0.229
+    in all seven lockfiles, `ecdsa` 0.17.0 in the kernel's and the household
+    checker's, and `p521` 0.14.0 in the kernel's.
+- **Where they were.** `serde_json` 1.0.154 in all seven lockfiles. `p521`
+  0.14.0 with `ecdsa` 0.17.0 in the kernel's lockfile only, under
+  `c2pa_raw_crypto` 0.3.0, which only `c2pa` requires (the optional,
+  non-default `c2pa-export` feature).
+- **Fixed by bumps, 2026-12-12.** `serde_json` 1.0.157 and `serde`,
+  `serde_core` and `serde_derive` 1.0.230 in all seven. `p521` 0.14.1 and
+  `ecdsa` 0.17.1 in the kernel's. `ecdsa` 0.17.1 in the household checker's,
+  with `elliptic-curve` 0.14.1 → 0.14.3, which that `ecdsa` requires (the
+  kernel's lockfile already held it). Only those package entries changed,
+  version and checksum; no manifest changed, and each lockfile passes
+  `cargo metadata --locked`.
+- **Which builds held the `serde_json` code.** -0649 and -0650 both go
+  through the key `serde_json` uses to carry a `RawValue` inside a map, and
+  1.0.154 reads that key only when its `raw_value` feature is compiled in
+  (each use is under `#[cfg(feature = "raw_value")]`). `tauri` turns the
+  feature on, so it was on in the two desktop apps and off in the other five
+  graphs: the kernel, `hub-io`, the flash engine, the Witness Wall core and
+  the household checker, each built on its own (`cargo tree --locked
+  --all-features --target all -e features -i serde_json` in each directory,
+  2026-12-12). `hub-io` and the flash engine are linked into the Flasher,
+  and the flash engine into the Lab app, so inside an app their parses ran
+  with the feature on.
+- **What it could have done there.** -0650: a JSON document parsed into
+  `serde_json::Value` could have overflowed the stack, which ends the
+  process. The apps parse text from outside themselves that way in three
+  places, each on a spawned thread, which gets a 2 MiB stack unless told
+  otherwise: a line from a board's serial monitor
+  (`desktop/flash-engine/src/monitor.rs`, both apps), a frame from a WE2
+  module on the serial port (`desktop/src-tauri/src/we2.rs`) and a hub's
+  answers to the onboarding calls (`desktop/hub-io/src/onboarding.rs`), the
+  last two in the Flasher only.
+  - Tried on 2026-12-12 with the advisory's own example, in a scratch crate
+    built with the apps' release profile and both `serde_json` features the
+    apps turn on (x86_64 Linux). Neither app was attacked. On a 2 MiB
+    thread, 1.0.154 overflowed the stack on a document of 32,806 bytes and
+    parsed one of 31,637. 1.0.157 answers both, and the advisory's
+    1.7 MB document, with an error.
+  - The WE2 reader takes a frame of up to 2 MiB and the HTTP client a body
+    of up to 10 MB. So a module on the serial port, or a host answering as
+    the hub on the local network, could have closed the Flasher with one
+    frame or one reply.
+  - The serial monitor keeps at most 16 KiB of a line. The largest such
+    document (16,328 bytes) parsed, using about 1.3 MiB of the 2 MiB. That
+    margin is the scratch build's. It was not measured in either app, whose
+    stack frames can differ.
+  - -0649 needs code that deserializes a `RawValue` from a `Map`, and -0659
+    a map with `bool` keys read straight from JSON text. This repository's
+    own source has neither (searched 2026-12-12); its dependencies were not
+    searched.
+- **The released apps are not fixed by this.** A lockfile bump reaches
+  people only in a build. `serde_json` 1.0.157 was published on 2026-12-07,
+  and the newest Flasher and Lab releases (0.12.8 and 0.4.4) are from
+  2026-11-17. So what the list above says about the apps holds for every
+  release so far, until each app's next one.
+- **Was a key at risk from the `p521` advisory? No.** It is about signing
+  with a P-521 key. The kernel's one C2PA signer is built with
+  `SigningAlg::Ed25519` (`src/c2pa_export.rs`), and no Rust source or Cargo
+  manifest in this repository names the curve (searched 2026-12-12); it is
+  in the graph because `c2pa` supports it. The one other place the curve
+  appears is a vendored Arduino library under the emulator's `third_party/`:
+  C++, its own implementation, included by no code of ours, and not what
+  the advisory is about. There is no key to rotate. The household checker's
+  `ecdsa` 0.17.0 was under `p256`, which the advisory does not name.
 - **No ignore entry.** A fixed release was reachable in every lockfile.
 
 ## Non-goals

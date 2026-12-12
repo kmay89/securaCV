@@ -11,7 +11,11 @@ authors = ["Errer Labs"]
 license = "Apache-2.0"
 repository = "https://github.com/kmay89/securaCV"
 edition = "2021"
-rust-version = "1.77"
+# What this crate's own Cargo.lock needs: the highest rust-version any package
+# in it declares (time 0.3.55, cookie_store 0.22.1 and sha2 0.11.1 say 1.88).
+# `cargo metadata --locked --format-version 1` prints each package's. hub-core
+# beside it has no dependencies, so its number is about its own source.
+rust-version = "1.88"
 
 [lib]
 name = "hub_io"

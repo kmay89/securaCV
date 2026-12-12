@@ -336,7 +336,7 @@ Flip the gate only after each is either bumped or given a real justification:
 | RUSTSEC-2026-0543 | `chrono` | unmaintained | under `c2pa` and its `rasn` ASN.1 crates; `c2pa-export` builds only |
 
 That is everything `cargo audit` reports for the root `Cargo.lock` as of
-2026-12-04: three unmaintained crates, none with a fixed release, and no
+2026-12-12: three unmaintained crates, none with a fixed release, and no
 unsound or yanked entry. Closed since this table was first written: the
 unmaintained `pqcrypto-*` crates (RUSTSEC-2026-0161, -0162, -0163 and -0166)
 left the tree when the kernel moved to `ml-dsa` and `ml-kem`, and `paste`
@@ -344,7 +344,9 @@ left the tree when the kernel moved to `ml-dsa` and `ml-kem`, and `paste`
 0.9.12 (RUSTSEC-2026-0186), `rustix` 1.1.6 (RUSTSEC-2026-0486) and `tokio`
 1.54.1 (RUSTSEC-2026-0386), all three unsound, and replaced the yanked `spin`
 0.9.8, `chacha20` 0.10.0 and `pin-project-lite` 0.2.17 with 0.9.9, 0.10.2 and
-0.2.19.
+0.2.19. On 2026-12-12 the yanked `serde`, `serde_core` and `serde_derive`
+1.0.229, `ecdsa` 0.17.0 and `p521` 0.14.0 gave way to 1.0.230, 0.17.1 and
+0.14.1, with the fixed `serde_json` 1.0.157 (`SECURITY.md` Group 10).
 
 Toolchain/image supply-chain items handled in this pass: the PWK builder
 pins an exact Rust toolchain (was the moving `stable`), every `FROM` in

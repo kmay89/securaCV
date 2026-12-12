@@ -79,12 +79,14 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # libloading stays on the line libappindicator-sys links (0.7.x).
+      # libloading follows libappindicator-sys, never the newest release.
       # companion.rs probes for the tray's library with the same crate the
       # tray loads it with, so one libloading is in the graph, not two (the
-      # manifest says so beside the dependency). It moves when the tray
-      # crate moves. Proposed on its own, 0.9.1 did not compile (#2005:
-      # companion.rs:332, `&&str: AsFilename`). Patch releases still come.
+      # manifest says so beside the dependency, and a test in companion.rs
+      # fails on two). It moves when the tray crate moves: 0.9.1, proposed
+      # on its own (#2005), put two in the lockfile and did not compile
+      # here; it arrived with Tauri 2.13, which moved the tray crate to it.
+      # Patch releases still come.
       - dependency-name: "libloading"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
