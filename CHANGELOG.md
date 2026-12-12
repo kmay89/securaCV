@@ -1,6 +1,62 @@
 # Changelog
 
 ## [Unreleased]
+### The dependency audit passes again: four advisories against `serde_json` and `p521` are fixed in all seven lockfiles, and no lockfile holds a yanked release
+
+- **`serde_json` is 1.0.157 in all seven lockfiles (no backlog id).** The
+  weekly audit on main failed on 2026-12-07. `serde_json` 1.0.154, in every
+  lockfile, has RUSTSEC-2026-0650 (a crafted document overflows the stack
+  while it is parsed into a `Value`, which ends the process) and
+  RUSTSEC-2026-0649; RUSTSEC-2026-0659 entered the advisory database after
+  that run. 1.0.157 fixes all three. The code the first two go through is
+  compiled only with `serde_json`'s `raw_value` feature. Tauri turns it on,
+  so it was in the two desktop apps and in no other build here. The Flasher
+  parses a WE2 module's frames and a hub's onboarding replies into a
+  `Value`, and both apps a line from a board's serial monitor. Tried with
+  the advisory's own example in a scratch crate built with the apps' release
+  profile, not in an app: 1.0.154 overflowed a 2 MiB thread stack on a
+  33 KB document, and 1.0.157 answers the same document with an error. A
+  WE2 frame or a hub's reply can be that large, so a module on the serial
+  port, or a host answering as the hub on the local network, could have
+  closed the Flasher. The serial monitor keeps 16 KiB of a line, which
+  parsed in that build with about a third of the stack to spare. The
+  released apps (Flasher 0.12.8, Lab 0.4.4) were built before 1.0.157
+  existed: the fix reaches people with each app's next release.
+  `SECURITY.md` Group 10 has the account.
+- **`p521` is 0.14.1, with `ecdsa` 0.17.1, in the kernel's lockfile.**
+  RUSTSEC-2026-0662 (2026-12-09): `p521` 0.14.0 with `ecdsa` 0.17.0 can leak
+  a P-521 private key that signs through the digest or prehash APIs. The
+  pair is in the
+  kernel's graph only under `c2pa`, which the optional `c2pa-export` feature
+  brings in, and the kernel's one C2PA signer is built for Ed25519. No Rust
+  source, manifest or document here names a P-521 key, so there is none to
+  rotate.
+- **No lockfile holds a yanked release.** `serde`, `serde_core` and
+  `serde_derive` 1.0.229 were yanked; all seven lockfiles now hold 1.0.230.
+  `ecdsa` 0.17.0 was yanked; the kernel's and the household checker's hold
+  0.17.1, the household checker's with `elliptic-curve` 0.14.3, which that
+  `ecdsa` requires. `p521` 0.14.0 was yanked too. `cargo audit` exits 0 on
+  all seven against the advisory database of 2026-12-11. What it still
+  prints is unmaintained crates, each already on record
+  (`docs/security/ENTERPRISE_CUSTODY.md` §7 for the kernel's three,
+  `SECURITY.md` Group 8 for the desktop apps').
+- **Each bump is a version and a checksum, and nothing else moved.**
+  `cargo update -p`, on cargo 1.100.0, also rewrote lockfile edges nobody
+  asked it about: `bindgen` and `cssparser-macros` accept `syn` 2 or 3, and
+  an update of an unrelated package moved their edge from one to the other.
+  It did so even when the update changed no version. So the entries were
+  edited directly, the version line and the checksum line of each package,
+  and each lockfile passes `cargo metadata --locked`. The one exception is
+  the household checker's `ecdsa`, where `cargo update -p ecdsa` moved
+  exactly the two packages it had to. `.github/RELEASE_LESSONS.md`
+  2026-12-12 has the experiment.
+- **`hub-io` states the Rust its lockfile needs.** Its manifest said
+  `rust-version = "1.77"`. 36 packages in its lockfile declare more, the
+  highest 1.88 (`time`, `cookie_store`, `sha2`; read from `cargo metadata
+  --locked`). It now says 1.88 and where the number comes from. `hub-core`
+  beside it has no dependencies and keeps 1.77. Every workflow builds
+  `hub-io` on stable, so no build changes.
+
 ### Both desktop apps are on Tauri 2.13, which ends the `glib` advisory; the Lab's tray probe keeps one `libloading`; the desktop apps state the Rust their lockfiles need
 
 - **Both desktop apps' lockfiles are on the Tauri 2.13 line (no backlog

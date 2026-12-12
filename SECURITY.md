@@ -525,6 +525,89 @@ upstream fix lets the ignore go.
   under an attacker-chosen public key would appear as invalid".
 - **No ignore entry.** A fixed release was reachable in every lockfile.
 
+### Group 10 — `serde_json` (RUSTSEC-2026-0649, -0650, -0659) and `p521` (RUSTSEC-2026-0662) — FIXED by bumps in every lockfile
+
+- **What the audit said.** Four advisories, each filed as a vulnerability,
+  so `cargo audit` exits non-zero. The weekly `audit.yml` run on main failed
+  on 2026-12-07 on the first two below; the other two entered the advisory
+  database after that run (read here on 2026-12-12, database of
+  2026-12-11).
+  - RUSTSEC-2026-0650, `serde_json` from 1.0.29: "Parsing Value from
+    untrusted input can overflow stack"; patched in 1.0.157.
+  - RUSTSEC-2026-0649, `serde_json` from 1.0.131: "Deserializing RawValue
+    from Map skips JSON validation"; patched in 1.0.157.
+  - RUSTSEC-2026-0659, `serde_json` from 1.0.105: "Deserialization of `bool`
+    in a map key can produce non-UTF-8 error message"; patched in 1.0.156.
+  - RUSTSEC-2026-0662, `p521` 0.14.0-rc.15 and 0.14.0: "`p521` can
+    potentially leak private keys used with digest/prehash signing APIs",
+    when the signer is `ecdsa` 0.17.0-rc.23 or 0.17.0; patched in `p521`
+    0.14.1, which requires `ecdsa` 0.17.1.
+  - Five yanked versions: `serde`, `serde_core` and `serde_derive` 1.0.229
+    in all seven lockfiles, `ecdsa` 0.17.0 in the kernel's and the household
+    checker's, and `p521` 0.14.0 in the kernel's.
+- **Where they were.** `serde_json` 1.0.154 in all seven lockfiles. `p521`
+  0.14.0 with `ecdsa` 0.17.0 in the kernel's lockfile only, under
+  `c2pa_raw_crypto` 0.3.0, which only `c2pa` requires (the optional,
+  non-default `c2pa-export` feature).
+- **Fixed by bumps, 2026-12-12.** `serde_json` 1.0.157 and `serde`,
+  `serde_core` and `serde_derive` 1.0.230 in all seven. `p521` 0.14.1 and
+  `ecdsa` 0.17.1 in the kernel's. `ecdsa` 0.17.1 in the household checker's,
+  with `elliptic-curve` 0.14.1 → 0.14.3, which that `ecdsa` requires (the
+  kernel's lockfile already held it). Only those package entries changed,
+  version and checksum; no manifest changed, and each lockfile passes
+  `cargo metadata --locked`.
+- **Which builds held the `serde_json` code.** -0649 and -0650 both go
+  through the key `serde_json` uses to carry a `RawValue` inside a map, and
+  1.0.154 reads that key only when its `raw_value` feature is compiled in
+  (each use is under `#[cfg(feature = "raw_value")]`). `tauri` turns the
+  feature on, so it was on in the two desktop apps and off in the other five
+  graphs: the kernel, `hub-io`, the flash engine, the Witness Wall core and
+  the household checker, each built on its own (`cargo tree --locked
+  --all-features --target all -e features -i serde_json` in each directory,
+  2026-12-12). `hub-io` and the flash engine are linked into the Flasher,
+  and the flash engine into the Lab app, so inside an app their parses ran
+  with the feature on.
+- **What it could have done there.** -0650: a JSON document parsed into
+  `serde_json::Value` could have overflowed the stack, which ends the
+  process. The apps parse text from outside themselves that way in three
+  places, each on a spawned thread, which gets a 2 MiB stack unless told
+  otherwise: a line from a board's serial monitor
+  (`desktop/flash-engine/src/monitor.rs`, both apps), a frame from a WE2
+  module on the serial port (`desktop/src-tauri/src/we2.rs`) and a hub's
+  answers to the onboarding calls (`desktop/hub-io/src/onboarding.rs`), the
+  last two in the Flasher only.
+  - Tried on 2026-12-12 with the advisory's own example, in a scratch crate
+    built with the apps' release profile and both `serde_json` features the
+    apps turn on (x86_64 Linux). Neither app was attacked. On a 2 MiB
+    thread, 1.0.154 overflowed the stack on a document of 32,806 bytes and
+    parsed one of 31,637. 1.0.157 answers both, and the advisory's
+    1.7 MB document, with an error.
+  - The WE2 reader takes a frame of up to 2 MiB and the HTTP client a body
+    of up to 10 MB. So a module on the serial port, or a host answering as
+    the hub on the local network, could have closed the Flasher with one
+    frame or one reply.
+  - The serial monitor keeps at most 16 KiB of a line. The largest such
+    document (16,328 bytes) parsed, using about 1.3 MiB of the 2 MiB. That
+    margin is the scratch build's. It was not measured in either app, whose
+    stack frames can differ.
+  - -0649 needs code that deserializes a `RawValue` from a `Map`, and -0659
+    a map with `bool` keys read straight from JSON text. This repository's
+    own source has neither (searched 2026-12-12); its dependencies were not
+    searched.
+- **The released apps are not fixed by this.** A lockfile bump reaches
+  people only in a build. `serde_json` 1.0.157 was published on 2026-12-07,
+  and the newest Flasher and Lab releases (0.12.8 and 0.4.4) are from
+  2026-11-17. So what the list above says about the apps holds for every
+  release so far, until each app's next one.
+- **Was a key at risk from the `p521` advisory? No.** It is about signing
+  with a P-521 key. The kernel's one C2PA signer is built with
+  `SigningAlg::Ed25519` (`src/c2pa_export.rs`), and no Rust source, manifest
+  or document in this repository generates, loads or names a P-521 key
+  (searched 2026-12-12); the curve is in the graph because `c2pa` supports
+  it. There is no key to rotate. The household checker's `ecdsa` 0.17.0 was
+  under `p256`, which the advisory does not name.
+- **No ignore entry.** A fixed release was reachable in every lockfile.
+
 ## Non-goals
 
 The following are explicitly out of scope:
