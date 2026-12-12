@@ -33,10 +33,10 @@ How the status words of the ceremony runbook and the Custody Practice Statement 
 | [c2pa_conformance](c2pa_conformance.md) | 1 | 1 | 7 | 0 | 2 | 11 |
 | [capture_provenance](capture_provenance.md) | 2 | 1 | 2 | 0 | 1 | 6 |
 | [eidas_qualified_ledger](eidas_qualified_ledger.md) | 4 | 1 | 2 | 1 | 3 | 11 |
-| [enterprise_assurance](enterprise_assurance.md) | 1 | 3 | 5 | 0 | 2 | 11 |
+| [enterprise_assurance](enterprise_assurance.md) | 2 | 3 | 4 | 0 | 2 | 11 |
 | [eu_gmp_annex11](eu_gmp_annex11.md) | 6 | 5 | 1 | 0 | 0 | 12 |
 | [fips_140_3_vocabulary](fips_140_3_vocabulary.md) | 1 | 0 | 4 | 1 | 1 | 7 |
-| [hipaa_164_312](hipaa_164_312.md) | 3 | 1 | 1 | 0 | 0 | 5 |
+| [hipaa_164_312](hipaa_164_312.md) | 4 | 1 | 0 | 0 | 0 | 5 |
 | [part11](part11.md) | 10 | 13 | 6 | 0 | 2 | 31 |
 | [us_evidence](us_evidence.md) | 2 | 2 | 1 | 0 | 0 | 5 |
-| **total** | 42 | 40 | 30 | 2 | 12 | 126 |
+| **total** | 44 | 40 | 28 | 2 | 12 | 126 |

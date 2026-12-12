@@ -1,6 +1,42 @@
 # Changelog
 
 ## [Unreleased]
+### The SIEM projection is built: `audit_projection` writes the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON for the operator to ship, behind the off-by-default `audit-projection` feature
+
+- **What it does (item 7 CP2).** `audit_projection project` opens the
+  database read-only, runs the full verify pass, and writes every
+  break-glass, export, policy-change and clock-provenance receipt as one
+  AuditEvent line, plus a `<file>.header.json` sidecar with the verdict, the
+  ledger heads, the device-key lineage, the names mode, the time rule and the
+  file's sha256. `--after <header>` projects only the rows after a previous
+  run's heads; there is no other selection (Invariant VII).
+  `--include-names` or `--omit-names` is required on every run. `check`
+  re-derives a file byte for byte from the database. The design record,
+  `docs/compliance/SIEM_PROJECTION.md`, is now the operator guide; the line
+  format is `spec/audit_projection_v1.md`.
+- **What stays out.** Requester keys, paired-credential ids, keys, envelope
+  ids, purpose and denial text (a denial travels as one of five closed
+  codes), commitments, nonces and genTime never reach a line. The row's
+  insertion-time column is never read and the projection makes no clock
+  call: every time on a line is the receipt's own signed bucket start, which
+  a source test holds. A record with a field this build does not know
+  becomes `unrecognized-record` with its handles only.
+- **When the ledgers do not verify,** the file holds one
+  `source-verification-failed` line tagged `projection-alarm`, the exit
+  status is 1, and the header's heads do not advance past the cursor.
+- **Checked two ways.** A standard-library Python reference model,
+  `spec/fixtures/gen_audit_projection_v1.py`, writes the goldens from the
+  fixture rows after re-checking their chains and Ed25519 signatures;
+  `tests/audit_projection.rs` builds the fixture database through the
+  kernel's own writers and compares the Rust projection with them byte for
+  byte. `rust.yml` runs the generator's `--check`, clippy and the tests with
+  the feature. Five `securacv-*` CodeSystems are in `spec/fhir/`.
+- **What it is not.** Not a validated FHIR profile (no FHIR validator has
+  been run, and the HL7, IHE and DICOM sources were unreachable when it was
+  written), not syslog (that is CP4), and no SIEM product has ingested a
+  file. The compliance rows `siem-export` and `164.312(b)-siem` move from
+  `designed` to `structural`; `atna-syslog` stays `designed` until CP4.
+
 ### The dependency audit passes again: four advisories against `serde_json` and `p521` are fixed in all seven lockfiles, and no lockfile holds a yanked release
 
 - **`serde_json` is 1.0.157 in all seven lockfiles (no backlog id).** The

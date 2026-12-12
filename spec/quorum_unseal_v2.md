@@ -379,7 +379,8 @@ carry the owner's **declared** `context.operator`.)*
 6. C2PA profile (§5).
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,
-   `docs/compliance/`.)*
+   `docs/compliance/`; the FHIR AuditEvent projection, `audit_projection`
+   behind the `audit-projection` feature.)*
 
 ## 7. Explicit rejections
 
