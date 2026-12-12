@@ -5626,6 +5626,7 @@ dependencies = [
  "chacha20poly1305",
  "clap",
  "ctrlc",
+ "curve25519-dalek",
  "ed25519-dalek",
  "env_logger",
  "ffmpeg-next",

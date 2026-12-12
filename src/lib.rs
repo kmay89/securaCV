@@ -8044,7 +8044,13 @@ mod tests {
             .redeem_token_durably(&forged_nonce)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("signature"), "{err}");
+        // The token's expiry is the current 10-minute bucket, so a run that
+        // crosses the boundary is refused as expired before the signature
+        // check; either refusal must leave nothing recorded (asserted below).
+        assert!(
+            err.contains("signature") || err.contains("expired"),
+            "{err}"
+        );
 
         // Nothing was recorded: no burn, no row, and the chain is still green.
         let burned: i64 = kernel.conn.query_row(
