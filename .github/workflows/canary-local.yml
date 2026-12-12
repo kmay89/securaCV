@@ -1194,6 +1194,14 @@ jobs:
         # error, a quirks-mode or non-UTF-8 document, or a sound board that does
         # not play when its cards are clicked fails it.
         run: node canary-local/tests/csp_probe.mjs
+      - name: Overview probe — keyboard focus survives every redraw of the stage list
+        # room.js rebuilds its whole list of stages when a stage is picked or
+        # closed, when progress is cleared, and on a storage event; the control
+        # that had focus is replaced by a copy. Enter on a stage heading once
+        # left a keyboard user on <body> with the arrow keys dead. The page
+        # logic tests read source and cannot see where focus is; this walks the
+        # page wide, stacked, cleared and framed by the shell.
+        run: node canary-local/tests/overview_probe.mjs
       - name: Flash probe — flasher page boots on both branches (serial + no-serial)
         run: node canary-local/tests/flash_probe.mjs
       - name: Flash mirror probe — the flasher reads its release from its own origin (no github.com fetch a browser would refuse)

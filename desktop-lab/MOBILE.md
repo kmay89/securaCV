@@ -2,7 +2,7 @@
 
 The whole point of the [capability-layer](README.md) design: **iOS and iPadOS
 reuse the exact same frontend as the web Lab and the desktop app** — the
-`canary-local` build line, the isometric room, the six-stage adaptive nav
+`canary-local` six stages, the Overview that draws them, the adaptive nav
 (which becomes a **bottom tab bar on iPhone** and a **sidebar on iPad**). We
 just wrap it in a Tauri v2 mobile shell. One frontend, four platforms.
 
