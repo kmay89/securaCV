@@ -47,6 +47,9 @@ use crate::crypto::signatures::PqSecretKey;
 pub mod adapter;
 pub mod anchor_policy;
 pub mod api;
+/// The SIEM projection (FHIR R4-shaped AuditEvent NDJSON), read-only.
+#[cfg(feature = "audit-projection")]
+pub mod audit_projection;
 pub mod break_glass;
 pub mod bridge;
 #[cfg(feature = "c2pa-export")]

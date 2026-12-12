@@ -1,0 +1,87 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "securacv-receipt-kind",
+  "url": "https://securacv.invalid/fhir/CodeSystem/securacv-receipt-kind",
+  "version": "1",
+  "name": "SecuracvReceiptKind",
+  "title": "SecuraCV receipt kind",
+  "status": "draft",
+  "experimental": true,
+  "publisher": "SecuraCV",
+  "description": "What kind of device-signed receipt row an AuditEvent line was projected from, or that the line is the projection's own alarm. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 14,
+  "concept": [
+    {
+      "code": "break-glass-granted",
+      "display": "Break-glass granted",
+      "definition": "A break-glass receipt whose outcome is Granted: a trustee quorum authorized a token."
+    },
+    {
+      "code": "break-glass-denied",
+      "display": "Break-glass denied",
+      "definition": "A break-glass receipt whose outcome is Denied; the reason travels only as a securacv-denial-code."
+    },
+    {
+      "code": "break-glass-token-redeemed",
+      "display": "Break-glass token redeemed",
+      "definition": "A break-glass receipt recording that a granted token was spent at the unseal gate."
+    },
+    {
+      "code": "break-glass-unsealed",
+      "display": "Break-glass unsealed",
+      "definition": "A break-glass receipt recording that the device decrypted the envelope a redemption spent the token on."
+    },
+    {
+      "code": "export-self",
+      "display": "Owner self-export",
+      "definition": "An export receipt whose credential class is the owner's self-export."
+    },
+    {
+      "code": "export-api",
+      "display": "API export",
+      "definition": "An export receipt whose credential class is the local capability token."
+    },
+    {
+      "code": "export-paired",
+      "display": "Paired-credential export",
+      "definition": "An export receipt whose credential class is a paired bearer; the credential id is never projected."
+    },
+    {
+      "code": "export-break-glass",
+      "display": "Break-glass export",
+      "definition": "An export receipt whose credential class is a trustee-quorum break-glass token."
+    },
+    {
+      "code": "export-unlabeled",
+      "display": "Unlabeled export",
+      "definition": "An export receipt written before receipts recorded a credential class."
+    },
+    {
+      "code": "policy-bootstrap",
+      "display": "Quorum policy bootstrap",
+      "definition": "The first row of the policy-change history: the device-key-only bootstrap write."
+    },
+    {
+      "code": "policy-change",
+      "display": "Quorum policy change",
+      "definition": "A policy-change history row replacing the quorum policy with the prior quorum's consent."
+    },
+    {
+      "code": "clock-provenance",
+      "display": "Clock provenance record",
+      "definition": "A clock-provenance record: the device clock measured against one anchor token, as a clamped difference."
+    },
+    {
+      "code": "unrecognized-record",
+      "display": "Unrecognized record",
+      "definition": "A signed row holding a field, variant or shape this build does not know; projected with its handles only."
+    },
+    {
+      "code": "source-verification-failed",
+      "display": "Source verification failed",
+      "definition": "The projection's own alarm: the receipt ledgers did not verify, and nothing was projected."
+    }
+  ]
+}

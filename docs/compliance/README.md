@@ -88,8 +88,9 @@ The kernel cannot give these, because the capability was never written:
 What exists:
 - the receipts themselves (`court_export`, `break_glass receipts --verbose`);
 - `log_verify` under a key the auditor pins;
-- projection files on the operator's cadence, once item 7's CP2 lands (designed,
-  not built: [`SIEM_PROJECTION.md`](SIEM_PROJECTION.md));
+- projection files on the operator's cadence, written by `audit_projection`
+  behind the off-by-default `audit-projection` feature
+  ([`SIEM_PROJECTION.md`](SIEM_PROJECTION.md));
 - these maps, with their evidence.
 
 Each refusal is a recorded design decision (`docs/security/PROVENANCE_INTEROP.md` §3–§4, `spec/invariants.md`). A regime that requires one of them describes a requirement the organization fulfills by other means, and the map row says so.
@@ -118,9 +119,10 @@ And the rest of the directory:
 - [`VERIFICATION_METHODOLOGY.md`](VERIFICATION_METHODOLOGY.md) — how a third party checks the record with only the files.
 - [`BS10008_OPERATOR_PACK.md`](BS10008_OPERATOR_PACK.md) and [`templates/README.md`](templates/README.md) — the operator pack and its fill-in template.
 - [`CAPTURE_PROVENANCE.md`](CAPTURE_PROVENANCE.md) — what the kernel records about the capture path, and what sensor-proximate signing would cost.
-- [`SIEM_PROJECTION.md`](SIEM_PROJECTION.md), [`VALIDATION_SHEETS.md`](VALIDATION_SHEETS.md), [`CAWG_COSIGNING.md`](CAWG_COSIGNING.md) — the three design notes for item 7's CP2, CP3 and CP5.
+- [`SIEM_PROJECTION.md`](SIEM_PROJECTION.md) — the operator guide to the SIEM projection (item 7 CP2, built).
+- [`VALIDATION_SHEETS.md`](VALIDATION_SHEETS.md), [`CAWG_COSIGNING.md`](CAWG_COSIGNING.md) — the design notes for item 7's CP3 and CP5.
 
-CP2, CP3 and CP5 add their guides here when they land.
+CP3 and CP5 add their guides here when they land.
 
 ## Keeping it honest
 

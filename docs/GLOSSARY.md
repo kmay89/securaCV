@@ -336,11 +336,13 @@ already means a Vision event's body posture and the Pocket Canary's bird.
 [the decision record](design/household_presence_and_posture.md)
 
 **Projection** — A file derived from receipts that adds no authority; the
-receipt is the record. The first one designed is the SIEM projection.
+receipt is the record. The first one built is the SIEM projection.
 → [`compliance/SIEM_PROJECTION.md`](compliance/SIEM_PROJECTION.md)
 
 **FHIR AuditEvent** — HL7's audit-record resource. SecuraCV's projection is
-shaped as an R4 AuditEvent, one per receipt row; designed, item 7 CP2.
+shaped as an R4 AuditEvent, one per receipt row (not a validated FHIR
+profile), written by `audit_projection` behind the off-by-default
+`audit-projection` feature.
 → [`compliance/SIEM_PROJECTION.md`](compliance/SIEM_PROJECTION.md)
 
 **IHE ATNA** — IHE's audit-trail and node-authentication profile, which
