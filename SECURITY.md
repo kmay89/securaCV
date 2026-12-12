@@ -601,11 +601,13 @@ upstream fix lets the ignore go.
   release so far, until each app's next one.
 - **Was a key at risk from the `p521` advisory? No.** It is about signing
   with a P-521 key. The kernel's one C2PA signer is built with
-  `SigningAlg::Ed25519` (`src/c2pa_export.rs`), and no Rust source, manifest
-  or document in this repository generates, loads or names a P-521 key
-  (searched 2026-12-12); the curve is in the graph because `c2pa` supports
-  it. There is no key to rotate. The household checker's `ecdsa` 0.17.0 was
-  under `p256`, which the advisory does not name.
+  `SigningAlg::Ed25519` (`src/c2pa_export.rs`), and no Rust source or Cargo
+  manifest in this repository names the curve (searched 2026-12-12); it is
+  in the graph because `c2pa` supports it. The one other place the curve
+  appears is a vendored Arduino library under the emulator's `third_party/`:
+  C++, its own implementation, included by no code of ours, and not what
+  the advisory is about. There is no key to rotate. The household checker's
+  `ecdsa` 0.17.0 was under `p256`, which the advisory does not name.
 - **No ignore entry.** A fixed release was reachable in every lockfile.
 
 ## Non-goals

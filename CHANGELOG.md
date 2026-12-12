@@ -29,7 +29,7 @@
   pair is in the
   kernel's graph only under `c2pa`, which the optional `c2pa-export` feature
   brings in, and the kernel's one C2PA signer is built for Ed25519. No Rust
-  source, manifest or document here names a P-521 key, so there is none to
+  source or Cargo manifest here names the curve, so there is no key to
   rotate.
 - **No lockfile holds a yanked release.** `serde`, `serde_core` and
   `serde_derive` 1.0.229 were yanked; all seven lockfiles now hold 1.0.230.
