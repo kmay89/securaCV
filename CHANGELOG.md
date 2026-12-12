@@ -1,6 +1,42 @@
 # Changelog
 
 ## [Unreleased]
+### `mdns-sd` moves in both desktop apps together, and `ureq` holds at 3.5 in the hub writer until the Flasher's TLS backend is decided
+
+- **`mdns-sd` is 0.22.1 in the Flasher's and the Lab's lockfiles (no backlog
+  id).** `canary-local/tests/desktop_parity.test.js` holds the two apps'
+  fleet scan in lockstep, down to the `mdns-sd` release each lockfile names,
+  so Dependabot's two updates, one per app (#2063, #2064), each failed it
+  and neither could merge first. Both lockfiles move in one commit.
+- **`getrandom` is 0.4.4 in the hub writer's and the Flasher's lockfiles,
+  with the `r-efi` 7.2.0 it requires, and `sha2` 0.11.3 in the hub
+  writer's.** What #2062 and #2063 proposed besides `ureq`. `cargo update
+  --precise` again re-pointed edges nobody asked about in the two app
+  lockfiles (fourteen crates' `windows-sys` edges in each, and a `syn` and
+  a `getrandom` edge in the Flasher's), so each bump there was made as what
+  it is, and `cargo metadata --locked` accepts all three files. The lesson
+  of 2026-12-12 has the detail.
+- **`ureq` holds at 3.5 in `desktop/hub-io` and the Flasher (CI38).** `ureq`
+  3.6 bundles aws-lc-rs as its TLS crypto provider where 3.5 bundled ring.
+  Dependabot's update therefore put a second crypto library in the Flasher,
+  whose other TLS clients run on ring, and the hub image download would
+  have used ring or aws-lc-rs depending on whether the app had checked for
+  an update yet. Naming ring in `hub-io` rests on a function `rustls`
+  0.23.48 deprecates. Which library the app ships is a decision, so
+  `.github/dependabot.yml` ignores `ureq` minor and major updates under
+  both directories and CI38 lays out the three ways forward. The kernel is
+  not held: its default build already has aws-lc-rs.
+- **A `hub-io` test opens a TLS connection.** Every test in the crate ran
+  over plain http on loopback, so none would have noticed a `ureq` built
+  without its TLS connector, or without a crypto provider, which panics
+  when it opens an https connection (the Flasher's release profile aborts
+  on a panic). `an_https_request_opens_with_a_tls_client_hello` asks a
+  loopback listener for an `https` URL and reads the first bytes of the
+  ClientHello. Built each of those two ways here, it fails.
+- **Two manifest comments name `sha2` 0.11, not a patch release**
+  (`desktop/hub-io`, `household`), so the next patch bump does not make
+  them wrong.
+
 ### The dependency audit passes again: four advisories against `serde_json` and `p521` are fixed in all seven lockfiles, and no lockfile holds a yanked release
 
 - **`serde_json` is 1.0.157 in all seven lockfiles (no backlog id).** The
