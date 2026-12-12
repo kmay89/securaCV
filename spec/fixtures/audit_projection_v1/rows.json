@@ -1,0 +1,160 @@
+{
+  "cases": {
+    "after": {
+      "break_glass_receipts": {
+        "entry_hash": "2590e639453a6a1eb2ad4c3025fa6273e0247fdbee0055f45df93a8feae6cfc1",
+        "seq": 3
+      },
+      "clock_provenance": null,
+      "export_receipts": {
+        "entry_hash": "067e33f3e8077ca2aa53a178a47136ff2d689668d994fe0f92ff8b4bc1c429cc",
+        "seq": 2
+      },
+      "policy_change_history": {
+        "entry_hash": "b6caeb57d204dc5cae51086ba3d2eca7f5a1ca9b3a55c642a391d30479a3157b",
+        "seq": 2
+      }
+    },
+    "alarm": {
+      "verify": {
+        "chain_valid": false,
+        "failure_kind": "entry-hash-mismatch",
+        "high_water_mark_checked": false,
+        "identity_verified": true,
+        "verdict": "verification failed"
+      }
+    }
+  },
+  "comment": "Written by tests/audit_projection.rs from its deterministic fixture database (AUDIT_PROJECTION_WRITE_ROWS=1); read by gen_audit_projection_v1.py, which writes the goldens beside it.",
+  "ledgers": {
+    "break_glass_receipts": [
+      {
+        "entry_hash": "03c86edc0251163eaa831235bd851a0b6ffcc51c43133475471b59a1d12fe4aa",
+        "payload_json": "{\"vault_envelope_id\":\"vault:porch-clip-01\",\"request_hash\":[30,202,151,38,43,65,32,51,171,70,233,82,6,174,8,20,19,4,225,56,75,139,52,235,241,237,175,79,128,23,145,4],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767226800,\"size_s\":600},\"trustees_used\":[\"bob\",\"alice\"],\"approvals_commitment\":[83,45,173,138,231,201,195,49,192,114,22,204,51,192,33,54,176,108,203,216,219,186,155,6,46,63,117,234,74,37,18,27],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":\"Granted\",\"purpose\":\"review the porch clip\",\"context\":{\"requester_name\":\"Dana Reyes\",\"reason_code\":\"incident-review\",\"case_ref\":\"CASE-2026-0007\",\"requester_key\":\"2476a8da709cdcc3c9ecd7578f5f4c091be70112ac10f50e7f2351eff763df99\"},\"request_bucket\":{\"start_epoch_s\":1767226800,\"size_s\":600}}",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "ee0aa949e1d6e8b8b3c555a32dd524103da67bf74bc065f6c6a6f00c1354faf6b428b7944ff3e0a44c5c6f5fd3ec87c2f7144d976c09ecc28418e5b87dd39905"
+      },
+      {
+        "entry_hash": "eb8991c57aa4f898129ee2eb91925217b261efc3b8e1cedcbf129e0b71140ac7",
+        "payload_json": "{\"vault_envelope_id\":\"vault:porch-clip-01\",\"request_hash\":[30,202,151,38,43,65,32,51,171,70,233,82,6,174,8,20,19,4,225,56,75,139,52,235,241,237,175,79,128,23,145,4],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767226800,\"size_s\":600},\"trustees_used\":[],\"approvals_commitment\":[227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"TokenRedeemed\":{\"nonce\":[51,218,142,252,224,1,158,79,225,65,226,159,230,248,21,29,186,168,215,232,80,199,202,64,104,110,138,121,237,163,186,79],\"receipt_entry_hash\":[3,200,110,220,2,81,22,62,170,131,18,53,189,133,26,11,111,252,197,28,67,19,52,117,71,27,89,161,209,47,228,170]}},\"purpose\":null,\"context\":null,\"request_bucket\":null}",
+        "prev_hash": "03c86edc0251163eaa831235bd851a0b6ffcc51c43133475471b59a1d12fe4aa",
+        "signature": "a3d1ca2f603f4f84f8c821a411c03d84e478f277c6b264a215117155280b8b9bba9cbe35b806ff6c3e56d9833be9bdf6b8975adb8fdaf0b58e99df308866a205"
+      },
+      {
+        "entry_hash": "2590e639453a6a1eb2ad4c3025fa6273e0247fdbee0055f45df93a8feae6cfc1",
+        "payload_json": "{\"vault_envelope_id\":\"vault:porch-clip-01\",\"request_hash\":[30,202,151,38,43,65,32,51,171,70,233,82,6,174,8,20,19,4,225,56,75,139,52,235,241,237,175,79,128,23,145,4],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767226800,\"size_s\":600},\"trustees_used\":[],\"approvals_commitment\":[227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Unsealed\":{\"redemption_entry_hash\":[235,137,145,197,122,164,248,152,18,158,226,235,145,146,82,23,178,97,239,195,184,225,206,220,191,18,158,11,113,20,10,199],\"plaintext_commitment\":[14,64,123,162,38,128,21,105,145,111,17,15,195,128,236,174,90,205,12,89,44,156,161,232,191,125,127,171,207,184,201,251],\"recipient_commitment\":[230,64,118,42,33,140,148,215,66,214,119,148,245,202,184,78,32,144,201,154,117,165,60,174,19,212,50,23,130,65,24,135]}},\"purpose\":null,\"context\":null,\"request_bucket\":null}",
+        "prev_hash": "eb8991c57aa4f898129ee2eb91925217b261efc3b8e1cedcbf129e0b71140ac7",
+        "signature": "dfe4759b9e147fdfdf9e74b14b5aa628ffd1d02a8e5739c560e4fec08fbe0abd6de8dddb68e59e91a63ad055ecdba48e4f87367b1bd64ecda4cb09c262390905"
+      },
+      {
+        "entry_hash": "35b001ffa4391ee08b17f7be29efc37bca5084f36873c41c4538413f9d116c21",
+        "payload_json": "{\"vault_envelope_id\":\"vault:garage-clip-02\",\"request_hash\":[236,26,16,2,241,225,127,228,18,109,253,78,202,41,129,243,172,176,88,124,63,210,56,172,5,193,198,115,18,255,17,154],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600},\"trustees_used\":[\"carol\"],\"approvals_commitment\":[246,24,189,249,5,183,78,63,58,142,192,9,202,13,85,32,149,205,100,150,124,37,246,55,128,69,157,215,101,247,33,120],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Denied\":{\"reason\":\"insufficient approvals: 1/2\"}},\"purpose\":\"second look\",\"context\":{\"requester_name\":\"Sam Ortiz\",\"reason_code\":\"maintenance-audit\",\"case_ref\":null,\"requester_key\":null},\"request_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600}}",
+        "prev_hash": "2590e639453a6a1eb2ad4c3025fa6273e0247fdbee0055f45df93a8feae6cfc1",
+        "signature": "bea5c6130d8b8a0d9541e8ecf359a4f4d088e41839c5ae130ff20432f149ad6ac08f5da45cf8c9911878585adc99b1be3312991e231e6aa7873b209a270ab507"
+      },
+      {
+        "entry_hash": "6a2099f5e0dd7ea0290e1ac5de179ed27a0c6cc62e60616fcfdf0c7f0119de58",
+        "payload_json": "{\"vault_envelope_id\":\"vault:garage-clip-02\",\"request_hash\":[236,26,16,2,241,225,127,228,18,109,253,78,202,41,129,243,172,176,88,124,63,210,56,172,5,193,198,115,18,255,17,154],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600},\"trustees_used\":[],\"approvals_commitment\":[178,161,18,214,49,190,14,108,113,1,106,49,81,63,99,211,167,229,203,166,56,96,158,194,224,88,112,223,60,132,3,124],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Denied\":{\"reason\":\"unrecognized trustee approvals: mallory\"}},\"purpose\":\"second look\",\"context\":{\"requester_name\":\"Sam Ortiz\",\"reason_code\":\"maintenance-audit\",\"case_ref\":null,\"requester_key\":null},\"request_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600}}",
+        "prev_hash": "35b001ffa4391ee08b17f7be29efc37bca5084f36873c41c4538413f9d116c21",
+        "signature": "3bbbc37b9dca2dae58b98f8064d20511adedddda6180f379754c90d5de907b2512420c2974a57f58240d75fc59677360437cf6731fb8b3bde9abec7844aa9d00"
+      },
+      {
+        "entry_hash": "b9b520bd4aeb7418105a9c9de359352b97496fe4bbf50ad2a19b2cfcd0ec3b51",
+        "payload_json": "{\"vault_envelope_id\":\"vault:garage-clip-02\",\"request_hash\":[236,26,16,2,241,225,127,228,18,109,253,78,202,41,129,243,172,176,88,124,63,210,56,172,5,193,198,115,18,255,17,154],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767228000,\"size_s\":600},\"trustees_used\":[],\"approvals_commitment\":[227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Denied\":{\"reason\":\"request time window expired: opened in bucket 1767227400+600s, now 1767228000+600s\"}},\"purpose\":\"second look\",\"context\":{\"requester_name\":\"Sam Ortiz\",\"reason_code\":\"maintenance-audit\",\"case_ref\":null,\"requester_key\":null},\"request_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600}}",
+        "prev_hash": "6a2099f5e0dd7ea0290e1ac5de179ed27a0c6cc62e60616fcfdf0c7f0119de58",
+        "signature": "8a385b3037f5dcc3b2890912fbf99faba8495258d58276ee848e08ec150e4519b077f6f0d2784126178cfaa025221dc794ef0b8aa4bd7f510c6b4aecf346c907"
+      },
+      {
+        "entry_hash": "30382a6b790883f220d0fe5c5d4e72df51275a58b3c3e5fb4919c7dcb8839297",
+        "payload_json": "{\"vault_envelope_id\":\"vault:garage-clip-02\",\"request_hash\":[236,26,16,2,241,225,127,228,18,109,253,78,202,41,129,243,172,176,88,124,63,210,56,172,5,193,198,115,18,255,17,154],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600},\"trustees_used\":[],\"approvals_commitment\":[104,254,214,56,105,86,110,208,175,219,237,191,146,20,4,230,221,130,72,178,231,39,254,120,97,127,52,106,81,12,82,47],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Denied\":{\"reason\":\"approval count 65 exceeds maximum 64\"}},\"purpose\":\"second look\",\"context\":{\"requester_name\":\"Sam Ortiz\",\"reason_code\":\"maintenance-audit\",\"case_ref\":null,\"requester_key\":null},\"request_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600}}",
+        "prev_hash": "b9b520bd4aeb7418105a9c9de359352b97496fe4bbf50ad2a19b2cfcd0ec3b51",
+        "signature": "13e05e0d83e12cd175c69c4de2f5e7cd2452df5fd31612348334496e60bb1684a817ee5164dc4f36cebe2e3fceaf879404325346e91a346f5148685ca7f72f09"
+      },
+      {
+        "entry_hash": "2283215abc89e72fc81f753f95459615b64569dd7a1b85d9c64c28a8f3d2fdcf",
+        "payload_json": "{\"vault_envelope_id\":\"vault:garage-clip-02\",\"request_hash\":[236,26,16,2,241,225,127,228,18,109,253,78,202,41,129,243,172,176,88,124,63,210,56,172,5,193,198,115,18,255,17,154],\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"time_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600},\"trustees_used\":[\"carol\"],\"approvals_commitment\":[246,24,189,249,5,183,78,63,58,142,192,9,202,13,85,32,149,205,100,150,124,37,246,55,128,69,157,215,101,247,33,120],\"policy_commitment\":[76,84,158,157,188,144,26,249,33,137,200,14,162,98,65,125,40,91,238,88,125,44,85,171,100,5,61,86,145,29,230,2],\"outcome\":{\"Denied\":{\"reason\":\"the vault envelope is held for maintenance\"}},\"purpose\":\"second look\",\"context\":{\"requester_name\":\"Sam Ortiz\",\"reason_code\":\"maintenance-audit\",\"case_ref\":null,\"requester_key\":null},\"request_bucket\":{\"start_epoch_s\":1767227400,\"size_s\":600}}",
+        "prev_hash": "30382a6b790883f220d0fe5c5d4e72df51275a58b3c3e5fb4919c7dcb8839297",
+        "signature": "113d70ac3460379cdce0b074f5daa9df6d73016e55ae691aa1c25cd5965824490bdb70f74afc81917f3ea82a0af1ae08c0f5e7aec9f646f32e69a34300c51106"
+      }
+    ],
+    "clock_provenance": [
+      {
+        "entry_hash": "c0638ae7282b0b0051a2be08cf178812d270a9df73f2cbc34469a30560cc4205",
+        "payload_json": "{\"schema\":\"securacv/clock_provenance/v1\",\"time_bucket\":{\"start_epoch_s\":1767231600,\"size_s\":600},\"anchor_id\":1,\"token_sha256\":\"41116c01c7c6fe1fd5b0ac29e12a2f0b6f3ddc92461af72f00955f1f5048df57\",\"observed_offset_s\":-4,\"poll_gap_s\":60,\"kernel_version\":\"0.0.0-fixture\"}",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "e74da63661362deb32019791fa05f15b5b5d4ce1cb45bd80c46484884424cbeda21bd66aab2b01bcfecc7abfe8b9a4ce38fa309b3f37db86789923519f042a0b"
+      },
+      {
+        "entry_hash": "074e683ab5bf4d9163430cb163fa65d83600558181a03f7ec8635f2f260e7077",
+        "payload_json": "{\"schema\":\"securacv/clock_provenance/v1\",\"time_bucket\":{\"start_epoch_s\":1767231600,\"size_s\":600},\"anchor_id\":2,\"token_sha256\":\"7f6dd09437825616c9a4d7c6cadd36139dfc510db0db808f488b666561c4e311\",\"observed_offset_s\":null,\"poll_gap_s\":null,\"kernel_version\":\"0.0.0-fixture\"}",
+        "prev_hash": "c0638ae7282b0b0051a2be08cf178812d270a9df73f2cbc34469a30560cc4205",
+        "signature": "9117fc2a289c139f7a27fea90d99914f4c4ab74f9ca7d7d419e25c7bc0a184cd3e47f36b293e06cc53e5b25a33ff6f90110c6a75fea36869f2ff6e521dcd5706"
+      }
+    ],
+    "export_receipts": [
+      {
+        "entry_hash": "c37656764f16e41d4c1c755a524a3b83236998175e1022e0bab6be1f0768e4c9",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767228600,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":8,\"artifact_hash\":[167,57,184,91,68,111,177,134,59,89,135,38,167,16,93,48,62,93,196,183,230,31,163,248,31,82,252,116,0,215,194,31],\"auth_mode\":\"self_export\",\"context\":{\"operator\":{\"requester_name\":\"Dana Reyes\",\"reason_code\":\"legal-request\",\"case_ref\":\"CASE-2026-0009\",\"requester_key\":\"2476a8da709cdcc3c9ecd7578f5f4c091be70112ac10f50e7f2351eff763df99\"},\"recipient_commitment\":[251,53,254,151,112,10,115,254,182,119,191,157,224,165,191,99,204,67,129,108,42,145,24,203,81,74,142,95,56,1,226,164]}}",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "be75989f049e9a45fe70ff91338ff1cae39185f6a2e4aa3f204bd0628ecf3802bca9b427131a156e1ffeecdf8425754b8aac7c34548fdf7fee3cdb4354340f07"
+      },
+      {
+        "entry_hash": "067e33f3e8077ca2aa53a178a47136ff2d689668d994fe0f92ff8b4bc1c429cc",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767228600,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":8,\"artifact_hash\":[167,57,184,91,68,111,177,134,59,89,135,38,167,16,93,48,62,93,196,183,230,31,163,248,31,82,252,116,0,215,194,31],\"auth_mode\":\"api\"}",
+        "prev_hash": "c37656764f16e41d4c1c755a524a3b83236998175e1022e0bab6be1f0768e4c9",
+        "signature": "7322704b0b40abd7340ed53743bf334807759162bf83983c8cf8a5cbcd0c1510c2731912be675aeb2c3c49eaeacd87ef476db376f7f4dab58b42d872878a7f07"
+      },
+      {
+        "entry_hash": "1b9e928a0385ffbb5f0f4492bf9020394cfb4854cbc0e11bceb6bc77035da859",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767229200,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":9,\"artifact_hash\":[195,144,226,234,67,189,36,103,166,50,0,10,242,93,19,24,186,77,66,162,48,142,194,90,191,153,179,250,226,31,2,165],\"auth_mode\":\"paired\",\"token_id\":\"a1b2c3d4\"}",
+        "prev_hash": "067e33f3e8077ca2aa53a178a47136ff2d689668d994fe0f92ff8b4bc1c429cc",
+        "signature": "14332ff5ec09f91f4f8788a356301ffd6e4cde8cdd86d095205bdf07763226fa49a6fe429f94fb3831e2be12a9bae49ea9e7a9ea9c628dda2581840b43764707"
+      },
+      {
+        "entry_hash": "de615673e617bb61b551402b6549166d4d174386dd1fffcd9d9a069d9eb99f17",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767229800,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":10,\"artifact_hash\":[1,116,121,110,85,223,130,154,230,80,218,3,76,91,16,145,196,195,90,110,121,27,37,220,21,36,79,92,61,13,60,33],\"auth_mode\":\"break_glass\"}",
+        "prev_hash": "1b9e928a0385ffbb5f0f4492bf9020394cfb4854cbc0e11bceb6bc77035da859",
+        "signature": "2bbf995229b3bc7567081a5ca394f33ec4bb43836069ac633dbb63e9b765eab20bc3dfab6a2f343b3af1ca6627a4886fd5ce6742df7709445be00d7f17572601"
+      },
+      {
+        "entry_hash": "edbeb1e5295ee37ee6ceb28f730775d742b3338f5a7ad841904f5eba174a7a40",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767230400,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":11,\"artifact_hash\":[77,246,64,17,72,77,62,193,137,206,121,158,173,201,110,27,128,59,26,145,78,48,84,230,107,68,108,124,121,188,111,255]}",
+        "prev_hash": "de615673e617bb61b551402b6549166d4d174386dd1fffcd9d9a069d9eb99f17",
+        "signature": "229dfd39b4b7ba040b94d00916680e2662f315a17e82e315b335ffe565f3ecfdc3ba0009193aa296a304f7750aee605c841a4db69f7cf6fa655512aced0c9a0e"
+      },
+      {
+        "entry_hash": "b62c8daec40454722a0d7265e43ddf29c6d6f7ffa25a670cfc9560150755003e",
+        "payload_json": "{\"time_bucket\":{\"start_epoch_s\":1767231000,\"size_s\":600},\"ruleset_hash\":[45,16,147,155,48,1,124,155,46,224,30,69,59,240,139,120,230,181,59,185,144,28,64,211,27,188,18,159,147,107,182,233],\"batch_size\":12,\"artifact_hash\":[169,110,217,104,38,52,175,164,190,57,225,158,199,129,4,146,85,29,137,112,133,105,53,240,43,224,126,85,228,145,160,56],\"auth_mode\":\"api\",\"recipient_class\":\"courier\"}",
+        "prev_hash": "edbeb1e5295ee37ee6ceb28f730775d742b3338f5a7ad841904f5eba174a7a40",
+        "signature": "6d30f1ef901e2274772246b7439292d2e4b9b1c6af0776ed31e8e701a343e3401ffc2240de24b38fff8e8d4c5691f73e520ef35841d99b2517671ab6f87a040d"
+      }
+    ],
+    "policy_change_history": [
+      {
+        "entry_hash": "2e23c0145f9b94c5c53e3895fa32d89291ec6939cad4408aff37de3f52195040",
+        "payload_json": "{\"prev_policy\":null,\"new_policy\":{\"n\":2,\"m\":2,\"trustees\":[{\"id\":\"alice\",\"public_key\":[50,175,22,102,208,51,29,68,203,187,192,69,143,39,212,192,9,127,248,136,129,155,20,82,50,1,185,73,91,125,99,236]},{\"id\":\"bob\",\"public_key\":[179,45,55,143,204,123,102,18,28,47,51,82,87,185,69,12,235,64,109,99,122,6,74,185,254,22,67,126,157,204,48,91]}],\"vault\":{\"crypto_mode\":\"classical\"}},\"change_hash\":[88,107,168,2,112,16,60,245,110,162,121,31,96,200,232,190,89,128,208,191,238,174,239,4,51,69,238,231,144,199,50,71],\"time_bucket\":{\"start_epoch_s\":1767225600,\"size_s\":600},\"bootstrap\":true,\"approvals_commitment\":[227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85]}",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "fd36fefce507243ee2754f1b86255421f192d0f8bd1ad925f25e2c258288247e30d50809c04806e85a2d96ee08ece218d56006a49255d89c5c10ccb4c0900a00"
+      },
+      {
+        "entry_hash": "b6caeb57d204dc5cae51086ba3d2eca7f5a1ca9b3a55c642a391d30479a3157b",
+        "payload_json": "{\"prev_policy\":{\"n\":2,\"m\":2,\"trustees\":[{\"id\":\"alice\",\"public_key\":[50,175,22,102,208,51,29,68,203,187,192,69,143,39,212,192,9,127,248,136,129,155,20,82,50,1,185,73,91,125,99,236]},{\"id\":\"bob\",\"public_key\":[179,45,55,143,204,123,102,18,28,47,51,82,87,185,69,12,235,64,109,99,122,6,74,185,254,22,67,126,157,204,48,91]}],\"vault\":{\"crypto_mode\":\"classical\"}},\"new_policy\":{\"n\":2,\"m\":3,\"trustees\":[{\"id\":\"alice\",\"public_key\":[50,175,22,102,208,51,29,68,203,187,192,69,143,39,212,192,9,127,248,136,129,155,20,82,50,1,185,73,91,125,99,236]},{\"id\":\"bob\",\"public_key\":[179,45,55,143,204,123,102,18,28,47,51,82,87,185,69,12,235,64,109,99,122,6,74,185,254,22,67,126,157,204,48,91]},{\"id\":\"carol\",\"public_key\":[45,198,95,189,199,249,67,127,113,156,248,127,162,137,202,186,219,24,230,202,64,130,249,20,86,30,179,94,215,21,44,124]}],\"vault\":{\"crypto_mode\":\"classical\"}},\"change_hash\":[33,221,58,162,155,15,134,229,81,102,204,210,109,86,18,115,14,116,158,210,120,73,80,144,250,94,143,102,252,65,40,32],\"time_bucket\":{\"start_epoch_s\":1767226200,\"size_s\":600},\"bootstrap\":false,\"approvals_commitment\":[225,249,89,28,179,104,6,103,75,205,108,244,129,19,150,94,128,187,44,97,131,9,164,135,126,146,2,137,114,173,234,152]}",
+        "prev_hash": "2e23c0145f9b94c5c53e3895fa32d89291ec6939cad4408aff37de3f52195040",
+        "signature": "f1e4ae7c5c1338e526436c89dabd76fd5cc7e4fdb561bf415097b2870df82b46ed0da5cff834d14112ff948648fa1bf4c66f9de61c87855ec130d4cba6277c00"
+      }
+    ]
+  },
+  "lineage": [
+    {
+      "epoch": 0,
+      "public_key": "f0747a59ba9d70fca57d676a2abee3bc1136d72fa9c0bbe8c33b2f533a32cf2f"
+    }
+  ],
+  "verify": {
+    "chain_valid": true,
+    "failure_kind": null,
+    "high_water_mark_checked": false,
+    "identity_verified": true,
+    "verdict": "valid"
+  }
+}

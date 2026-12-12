@@ -177,6 +177,11 @@ surface-busybar = ["alert-relay", "ureq"]
 # (docs/design/c2pa_export.md). Fully offline; keys derived from the device
 # seed with domain separation; trust anchor is the device-local CA.
 c2pa-export = ["dep:c2pa", "dep:rcgen"]
+# The SIEM projection (docs/compliance/SIEM_PROJECTION.md): the read-only
+# `audit_projection` binary reshapes the device-signed receipt ledgers into
+# FHIR R4-shaped AuditEvent NDJSON files the operator ships. Zero new crates,
+# no network code; off by default so the consumer build carries no SIEM shaper.
+audit-projection = []
 
 [[bin]]
 name = "witnessd"
@@ -204,6 +209,11 @@ required-features = ["alert-relay"]
 name = "busybar_surface"
 path = "src/bin/busybar_surface.rs"
 required-features = ["surface-busybar"]
+
+[[bin]]
+name = "audit_projection"
+path = "src/bin/audit_projection.rs"
+required-features = ["audit-projection"]
 
 [[bin]]
 name = "log_verify"

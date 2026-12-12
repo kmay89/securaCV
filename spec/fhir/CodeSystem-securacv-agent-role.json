@@ -1,0 +1,37 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "securacv-agent-role",
+  "url": "https://securacv.invalid/fhir/CodeSystem/securacv-agent-role",
+  "version": "1",
+  "name": "SecuracvAgentRole",
+  "title": "SecuraCV agent role",
+  "status": "draft",
+  "experimental": true,
+  "publisher": "SecuraCV",
+  "description": "The role of an agent on a projected AuditEvent line. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 4,
+  "concept": [
+    {
+      "code": "device",
+      "display": "Device",
+      "definition": "The SecuraCV device whose key signed the receipt."
+    },
+    {
+      "code": "requester",
+      "display": "Requester",
+      "definition": "The person the signed receipt records as initiating the request or export; named only when the file was written with names included."
+    },
+    {
+      "code": "trustee",
+      "display": "Trustee",
+      "definition": "A trustee whose approval the signed receipt records as counted; named by id or numbered per file."
+    },
+    {
+      "code": "projection-tool",
+      "display": "Projection tool",
+      "definition": "The audit_projection tool, author of the alarm line."
+    }
+  ]
+}
