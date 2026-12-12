@@ -139,7 +139,10 @@ tag and on the exit status both.
 against its header, then re-derives every line byte for byte from the
 database's verified receipts (re-running the verify pass, and refusing a
 broken `prev_hash` sequence), and compares the header too. It reads the names
-mode and the cursor from the header. A file that is an alarm never matches:
+mode, the cursor, the heads and the key lineage from the header, and
+re-derives only that interval: receipts the device appended after the file
+was written, and a later key rotation, do not fail it, while a recorded head
+the verified database does not hold is a mismatch. A file that is an alarm never matches:
 an alarm projects nothing to check.
 
 Each line also carries the receipt's entry hash, the device's Ed25519

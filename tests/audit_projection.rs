@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use witness_kernel::audit_projection::{
-    self, check, project_rows, read_ledgers, CheckOutcome, Cursor, Head, Ledger, LineageKey,
-    NamesMode, VerifyInputs, VerifySummary,
+    self, check, project_rows, project_rows_through, read_ledgers, CheckOutcome, Cursor, Head,
+    Ledger, LineageKey, NamesMode, VerifyInputs, VerifySummary,
 };
 use witness_kernel::break_glass::{
     approvals_commitment, sign_policy_change_approval, Approval, BreakGlass, BreakGlassOutcome,
@@ -910,6 +910,73 @@ fn the_binary_projects_checks_and_raises_the_alarm() {
                 .to_string()
         )
     );
+}
+
+/// A file stays checkable after the device appends receipts: `check`
+/// re-derives only the interval the file's header recorded. The file here
+/// covers genesis through the `after` case's heads, as one written before
+/// the later rows existed would; the database holds every row.
+#[test]
+fn check_holds_an_earlier_file_after_later_receipts_land() {
+    let f = fixture();
+    let key = public_key_hex();
+    let conn = open_ro(&f.db);
+    let full = audit_projection::run(&conn, &inputs(&key), NamesMode::Include, None).unwrap();
+    let header: Value = serde_json::from_slice(&full.header).unwrap();
+    let lineage: Vec<LineageKey> = header["lineage"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| LineageKey {
+            epoch: k["epoch"].as_i64().unwrap(),
+            public_key: hex::decode(k["public_key"].as_str().unwrap())
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        })
+        .collect();
+    let verify = VerifySummary {
+        chain_valid: true,
+        verdict: header["verify"]["verdict"].as_str().unwrap().to_string(),
+        identity_verified: header["verify"]["identity_verified"].as_bool().unwrap(),
+        high_water_mark_checked: header["verify"]["high_water_mark_checked"]
+            .as_bool()
+            .unwrap(),
+        failure_kind: None,
+    };
+    let ledgers = read_ledgers(&conn).unwrap();
+    let earlier_heads = cursor_of(&rows_fixture()["cases"]["after"]);
+    let earlier = project_rows_through(
+        &ledgers,
+        &lineage,
+        &verify,
+        NamesMode::Include,
+        None,
+        Some(&earlier_heads),
+    )
+    .unwrap();
+    assert!(
+        earlier.lines < full.lines,
+        "the earlier file must cover fewer rows"
+    );
+    assert_eq!(
+        check(&conn, &inputs(&key), &earlier.ndjson, &earlier.header).unwrap(),
+        CheckOutcome::Match
+    );
+    // A recorded head the database never held is refused, not matched.
+    let mut forged = earlier_heads.clone();
+    if let Some(Some(h)) = forged.get_mut(&Ledger::Export) {
+        h.entry_hash[0] ^= 1;
+    }
+    let forged = project_rows_through(
+        &ledgers,
+        &lineage,
+        &verify,
+        NamesMode::Include,
+        None,
+        Some(&forged),
+    );
+    assert!(forged.is_err());
 }
 
 /// The design record's source test: the projection module and its binary

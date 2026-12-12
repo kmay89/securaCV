@@ -405,6 +405,10 @@ pub struct Header {
     pub heads: Cursor,
     /// `sha256` of the NDJSON file, lowercase hex.
     pub ndjson_sha256: String,
+    /// How many device keys the header's lineage held when the file was
+    /// written; `check` re-derives against that prefix, so a later rotation
+    /// does not fail an earlier file.
+    pub lineage_len: usize,
 }
 
 fn parse_heads(value: &Value) -> Result<Cursor> {
@@ -472,11 +476,17 @@ pub fn parse_header(bytes: &[u8]) -> Result<Header> {
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("header has no ndjson_sha256"))?
         .to_string();
+    let lineage_len = value
+        .get("lineage")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow!("header has no lineage"))?
+        .len();
     Ok(Header {
         names,
         after,
         heads,
         ndjson_sha256,
+        lineage_len,
     })
 }
 
@@ -1052,6 +1062,37 @@ pub fn project_rows(
     names_mode: NamesMode,
     after: Option<&Cursor>,
 ) -> Result<Projection> {
+    project_rows_through(ledgers, lineage, verify, names_mode, after, None)
+}
+
+/// Where `head` sits in `rows` (a zero-based index), or an error naming
+/// `what` when that head is not in this database's history.
+fn head_index(rows: &[LedgerRow], ledger: Ledger, head: Head, what: &str) -> Result<usize> {
+    usize::try_from(head.seq.wrapping_sub(1))
+        .ok()
+        .filter(|i| rows.get(*i).map(|r| r.entry_hash) == Some(head.entry_hash))
+        .ok_or_else(|| {
+            anyhow!(
+                "{what}: {} head #{} {} is not in this database's history",
+                ledger.table(),
+                head.seq,
+                hex::encode(head.entry_hash)
+            )
+        })
+}
+
+/// [`project_rows`], stopping each ledger at `upto`'s head when one is
+/// given: the interval an earlier file covered, so receipts appended since
+/// do not change what it re-derives to. Refuses an `upto` head that is not
+/// in its ledger, or that sits before the `after` cursor.
+pub fn project_rows_through(
+    ledgers: &Ledgers,
+    lineage: &[LineageKey],
+    verify: &VerifySummary,
+    names_mode: NamesMode,
+    after: Option<&Cursor>,
+    upto: Option<&Cursor>,
+) -> Result<Projection> {
     if !verify.chain_valid {
         return project_alarm(verify, names_mode, after);
     }
@@ -1077,21 +1118,22 @@ pub fn project_rows(
         }
         let start = match after.and_then(|c| c.get(&ledger).copied().flatten()) {
             None => 0usize,
-            Some(head) => {
-                let at = usize::try_from(head.seq - 1)
-                    .ok()
-                    .filter(|i| rows.get(*i).map(|r| r.entry_hash) == Some(head.entry_hash))
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "--after: {} head #{} {} is not in this database's history",
-                            ledger.table(),
-                            head.seq,
-                            hex::encode(head.entry_hash)
-                        )
-                    })?;
-                at + 1
-            }
+            Some(head) => head_index(rows, ledger, head, "--after")? + 1,
         };
+        let end = match upto {
+            None => rows.len(),
+            Some(c) => match c.get(&ledger).copied().flatten() {
+                None => 0,
+                Some(head) => head_index(rows, ledger, head, "the header's heads")? + 1,
+            },
+        };
+        if end < start {
+            return Err(anyhow!(
+                "{}: the header's head precedes its --after cursor",
+                ledger.table()
+            ));
+        }
+        let rows = &rows[..end];
         for (i, row) in rows.iter().enumerate().skip(start) {
             let seq = i as u64 + 1;
             let index = lineage_index(lineage, ledger.domain(), &row.entry_hash, &row.signature)
@@ -1142,7 +1184,7 @@ pub fn run(
     after: Option<&Cursor>,
 ) -> Result<Projection> {
     conn.execute_batch("BEGIN DEFERRED;")?;
-    let result = run_in_snapshot(conn, inputs, names, after);
+    let result = run_in_snapshot(conn, inputs, names, after, None);
     let _ = conn.execute_batch("ROLLBACK;");
     result
 }
@@ -1152,6 +1194,7 @@ fn run_in_snapshot(
     inputs: &VerifyInputs<'_>,
     names: NamesMode,
     after: Option<&Cursor>,
+    bound: Option<(&Cursor, usize)>,
 ) -> Result<Projection> {
     let report = run_full_verify_with_high_water_mark(
         conn,
@@ -1174,8 +1217,21 @@ fn run_in_snapshot(
                 public_key: e.public_key,
             })
             .collect();
+    let lineage = match bound {
+        None => &lineage[..],
+        Some((_, len)) => lineage
+            .get(..len)
+            .ok_or_else(|| anyhow!("the header's lineage is longer than the database's"))?,
+    };
     let ledgers = read_ledgers(conn)?;
-    project_rows(&ledgers, &lineage, &verify, names, after)
+    project_rows_through(
+        &ledgers,
+        lineage,
+        &verify,
+        names,
+        after,
+        bound.map(|(c, _)| c),
+    )
 }
 
 /// What `check` found.
@@ -1204,7 +1260,27 @@ pub fn check(
             header.ndjson_sha256
         )));
     }
-    let derived = run(conn, inputs, header.names, header.after.as_ref())?;
+    // Re-derive only the interval the file covered: from its cursor through
+    // its recorded heads, against the lineage prefix it recorded. Receipts
+    // appended since must not fail an earlier file; a recorded head that is
+    // not in the verified history is refused.
+    conn.execute_batch("BEGIN DEFERRED;")?;
+    let derived = run_in_snapshot(
+        conn,
+        inputs,
+        header.names,
+        header.after.as_ref(),
+        Some((&header.heads, header.lineage_len)),
+    );
+    let _ = conn.execute_batch("ROLLBACK;");
+    let derived = match derived {
+        Ok(d) => d,
+        Err(e) => {
+            return Ok(CheckOutcome::Mismatch(format!(
+                "the file's interval does not re-derive: {e}"
+            )))
+        }
+    };
     if derived.ndjson != ndjson {
         let first = derived
             .ndjson
