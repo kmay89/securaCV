@@ -55,37 +55,46 @@ updates:
   # (no [workspace]), so the root cargo entry above never updates them — and
   # audit.yml now flags advisories in exactly these lockfiles, so Dependabot is
   # the companion that opens the fixing PRs. Minor/patch grouped per crate.
+  #
+  # The Flasher and the Lab are ONE entry with two directories. The Lab's mDNS
+  # browse is a lockstep twin of the Flasher's, and
+  # canary-local/tests/desktop_parity.test.js holds the two lockfiles to one
+  # mdns-sd release. As two entries, Dependabot proposed each app's bump in a
+  # pull request of its own, and neither can pass that test alone: 0.22.0,
+  # 0.22.1 and 0.23.0 each needed a pull request written to carry both
+  # (#2017, #2079, and again for #2090). A group in an entry with
+  # `directories` is one pull request across them, as the github-actions
+  # entry below already works (#2012 moved two directories).
+  # scripts/tests/test_dependabot_cargo.py holds this entry to that test.
   - package-ecosystem: "cargo"
-    directory: "/desktop/src-tauri"
+    directories:
+      - "/desktop/src-tauri"
+      - "/desktop-lab/src-tauri"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(cargo)"
     groups:
+      # The browse twin. Listed first, because an update joins the first
+      # group it matches, and with no update-types filter, so a 0.x minor
+      # release (which the minor/patch group below leaves out as breaking)
+      # still moves both lockfiles in one pull request.
+      fleet-browse:
+        patterns: ["mdns-sd"]
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
       # The same hold as /desktop/hub-io below, for the same reason: hub-io
-      # is a path dependency of the Flasher, so its ureq is in this lockfile
-      # and Dependabot proposes it here as well (#2063).
+      # is a path dependency of the Flasher, so its ureq is in that lockfile
+      # and Dependabot proposes it there as well (#2063). The Lab has no
+      # ureq, so the hold changes nothing for it.
       - dependency-name: "ureq"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-
-  - package-ecosystem: "cargo"
-    directory: "/desktop-lab/src-tauri"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "deps(cargo)"
-    groups:
-      cargo-minor-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-    ignore:
       # libloading follows libappindicator-sys, never the newest release.
+      # It is the Lab's direct dependency (the Flasher only has it through
+      # the tray crate, which no version update proposes).
       # companion.rs probes for the tray's library with the same crate the
       # tray loads it with, so one libloading is in the graph, not two (the
       # manifest says so beside the dependency, and a test in companion.rs
