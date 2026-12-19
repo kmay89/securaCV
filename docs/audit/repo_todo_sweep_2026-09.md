@@ -5444,6 +5444,38 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   crate sources on crates.io; nothing was built. Found reading for #2000
   (2026-12-04).
 
+- [ ] **CI38 [decision] `ureq` is held at 3.5 in the hub writer and the
+  Flasher: 3.6 changes which crypto library does their TLS.** Read at `ureq`
+  3.6.0 against 3.5.2 and `rustls` 0.23.49 against 0.23.46. (1) `ureq`'s
+  `rustls` feature, which `desktop/hub-io` takes by default, bundled ring as
+  the crypto provider in 3.5 (`_ring`) and bundles aws-lc-rs in 3.6
+  (`_aws-lc-rs`; `_ring` is gone): the changelog's "Default to aws-lc-rs for
+  rustls for hybrid post-quantum (PQC) key exchange". Dependabot's lockfiles
+  for the update (#2062, #2063) add `aws-lc-rs` 1.20.0, `aws-lc-sys` 0.48.0,
+  `cmake` 0.1.58 and `jobserver` 0.1.35, and the Flasher's `rustls` then
+  depends on both libraries. (2) The Flasher's other TLS clients run on
+  ring: `reqwest` 0.12 in the app and the flash engine (`rustls-tls`), and
+  the updater plugin, which installs ring as the process default when it
+  checks for an update and none is set (`tauri-plugin-updater` 2.14.1,
+  `updater.rs`). Nothing of ours installs one. (3) `ureq` takes its provider
+  in this order: the one set on the agent, the process default, the bundled
+  one. On 3.6 the hub image download would therefore run on ring after an
+  update check and on aws-lc-rs before one. (4) `rustls` 0.23.48, which
+  `ureq` 3.6 requires, deprecates `crypto::ring::default_provider()` ("no
+  support for post-quantum algorithms"). Three ways forward: follow upstream
+  and let the hub writer use aws-lc-rs, alone or with `reqwest` and the
+  updater moved to it too; name ring in `hub-io` (`rustls-no-provider`, a
+  direct `rustls` dependency, and `unversioned_rustls_crypto_provider` on
+  its three agents: built here on 3.6.0, its tests passed and clippy refused
+  the deprecated call); or keep the hold. Until the decision
+  `.github/dependabot.yml` ignores `ureq` minor and major updates under
+  `/desktop/hub-io` and `/desktop/src-tauri`; remove both rules with it. The
+  kernel is not held: aws-lc-rs is already in its default build (under
+  `rumqttc-next`) and `ureq` 3.6.0 adds no package to the root lockfile.
+  From the crate sources on crates.io and Dependabot's two lockfiles; only
+  the ring-named `hub-io` was built here. Found reading #2062 and #2063
+  (2026-12-12).
+
 ---
 
 ## Canonical ledgers (do not duplicate — point here)

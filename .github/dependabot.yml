@@ -66,6 +66,12 @@ updates:
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # The same hold as /desktop/hub-io below, for the same reason: hub-io
+      # is a path dependency of the Flasher, so its ureq is in this lockfile
+      # and Dependabot proposes it here as well (#2063).
+      - dependency-name: "ureq"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: "cargo"
     directory: "/desktop-lab/src-tauri"
@@ -104,6 +110,20 @@ updates:
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # ureq stays on 3.5 until the Flasher's TLS backend is decided (CI38
+      # in docs/audit/repo_todo_sweep_2026-09.md). ureq 3.6 changes the
+      # provider its `rustls` feature bundles from ring to aws-lc-rs, so
+      # the minor update (#2062, #2063) puts aws-lc-rs, aws-lc-sys and the
+      # cmake crate in the lockfile of a shipped app whose other TLS
+      # clients (reqwest in the app and the flash engine, the updater
+      # plugin) run on ring: two crypto libraries in one binary. Keeping
+      # ring by naming it in hub-io is not a quiet fix either: rustls
+      # 0.23.48, which ureq 3.6 requires, deprecates ring's provider ("no
+      # support for post-quantum algorithms"). Which backend the app ships
+      # is a decision, not a version bump. Patch releases still come.
+      - dependency-name: "ureq"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # The flash engine both desktop apps build (desktop/flash-engine): its own
   # lockfile is what its PR CI job and audit.yml read.
