@@ -37,6 +37,101 @@
   file. The compliance rows `siem-export` and `164.312(b)-siem` move from
   `designed` to `structural`; `atna-syslog` stays `designed` until CP4.
 
+### Four LVGL advisories are reviewed and held from both sides, the kernel's TLS listeners name their crypto provider, and a sandbox test stops collecting its neighbors' children
+
+- **The firmware advisory check failed on 2026-12-19, and on every
+  dependency update after it (F498).** LVGL published four advisories, fixed
+  in 9.6.1, against the releases the displays pin. All four name the 9.5.0
+  that fifteen `canary-display` envs and four sketch profiles build, and two
+  of them the 8.4.0 of the other six envs and two profiles, a line that gets
+  no further release. Each is a flaw in code that parses a file: the binary
+  font loader (GHSA-ppfh-jjp4-qwpr), the GIF decoder (GHSA-727h-pcmp-4wh2),
+  a `.bin` image file read whole into RAM (GHSA-7v3h-5xf7-w737) and a read
+  of a memory-mapped file (GHSA-j4m6-rm4m-6j95). No file reaches LVGL on a
+  display: every font is a table compiled into the image, the one image is
+  the QR code LVGL draws in RAM, no filesystem driver is turned on, and no
+  source opens a file, loads a font file or creates a GIF. The four are
+  entered in `REVIEWED` in `scripts/check_firmware_advisories.py`, each with
+  the reason it does not reach a display.
+- **`lv_conf.h` switches the three optional parsers off by name.**
+  `LV_USE_GIF`, `LV_BIN_DECODER_RAM_LOAD` and `LV_USE_FS_MEMFS` were left to
+  the library's defaults. They are now set to 0 in the display's `lv_conf.h`
+  and in the Arduino sketch's generated copy, so a verdict no longer depends
+  on what a release's default happens to be.
+- **The verdicts are held from both sides.** This repository's half is a
+  unit test, `LvglFileParserVerdicts` in
+  `scripts/tests/test_check_firmware_advisories.py`. It fails when a pin
+  leaves 8.4.0 or 9.5.0, when an `lv_conf.h` anywhere in the tree is not the
+  display's with those keys at 0, when a build flag or a workflow names one
+  of the keys, when a source hands LVGL a file, and when either native LVGL
+  script stops running the checker. The library's half is
+  `canary-local/emulator/test/check_lvgl_file_parsers.py`. The two scripts
+  in `canary-local.yml` that fetch the real 8.4.0 and 9.5.0 and compile
+  every source with the display's `lv_conf.h` now run it on those objects:
+  the GIF and filesystem-driver sources must compile to nothing, exactly one
+  object may define `lv_fs_drv_register()` and none may reference it, and
+  none but its own may reference the font loader's entry point. Its
+  `--self-test` builds a stand-in of each release and requires twelve drifts
+  and a missing object directory to fail naming their fact. Sixteen
+  hand-made drifts of the real tree each failed the unit test here.
+- **What this did not do.** The 9.x builds stay on 9.5.0. Moving them to
+  9.6.1 is F498: two of those boards are only compile-tested, and a new LVGL
+  belongs on a glass before it ships. The 8.x builds have no fixed release
+  to move to. What the four verdicts say about LVGL's own code is what the
+  checker establishes on the fetched releases in CI; it was not also read by
+  hand.
+- **The kernel's TLS listeners name aws-lc-rs as their crypto provider (no
+  backlog id).** `ServerConfig::builder()` has rustls choose a process-wide
+  provider from its compiled features, which works only while exactly one is
+  compiled in. The kernel asks rustls for aws-lc-rs and `ureq` 3.5 asks it
+  for ring, so a build with a TLS listener (`api-tls`,
+  `adapter-webhook-tls`) and any feature that brings `ureq` (`ingest-esp32`,
+  `tsa`, `ots`, `alert-relay`, `surface-busybar`) had both, and the listener
+  panicked while loading its certificate: on main, `cargo test --features
+  api-tls,tsa --lib tls_active` fails four of seven. CI builds each optional
+  feature alone and no image here is built with such a pair, so nothing ran
+  it. `api::server_config_from_pem`, the webhook adapter's two loaders and
+  the tests' clients now hand `transport::tls_crypto_provider()` to
+  `builder_with_provider`, and the same seven pass.
+- **That takes the kernel off the three constructors rustls 0.23.49
+  deprecates**, which is what stopped Dependabot's update (#2087) at
+  `clippy -D warnings`. Tried here on that update's lockfile: main's sources
+  fail the `api-tls` lint on all three, and with this change the lint is
+  clean for `api-tls`, the adapters, the PQC features, `tsa,ots` and the
+  default build, and the listener tests pass.
+- **The webhook adapter's TLS listener has tests that complete a
+  handshake.** Its two loaders had one test, for missing files, so nothing
+  built a configuration and nothing would have noticed one that cannot be
+  built. `listener_terminates_tls_and_forwards_the_post` writes an identity
+  to disk, loads it, posts a reading over TLS and reads it back from the
+  listener's channel, then sends the same request in the clear and requires
+  no answer and nothing forwarded. `mtls_listener_admits_only_a_certificate_its_ca_issued`
+  does the same with a client CA: no certificate and another CA's
+  certificate are refused, the issued one is forwarded.
+- **What this does not fix: the MQTT client builds its own TLS
+  configuration (CI39).** `rumqttc` resolves the provider the same process-wide
+  way inside its own crate, for every broker connection that does not use
+  the `pqc-tls` backend. On main's lockfile a kernel binary built with a
+  `ureq` feature therefore panics when it connects to a TLS broker: a
+  scratch test that hands the client `Transport::tls_with_default_config()`
+  under `--features alert-relay` panics with the same message. On #2087's
+  lockfile the same test gets as far as the handshake, because `ureq` 3.6
+  asks rustls for aws-lc-rs and ring leaves the build. So that update is the
+  fix for the MQTT client, and this change is what lets it merge. Nothing
+  yet stops a later dependency from bringing a second provider back; CI39
+  is the check for that, which follows the update because it cannot precede
+  it.
+- **A sandbox test asked the whole process whether a child was left
+  unreaped.** `sandbox_child_dying_before_reply_leaks_neither_fd_nor_zombie`
+  ended with `waitpid(-1, WNOHANG)`, which answers for every child of the
+  process and collects the one it finds. Tests beside it start children of
+  their own, and one that had exited and was not yet collected by its own
+  test failed this one and lost its exit status to it: a full `cargo test`
+  failed that way here once. The check now asks with `__WNOTHREAD`, for the
+  children the calling thread forked.
+  `the_zombie_check_leaves_a_neighbors_child_alone` fails without the flag,
+  and the original test still fails against a sandbox that never reaps.
+
 ### `mdns-sd` moves in both desktop apps together, and `ureq` holds at 3.5 in the hub writer until the Flasher's TLS backend is decided
 
 - **`mdns-sd` is 0.22.1 in the Flasher's and the Lab's lockfiles (no backlog

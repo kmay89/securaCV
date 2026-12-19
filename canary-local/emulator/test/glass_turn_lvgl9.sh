@@ -12,7 +12,9 @@
 # runs; the script fails at the end if any did. glass_turn.sh is its sibling for
 # the emulator's LVGL 8.4; tests_host/test_lvgl_port_turn holds the same port
 # against fake_lvgl9/lvgl.h, whose quotes of LVGL 9.5 this script also checks
-# against the fetched source (check_lvgl9_quotes.py). No emsdk, no ESP32:
+# against the fetched source (check_lvgl9_quotes.py), and whose objects, in
+# both configs, check_lvgl_file_parsers.py reads for the library's half of
+# "no file reaches LVGL". No emsdk, no ESP32:
 # this proves the port's sources against the library's sources on a 64-bit
 # host, not an ESP32 build, and nothing here touches the emulator's dist.
 #
@@ -141,6 +143,11 @@ fi
 # first proving it fails on a drift, then reading the checkout.
 python3 "$HERE/check_lvgl9_quotes.py" --self-test
 python3 "$HERE/check_lvgl9_quotes.py" "$LVGL"
+# No file reaches LVGL, the library's half (the reviewed verdicts for its
+# file-parser advisories in scripts/check_firmware_advisories.py rest on it):
+# the checker proving each of its facts can fail. It reads each config's
+# objects below, once build_lvgl has made them.
+python3 "$HERE/check_lvgl_file_parsers.py" --self-test
 
 if [[ -n "${GLASS_TURN9_OUT:-}" ]]; then
   OUT="$GLASS_TURN9_OUT"
@@ -174,6 +181,7 @@ build_lvgl() {
     done' _
 }
 build_lvgl "$OUT/lvgl"
+python3 "$HERE/check_lvgl_file_parsers.py" "$LVGL" "$OUT/lvgl" --flags "$LVGL_FLAGS"
 
 CXX=(g++ -std=gnu++17 -O1 -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter
      "${DEFS[@]}" -I "$HERE/native9" -I "$PROJ/include" -I "$CFG" -I "$PINS"
@@ -220,6 +228,7 @@ C6_PINS="$FW/boards/waveshare-esp32c6-lcd147/pins"
 C6_DEFS=(-DCD_LEAN_BUILD=1 -DFEATURE_CHIRP_SCAN=0 -DFEATURE_FLEET_LINK=0
          -DCANARY_MQTT_PLAIN_ONLY=1)
 build_lvgl "$OUT/lvgl_lean" -DCD_LEAN_BUILD=1
+python3 "$HERE/check_lvgl_file_parsers.py" "$LVGL" "$OUT/lvgl_lean" --flags "$LVGL_FLAGS"
 C6_CXX=(g++ -std=gnu++17 -O1 -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter
         "${DEFS[@]}" "${C6_DEFS[@]}" -I "$HERE/native9" -I "$PROJ/include" -I "$C6_CFG"
         -I "$C6_PINS" -I "$FW/common" -I "$LVGL")

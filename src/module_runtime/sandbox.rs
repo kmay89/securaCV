@@ -586,10 +586,78 @@ mod tests {
             after <= before + 1,
             "fd leak: {before} before, {after} after"
         );
-        // No zombies: every child pid has been reaped, so a reap of "any
-        // child" finds nothing left.
-        let rc = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
-        assert!(rc <= 0, "an unreaped sandbox child remained");
+        // No zombies: every child this test forked has been reaped, so a reap
+        // of "any child of this thread" finds nothing left.
+        assert!(
+            no_unreaped_child_of_this_thread(),
+            "an unreaped sandbox child remained"
+        );
+    }
+
+    /// Whether the calling thread has no child that exited and was never
+    /// collected. The question is asked with `__WNOTHREAD`, of the children
+    /// this thread forked and no others: a wait for "any child" of the process
+    /// also sees the children of the tests running beside the caller, and a
+    /// neighbor's child that has exited but not yet been collected by its own
+    /// parent is a zombie for exactly that moment. Asked process-wide, the
+    /// check both failed on such a child and, by collecting it, took the exit
+    /// status its owner was about to wait for.
+    #[cfg(target_os = "linux")]
+    fn no_unreaped_child_of_this_thread() -> bool {
+        // SAFETY: a non-blocking wait that writes no status.
+        let rc =
+            unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG | libc::__WNOTHREAD) };
+        rc <= 0
+    }
+
+    /// The check above must leave another thread's child alone: here a
+    /// neighbor forks a child that exits at once, proves it is waitable
+    /// without collecting it, and only then lets this thread look.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_zombie_check_leaves_a_neighbors_child_alone() {
+        use std::sync::mpsc::channel;
+
+        let (child_exited, hear_child) = channel::<libc::pid_t>();
+        let (looked, hear_looked) = channel::<()>();
+        let neighbor = std::thread::spawn(move || {
+            // SAFETY: the child calls only `_exit`, which is async-signal-safe.
+            let child = unsafe { libc::fork() };
+            assert!(child >= 0, "fork failed");
+            if child == 0 {
+                unsafe { libc::_exit(0) }
+            }
+            // Block until the child has exited, leaving it uncollected.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: `info` is a valid siginfo_t for the call to fill.
+            let rc = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    child as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            assert_eq!(
+                rc, 0,
+                "the neighbor's child was taken from it before it looked"
+            );
+            child_exited.send(child).expect("tell the test thread");
+            hear_looked.recv().expect("the test thread looked");
+            let mut status = 0;
+            // SAFETY: a blocking wait for this thread's own child.
+            unsafe { libc::waitpid(child, &mut status, 0) }
+        });
+
+        let child = hear_child.recv().expect("the neighbor's child exited");
+        let clean = no_unreaped_child_of_this_thread();
+        looked.send(()).expect("release the neighbor");
+        let reaped = neighbor.join().expect("neighbor thread");
+        assert!(clean, "the check counted a neighbor's exited child");
+        assert_eq!(
+            reaped, child,
+            "the check collected a neighbor's child from under it"
+        );
     }
 
     #[cfg(target_os = "linux")]

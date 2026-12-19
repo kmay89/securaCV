@@ -129,4 +129,20 @@
 /* Proof-on-Glass: bundled QR generator (trailblazer spec §1). */
 #define LV_USE_QRCODE 1
 
+/* No file reaches LVGL on these glasses: every font is one of the tables
+ * compiled in above, and the one image is the QR code, which LVGL draws in
+ * RAM. So the parts of LVGL that parse a file stay out of every build, and
+ * the three an advisory has named are switched off here by name instead of
+ * being left at the library's defaults: a key set in this file is never
+ * looked up in a core's sdkconfig.h (CONFIG_LV_*), and it does not move when
+ * a release changes a default. No filesystem driver (LV_USE_FS_*) is turned
+ * on either. The reviewed verdicts for LVGL's file-parser advisories rest on
+ * this block (scripts/check_firmware_advisories.py): their test fails when a
+ * key here flips, a build flag sets one, or a source opens a file, loads a
+ * font file or creates a GIF. v8 reads LV_USE_GIF and ignores the other
+ * two, which are v9 keys. */
+#define LV_USE_GIF 0               /* the GIF decoder */
+#define LV_BIN_DECODER_RAM_LOAD 0  /* v9: a .bin image file read whole into RAM */
+#define LV_USE_FS_MEMFS 0          /* v9: memory-mapped "files" */
+
 #endif /* LV_CONF_H */
