@@ -282,6 +282,64 @@ mod tests {
         assert!(err.contains("download failed"), "{err}");
     }
 
+    /// The crate can still speak TLS. Every other test here is plain http,
+    /// so none of them would notice a ureq built without its TLS connector,
+    /// or without a crypto provider for it: that one panics when it opens an
+    /// https connection, and the Flasher's release profile aborts on a
+    /// panic. Which provider ureq bundles changed in 3.6 (CI38 in
+    /// `docs/audit/repo_todo_sweep_2026-09.md`), so the manifest's features
+    /// are no longer a detail. An `https` request has to put a TLS
+    /// ClientHello on the wire.
+    #[test]
+    fn an_https_request_opens_with_a_tls_client_hello() {
+        use std::io::Read as _;
+        use std::time::{Duration, Instant};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            // A client that fails before it connects must fail this test,
+            // not hang it: wait for the connection against a deadline.
+            listener
+                .set_nonblocking(true)
+                .expect("nonblocking listener");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut sock = loop {
+                match listener.accept() {
+                    Ok((sock, _)) => break sock,
+                    Err(_) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => return (false, [0u8; 6]),
+                }
+            };
+            sock.set_nonblocking(false).expect("blocking socket");
+            let _ = sock.set_read_timeout(Some(Duration::from_secs(10)));
+            // The record header (5 bytes) and the first byte of its payload.
+            let mut head = [0u8; 6];
+            let complete = sock.read_exact(&mut head).is_ok();
+            // Dropping the socket here ends the handshake for the client.
+            (complete, head)
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let err = download(
+            &format!("https://{addr}/haos.img.xz"),
+            &dir.path().join("x"),
+            &CancelToken::default(),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("download failed"), "{err}");
+        let (complete, head) = server.join().expect("server thread");
+        assert!(complete, "the client sent fewer than six bytes: {head:?}");
+        // Record type 22 is a handshake, its version byte is 3 for every
+        // TLS, and handshake type 1 is the ClientHello.
+        assert_eq!(
+            (head[0], head[1], head[5]),
+            (22, 3, 1),
+            "not a TLS ClientHello: {head:?}"
+        );
+    }
+
     #[test]
     fn published_sha256_returns_the_file_text() {
         let text =
