@@ -26,7 +26,13 @@ What is pinned and why:
     footing: no .ini rebuilds the IDF (custom_sdkconfig, board_espidf.*,
     custom_component*, boards_dir, a project boards/ JSON with an espidf key,
     framework = arduino, espidf on a core-3 env), and every core-3 env and
-    sketch.yaml profile is an ESP32-S3 or an ESP32-C6.
+    sketch.yaml profile is an ESP32-S3 or an ESP32-C6;
+  • the verdicts for LVGL's four file-parser advisories keep theirs: the SBOM
+    pins LVGL at the two releases they were read at, every lv_conf.h in the
+    tree is the display's (the three named parsers off, no filesystem driver
+    on), no build input names one of those keys or points LVGL at another
+    lv_conf, no source calls an LVGL entry point that takes a file, and both
+    native LVGL scripts run the checker that holds the library's half.
 
 No test makes a network request. Discovered by lint.yml's
 `unittest discover -s scripts/tests`.
@@ -36,6 +42,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -304,7 +311,8 @@ class Reviewed(unittest.TestCase):
     GHSA = re.compile(r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}")
     PATH = re.compile(r"[\w.-]+(?:/[\w.-]+)+\.\w+")
     VERSION = re.compile(r"\b\d+\.\d+\.\d+\b")
-    OURS = ("firmware/", "scripts/", "src/", "spec/", "docs/", "sbom/", ".github/")
+    OURS = ("firmware/", "scripts/", "src/", "spec/", "docs/", "sbom/", ".github/",
+            "canary-local/")
 
     def test_every_key_is_a_ghsa_id_and_every_verdict_names_a_file_or_a_version(self):
         self.assertTrue(ca.REVIEWED)
@@ -404,6 +412,156 @@ class PrebuiltSdkconfigVerdicts(unittest.TestCase):
                     chip = self._chip(prof["fqbn"].split(":")[2])
                     self.assertTrue(any(c in chip for c in self.CHIPS),
                                     f"{sketch.relative_to(REPO)} profile {name} is {chip!r}")
+
+
+class LvglFileParserVerdicts(unittest.TestCase):
+    """The REVIEWED verdicts for LVGL's four file-parser advisories (the binary
+    font loader, the GIF decoder, .bin image files read into RAM,
+    memory-mapped files) rest on one claim: no file reaches LVGL on a Canary
+    display. This is this repository's half of it, read at the two pinned
+    releases: whatever builds with LVGL builds with the display's lv_conf.h,
+    which switches the three named parsers off and turns on no filesystem
+    driver; no build input names one of those keys or points LVGL at another
+    lv_conf; and no source calls an LVGL entry point that takes a file. A
+    moved pin, a flipped key, a new flag or a first such call fails here,
+    which reopens those reviews. The library's half (with that lv_conf.h the
+    parsers compile to nothing, and nothing in LVGL registers a driver or
+    calls the font loader) is check_lvgl_file_parsers.py, which both native
+    LVGL scripts run against the fetched releases in canary-local.yml."""
+
+    VERDICTS = ("GHSA-ppfh-jjp4-qwpr", "GHSA-727h-pcmp-4wh2",
+                "GHSA-7v3h-5xf7-w737", "GHSA-j4m6-rm4m-6j95")
+    PINS = {"8.4.0", "9.5.0"}
+    OFF = ("LV_USE_GIF", "LV_BIN_DECODER_RAM_LOAD", "LV_USE_FS_MEMFS")
+    LV_CONF = "firmware/projects/canary-display/include/lv_conf.h"
+    CHECKER = "canary-local/emulator/test/check_lvgl_file_parsers.py"
+    SCRIPTS = {"canary-local/emulator/test/glass_turn.sh": 1,         # LVGL 8.4
+               "canary-local/emulator/test/glass_turn_lvgl9.sh": 2}   # 9.5, roomy and lean
+
+    # Where a C or C++ source, an lv_conf.h or a build input can live. The two
+    # skipped directories are the gitignored LVGL checkouts the native scripts
+    # fetch: the library's own sources are the checker's to read, not ours.
+    ROOTS = ("firmware", "canary-local", ".github/workflows")
+    FETCHED = ("canary-local/emulator/third_party", "canary-local/emulator/test/third_party")
+    SKIPPED = {".git", ".pio", "node_modules"}
+    SOURCES = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".ino", ".inl")
+    BUILD_INPUTS = (".ini", ".yaml", ".yml", ".sh", ".py", ".json", ".mk", ".cmake", ".txt")
+
+    # An LVGL entry point that takes a file: the font loader of each major, the
+    # GIF widget, and the filesystem API (opening a file, or registering the
+    # driver that could).
+    FILE_CALL = re.compile(r"\blv_(?:font_load|binfont_\w+|gif_\w+|fs_\w+)\s*\(")
+    # A key the verdicts rest on, or one that takes lv_conf.h away from LVGL.
+    # (`-DLV_USE_GIF` has no word boundary before the key, hence the lookbehinds.)
+    KEY = re.compile(r"(?:(?<=-D)|(?<![A-Za-z0-9_]))(?:LV_USE_GIF|LV_BIN_DECODER_RAM_LOAD|"
+                     r"LV_USE_FS_\w+|LV_CONF_SKIP|LV_CONF_PATH)\b")
+    DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)(?:[ \t]+(\S+))?", re.M)
+
+    @classmethod
+    def _files(cls, suffixes: tuple[str, ...]):
+        for root in cls.ROOTS:
+            for base, dirs, files in os.walk(REPO / root):
+                rel = Path(base).relative_to(REPO).as_posix()
+                dirs[:] = sorted(d for d in dirs if d not in cls.SKIPPED
+                                 and f"{rel}/{d}" not in cls.FETCHED)
+                for name in sorted(files):
+                    if name.endswith(suffixes) or name in ("Makefile", "CMakeLists.txt"):
+                        yield Path(base) / name
+
+    @staticmethod
+    def _text(path: Path) -> str:
+        return path.read_text(encoding="utf-8", errors="replace")
+
+    def test_the_verdicts_are_reviewed(self):
+        for ghsa in self.VERDICTS:
+            self.assertIn(ghsa, ca.REVIEWED)
+
+    def test_lvgl_is_pinned_at_the_releases_the_verdicts_were_read_at(self):
+        doc = json.loads(ca.SBOM.read_text(encoding="utf-8"))
+        pins = {c.get("version") for c in doc["components"] if c["name"] == "lvgl"}
+        self.assertEqual(pins, self.PINS,
+                         "an LVGL pin moved: re-read the four verdicts at the new release (9.6.1 "
+                         "carries the fixes), then update PINS or remove the entries")
+
+    def test_every_lv_conf_is_the_displays_with_the_parsers_off(self):
+        confs = [p for p in self._files((".h",)) if re.fullmatch(r"lv_conf\w*\.h", p.name)]
+        self.assertIn(REPO / self.LV_CONF, confs)
+        setters = []
+        for conf in confs:
+            rel = conf.relative_to(REPO).as_posix()
+            text = self._text(conf)
+            defines = self.DEFINE.findall(re.sub(r"/\*.*?\*/", " ", text, flags=re.S))
+            for name, value in defines:
+                if self.KEY.fullmatch(name):
+                    self.assertEqual(value, "0", f"{rel} sets {name} to {value or 'defined'}")
+            if set(self.OFF) <= {name for name, _ in defines}:
+                setters.append(rel)
+            else:
+                # Not a configuration of its own: the display's, with one key changed.
+                self.assertRegex(text, r'#include\s+"(?:\.\./)*' + re.escape(self.LV_CONF) + '"',
+                                 f"{rel} neither switches the three parsers off nor includes "
+                                 f"the display's lv_conf.h")
+        self.assertIn(self.LV_CONF, setters)
+
+    def test_no_build_input_names_a_key_the_verdicts_rest_on(self):
+        seen = 0
+        for path in self._files(self.BUILD_INPUTS):
+            rel = path.relative_to(REPO).as_posix()
+            if rel == self.CHECKER:
+                continue
+            seen += 1
+            hit = self.KEY.search(self._text(path))
+            if hit:
+                self.fail(f"{rel} names {hit.group(0)}: lv_conf.h is where LVGL's file parsers "
+                          f"are switched, and off")
+        self.assertGreater(seen, 50)
+
+    def test_no_source_hands_lvgl_a_file(self):
+        seen = 0
+        for path in self._files(self.SOURCES):
+            seen += 1
+            text = self._text(path)
+            hit = self.FILE_CALL.search(text)
+            if hit:
+                line = text.count("\n", 0, hit.start()) + 1
+                self.fail(f"{path.relative_to(REPO).as_posix()}:{line} names {hit.group(0)}: a "
+                          f"file is about to reach LVGL, which reopens the four verdicts")
+        self.assertGreater(seen, 1000)
+
+    def test_the_guards_see_what_they_are_for(self):
+        for line in ('lv_font_t* f = lv_font_load("S:/face.bin");',
+                     "font = lv_binfont_create(path);",
+                     "lv_binfont_create_from_buffer (buf, len);",
+                     "lv_obj_t* g = lv_gif_create(parent);",
+                     "lv_gif_set_src(g, &clip);",
+                     "lv_fs_drv_register(&drv);",
+                     "if (lv_fs_open(&f, path, LV_FS_MODE_RD) != LV_FS_RES_OK) return;"):
+            self.assertIsNotNone(self.FILE_CALL.search(line), line)
+        for line in ("lv_obj_t* qr = lv_qrcode_create(parent);",
+                     "lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);",
+                     "lv_font_t const* lv_font_default(void);",
+                     "lv_fs_res_t res;  // a type is not a call",
+                     "my_lv_fs_open(&f);"):
+            self.assertIsNone(self.FILE_CALL.search(line), line)
+        for text in ("    -DLV_USE_GIF=1", "-D LV_USE_FS_STDIO=1", "build_flags = -DLV_CONF_SKIP",
+                     '-DLV_CONF_PATH="alt/lv_conf.h"', "#define LV_BIN_DECODER_RAM_LOAD 1",
+                     'env.Append(CPPDEFINES=[("LV_USE_FS_ARDUINO_SD", 1)])'):
+            self.assertIsNotNone(self.KEY.search(text), text)
+        for text in ("    -DLV_CONF_INCLUDE_SIMPLE", "-DLV_USE_QRCODE=1", "LV_USE_FSX", "MY_LV_USE_GIF_X"):
+            self.assertIsNone(self.KEY.search(text), text)
+
+    def test_both_native_lvgl_scripts_run_the_checker(self):
+        checker = _load("check_lvgl_file_parsers", self.CHECKER)
+        self.assertEqual(set(checker.KEYS), set(self.OFF))
+        self.assertEqual(Path(checker.LV_CONF), REPO / self.LV_CONF)
+        workflow = self._text(REPO / ".github/workflows/canary-local.yml")
+        run = re.compile(r'^python3 "\$HERE/check_lvgl_file_parsers\.py" "\$LVGL" "\$OUT/[\w/]+" '
+                         r'--flags "\$LVGL_FLAGS"$', re.M)
+        for script, configs in self.SCRIPTS.items():
+            text = self._text(REPO / script)
+            self.assertEqual(len(run.findall(text)), configs, script)
+            self.assertIn('python3 "$HERE/check_lvgl_file_parsers.py" --self-test\n', text, script)
+            self.assertRegex(workflow, r"(?m)^\s+run: bash " + re.escape(script) + r"$")
 
 
 if __name__ == "__main__":
