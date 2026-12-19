@@ -112,12 +112,25 @@ jobs:
         run: |
           set -euo pipefail
           status=0
-          for target in $(cargo +nightly fuzz list); do
+          # An array, not a `for` over `$(...)`: a list that fails there
+          # runs no iteration, and the step ends green with nothing replayed.
+          mapfile -t targets < <(cargo +nightly fuzz list)
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "::error::cargo fuzz list named no target, so nothing would be replayed"
+            exit 1
+          fi
+          for target in "${targets[@]}"; do
             seeds="fuzz/seeds/${target}"
             # `find`, not `ls` — shellcheck SC2012, and it is right: a seed
             # filename is whatever a crashing input got named, which is not
-            # something to assume is well behaved.
-            count=$(find "${seeds}" -type f 2>/dev/null | wc -l)
+            # something to assume is well behaved. Only where the directory
+            # exists: under pipefail a `find` on a missing one failed this
+            # assignment, and the step ended red on the line above the
+            # warning that was written for exactly that target.
+            count=0
+            if [ -d "${seeds}" ]; then
+              count=$(find "${seeds}" -type f | wc -l)
+            fi
             if [ "${count}" -eq 0 ]; then
               echo "::warning::${target} has no seed corpus — it is being fuzzed from nothing"
               continue
@@ -131,7 +144,19 @@ jobs:
     name: Hunt for new inputs
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04  # pinned ahead of the 26.04 image move; revisit before 24.04 retires
-    timeout-minutes: 90
+    # This job's runtime is arithmetic, and the list of targets sets it: every
+    # target gets the same minutes, on top of one build of them all. Fourteen
+    # targets at the default five are 70 minutes of fuzzing and about 15 of
+    # building. The limit is the most the policy gives any job (ci-policy.yml
+    # `timeout_max`), which leaves room for three more targets. The fuzz step
+    # refuses a run the limit cannot hold, and
+    # .github/scripts/test_fuzz_hunt_budget.py runs that step's arithmetic on
+    # the pull request that adds a target. The hunt itself never runs on a
+    # pull request: at 90 minutes, three new targets went in green and the
+    # nightly run was cut off every other night (RELEASE_LESSONS 2026-12-19 (b)).
+    # When the list outgrows this limit, fuzz several targets at a time
+    # (backlog CI40); the ceiling is not the thing to raise.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - name: System libraries
@@ -164,6 +189,12 @@ jobs:
         run: bash .github/scripts/touch-own-crates.sh
       - name: Install cargo-fuzz
         run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --locked
+      - name: Build every target
+        # One build of them all, in parallel, in place of one build per
+        # `fuzz run` in the loop below (about 75 seconds each, one after
+        # another: a quarter of an hour of the old limit). A target that stops
+        # compiling also fails here, by name, before a minute is spent fuzzing.
+        run: cargo +nightly fuzz build
       - name: Fuzz each target, seeded
         # Seeds are copied into the working corpus first. Without them a
         # structured format like DER is effectively unreachable from random
@@ -173,15 +204,47 @@ jobs:
           # Free-text dispatch input: through the environment, never
           # interpolated into the script (the same rule sbom.yml states).
           MINUTES_PER_TARGET: ${{ github.event.inputs.minutes_per_target || '5' }}
+          # This job's `timeout-minutes`, for the arithmetic below. A step
+          # cannot read its job's limit, so the number is written twice and
+          # test_fuzz_hunt_budget.py holds the two equal.
+          JOB_LIMIT_MINUTES: "120"
         run: |
           set -euo pipefail
           budget_min="${MINUTES_PER_TARGET}"
           case "$budget_min" in
             ''|*[!0-9]*) echo "::error::minutes_per_target must be a whole number, got '${budget_min}'"; exit 1 ;;
           esac
+          # Base ten whatever zeros lead it ("08" is not octal), and at least
+          # one: libFuzzer reads -max_total_time=0 as no limit at all.
+          budget_min=$(( 10#${budget_min} ))
+          if [ "${budget_min}" -lt 1 ]; then
+            echo "::error::minutes_per_target must be at least 1 (libFuzzer reads 0 as no limit)"
+            exit 1
+          fi
+          # The list is read once, and an empty one is an error: a `for` over
+          # a command that failed runs no iteration and exits green.
+          mapfile -t targets < <(cargo +nightly fuzz list)
+          count="${#targets[@]}"
+          if [ "${count}" -eq 0 ]; then
+            echo "::error::cargo fuzz list named no target, so nothing would be fuzzed"
+            exit 1
+          fi
+          # A run that cannot finish inside the job's limit is not shortened:
+          # it is canceled, with its last targets never fuzzed and whatever
+          # the earlier ones found left on the runner. Refuse it here, with
+          # the numbers. Each target costs its minutes plus about one of the
+          # build above, and the job about fifteen of its own.
+          needed=$(( count * (budget_min + 1) + 15 ))
+          if [ "${needed}" -gt "${JOB_LIMIT_MINUTES}" ]; then
+            fits=$(( (JOB_LIMIT_MINUTES - 15) / count - 1 ))
+            if [ "${fits}" -lt 0 ]; then fits=0; fi
+            echo "::error::${count} targets at ${budget_min} minutes each need about ${needed} minutes and this job's limit is ${JOB_LIMIT_MINUTES}. The most that fits is ${fits} minutes per target. A list that no longer fits at the default needs several targets fuzzed at a time (fuzz.yml, the hunt job's comment)."
+            exit 1
+          fi
+          echo "${count} targets at ${budget_min} minutes each: about ${needed} of this job's ${JOB_LIMIT_MINUTES} minutes"
           seconds=$(( budget_min * 60 ))
           status=0
-          for target in $(cargo +nightly fuzz list); do
+          for target in "${targets[@]}"; do
             mkdir -p "fuzz/corpus/${target}"
             if [ -d "fuzz/seeds/${target}" ]; then
               cp -f "fuzz/seeds/${target}"/* "fuzz/corpus/${target}/" 2>/dev/null || true
@@ -192,7 +255,11 @@ jobs:
           done
           exit "${status}"
       - name: Upload any crashing input
-        if: failure()
+        # Also when the job is canceled. A job that reaches its limit is
+        # canceled, not failed, and a step that asks only for failure() is
+        # skipped then: the input an earlier target found would stay on a
+        # runner that is about to be thrown away.
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts

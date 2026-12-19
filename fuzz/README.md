@@ -107,3 +107,13 @@ replays every seed on every run, so a fixed bug stays fixed.
 `.github/workflows/fuzz.yml` runs each target for a bounded time on a schedule
 and on changes to the parsers, and replays the committed seed corpus on every
 PR. The PR-time job is the fast one: it is a regression gate, not a hunt.
+
+The nightly hunt gives every target the same minutes (five, or the dispatch
+input), so **a new target adds its minutes to that job**, which has a fixed
+limit and never runs on a pull request. Its fuzz step does the sum before it
+fuzzes anything and refuses a run the limit cannot hold, and
+`.github/scripts/test_fuzz_hunt_budget.py` runs that step's script against the
+`[[bin]]` list in `fuzz/Cargo.toml` on the pull request that adds the target.
+When that test fails, the list has outgrown one target at a time: fuzz several
+at once in `fuzz.yml` (backlog CI40) instead of raising the limit, which is
+already the most the CI policy gives a job.

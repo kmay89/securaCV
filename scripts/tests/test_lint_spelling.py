@@ -20,7 +20,8 @@ CI9). This suite holds:
   fails on a file holding a family form the old word list never had (in any
   letter case), reads the .txt files a directory walk meets (CI15), passes a
   file of the US forms, and blanks the Swift API member that needs blanking
-  (and only in .swift).
+  (and only in .swift) and the Actions status call (and only in a workflow
+  file, and only the call).
 
 AGENTS.md rule 3b: this file never types a banned form. Every British
 spelling it needs is BUILT from a US stem at run time (the lint's own
@@ -368,6 +369,30 @@ class Gate(unittest.TestCase):
         r = run_lint(g)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("browser.js:1: " + "cancel" + "led", r.stderr)
+
+    def test_actions_status_call_is_blanked_in_workflow_files_only(self):
+        # GitHub's status function keeps GitHub's spelling. The call passes
+        # in a workflow file. The bare word in a comment above it does not,
+        # and neither does the call in any other kind of file.
+        word = "cancel" + "led"
+        call = "        if: ${{ failure() || " + word + "() }}\n"
+        for name in ("hunt.yml", "hunt.yaml"):
+            with self.subTest(name=name):
+                f = self.dir / name
+                f.write_text(call, encoding="utf-8")
+                r = run_lint(f)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                f.write_text(f"        # also when the job is {word}\n" + call,
+                             encoding="utf-8")
+                r = run_lint(f)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn(f"{name}:1: {word}", r.stderr)
+                self.assertNotIn(f"{name}:2", r.stderr)
+        g = self.dir / "note.md"
+        g.write_text(call, encoding="utf-8")
+        r = run_lint(g)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(f"note.md:1: {word}", r.stderr)
 
 
 if __name__ == "__main__":
