@@ -30,6 +30,10 @@ Modes:
                   turn into deduplicated GitHub issues. Exceptions are
                   signals, not failures: the script still exits 0.
 
+A match is the row's part number at the row's manufacturer. A Digi-Key
+listing with the same part number by another manufacturer is passed over
+(see "whose listing is it?" below); the run log names each one.
+
 "Generic" rows (mfr Generic/SecuraCV, or pseudo-MPNs with spaces) are
 commodity parts with no canonical distributor listing; they keep their
 CSV price with sourcing "generic" and are never fetched or flagged.
@@ -43,6 +47,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -114,6 +119,81 @@ def safe_product_url(url, src):
                                        or host.endswith("." + base)):
         return None
     return url
+
+
+# ── whose listing is it? ─────────────────────────────────────────────────
+# A part number is not one manufacturer's. "2N7002" is a JEDEC registration
+# that a dozen houses make, and a keyword search for it returns whichever of
+# them the distributor ranks first. The BOM row names a manufacturer, and a
+# listing by another one is a different part with its own price, stock and
+# lifecycle: however exactly the part number agrees, it is not the row's.
+#
+# The maker of a listing is read from the one place this pipeline has seen
+# it: the product URL Digi-Key returns, whose path is
+# /products/detail/<maker>/<part>/<id> on every Digi-Key row of the
+# committed snapshot (test_bom_pricing.py holds that shape). The response
+# also has a manufacturer object, and Mouser's has a manufacturer field;
+# neither has been observed here, and a guessed response shape never ships
+# (docs/hardware/bom_pipeline_setup.md), so Mouser listings are not checked
+# until a Mouser row has been committed.
+#
+# Names say nothing with these words alone: "Diotec Semiconductor" and
+# "Rohm Semiconductor" share one of them and are two houses.
+_MFR_FILLER = frozenset((
+    "inc", "incorporated", "ltd", "limited", "llc", "corp", "corporation",
+    "company", "gmbh", "the", "and", "formerly", "usa", "devices",
+    "technology", "technologies", "semiconductor", "semiconductors",
+    "electronics", "electronic", "components", "manufacturing", "systems",
+    "studio", "industries", "international", "group", "products",
+))
+_DK_MAKER = re.compile(r"/products/detail/([^/?#]+)/[^/?#]+/")
+
+
+def _fold(name) -> str:
+    """Lowercase, accents dropped: Würth and WURTH are one name."""
+    text = unicodedata.normalize("NFKD", name or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
+def _mfr_words(name):
+    """The words of a manufacturer name that say who it is."""
+    return {w for w in re.findall(r"[a-z0-9]+", _fold(name))
+            if len(w) >= 3 and w not in _MFR_FILLER}
+
+
+def mfr_agrees(row_mfr, listing_mfr) -> bool:
+    """Could these two names be one manufacturer?
+
+    Generous on purpose. The question is whether the names are evidence of
+    two houses, and only a clear yes turns a listing away: a wrong "same"
+    leaves a row as it would have been without this check, while a wrong
+    "different" takes a correct row off its live numbers. So a name with no
+    telling word, a row that allows a generic part, and any shared word all
+    agree. Words are also looked for in the other name run together, which
+    is how "ON Semi" meets "onsemi" and "STMicro" meets
+    "stmicroelectronics".
+    """
+    row, listing = _mfr_words(row_mfr), _mfr_words(listing_mfr)
+    if not row or not listing or "generic" in row:
+        return True
+    row_text = "".join(re.findall(r"[a-z0-9]+", _fold(row_mfr)))
+    listing_text = "".join(re.findall(r"[a-z0-9]+", _fold(listing_mfr)))
+    return (any(w in listing_text for w in row)
+            or any(w in row_text for w in listing))
+
+
+def _digikey_maker(url):
+    """The maker a Digi-Key product URL names, or None."""
+    m = _DK_MAKER.search(url) if isinstance(url, str) else None
+    return m.group(1) if m else None
+
+
+def _other_maker(row_mfr, url):
+    """The maker a Digi-Key product URL names, iff it is not the row's."""
+    maker = _digikey_maker(url)
+    if maker and row_mfr and not mfr_agrees(row_mfr, maker):
+        return maker
+    return None
 
 
 def now_utc() -> str:
@@ -199,7 +279,7 @@ def digikey_token(client_id, client_secret):
     return (tok or {}).get("access_token")
 
 
-def digikey_lookup(token, client_id, mpn):
+def digikey_lookup(token, client_id, mpn, mfr=None):
     res = http_json(DK_SEARCH_URL, label="digikey search",
                     data={"Keywords": mpn, "Limit": 5}, headers={
         "Authorization": f"Bearer {token}",
@@ -208,15 +288,26 @@ def digikey_lookup(token, client_id, mpn):
         "X-DIGIKEY-Locale-Language": "en",
         "X-DIGIKEY-Locale-Currency": "USD",
     })
-    return _parse_digikey(res, mpn)
+    return _parse_digikey(res, mpn, mfr)
 
 
-def _parse_digikey(res, mpn):
+def _parse_digikey(res, mpn, mfr=None):
     """Response → snapshot fields. Split from the fetch so the field parsing
     — the part the setup guide flags as unexercised until real credentials
-    land — is testable against a canned response."""
+    land — is testable against a canned response.
+
+    `mfr` is the manufacturer the BOM row names. A listing whose link names
+    another one is passed over, and the search's later results are still
+    read: the row's own listing can sit below a namesake's.
+    """
     for prod in (res or {}).get("Products") or []:
         if (prod.get("ManufacturerProductNumber") or "").lower() != mpn.lower():
+            continue
+        url = safe_product_url(prod.get("ProductUrl"), "digikey")
+        other = _other_maker(mfr, url)
+        if other:
+            print(f"  - {mpn}: passed over Digi-Key's listing by {other!r}; "
+                  f"the BOM row names {mfr!r}")
             continue
         variations = prod.get("ProductVariations") or []
         # Prefer the lowest-MOQ variation (cut tape over full reel).
@@ -234,7 +325,7 @@ def _parse_digikey(res, mpn):
                           or None),
             "sku_digikey": var.get("DigiKeyProductNumber"),
             "breaks": breaks,
-            "url": safe_product_url(prod.get("ProductUrl"), "digikey"),
+            "url": url,
         }
     return None
 
@@ -290,6 +381,12 @@ def assemble(parts, old, fetched, note, attempted=None):
     last-known numbers retained for reference, but no longer trusted as
     live anywhere downstream (the Build-it overlay only honors
     digikey/mouser provenance).
+
+    The one thing a miss does not carry is another manufacturer's numbers.
+    A row that was matched to a namesake's listing before the maker check
+    existed has nothing last-known of its own, so when its fetch misses it
+    goes back to the CSV's indicative price (provenance "csv-seed") and
+    find_exceptions() says so.
     """
     old_parts = old.get("parts") or {}
     out_parts = {}
@@ -320,7 +417,7 @@ def assemble(parts, old, fetched, note, attempted=None):
         elif prev_has_data and (attempted is None or mpn not in attempted):
             # seed / no-fetch run: preserve the previous snapshot verbatim
             carry, provenance = prev, prev["provenance"]
-        elif prev_has_data:
+        elif prev_has_data and not _other_maker(p["mfr"], prev.get("url")):
             # attempted and missed: keep last-known numbers, demote them
             carry, provenance = prev, "carried"
         if carry:
@@ -363,18 +460,32 @@ def find_exceptions(old, new):
         prev = old_parts.get(mpn) or {}
         live = e["provenance"] in ("digikey", "mouser")
         expected = bool(e["sku"].get("digikey") or e["sku"].get("mouser"))
-        # Fires exactly on the live→carried transition (an attempted fetch
+        # Fires exactly on the transition out of live (an attempted fetch
         # missed a previously-matching MPN); repeats are deduped by the
-        # workflow's open-issue check.
-        if (e["provenance"] == "carried" and expected
+        # workflow's open-issue check. The row is "carried" afterwards,
+        # or back on "csv-seed" when what it held was another
+        # manufacturer's listing (see assemble()).
+        if (not live and expected
                 and prev.get("provenance") in ("digikey", "mouser")):
-            exceptions.append({
-                "kind": "no-match", "mpn": mpn,
-                "detail": f"{mpn} ({e['desc']}) previously matched at a "
+            other = _other_maker(e["mfr"], prev.get("url"))
+            if e["provenance"] == "carried":
+                detail = (f"{mpn} ({e['desc']}) previously matched at a "
                           f"distributor but no longer does — renamed, "
                           f"delisted, or API trouble. Last-known numbers "
                           f"are retained with provenance 'carried' and no "
-                          f"longer shown as live."})
+                          f"longer shown as live.")
+            else:
+                detail = (f"{mpn} ({e['desc']}) has no distributor listing "
+                          f"by {e['mfr']}. The match it held was a listing "
+                          f"by another manufacturer"
+                          f"{f' ({other})' if other else ''}, so those "
+                          f"numbers are not carried and the row is back on "
+                          f"the CSV's indicative price. Either the row's "
+                          f"part number is not one {e['mfr']} lists, or "
+                          f"the row should name the manufacturer whose "
+                          f"part is meant.")
+            exceptions.append({
+                "kind": "no-match", "mpn": mpn, "detail": detail})
         if live and e.get("stock") == 0:
             exceptions.append({
                 "kind": "out-of-stock", "mpn": mpn,
@@ -434,7 +545,8 @@ def main() -> int:
               f"(digikey={'yes' if token else 'no'}, "
               f"mouser={'yes' if mouser_key else 'no'})")
         for mpn in orderable:
-            hit = digikey_lookup(token, dk_id, mpn) if token else None
+            hit = (digikey_lookup(token, dk_id, mpn, parts[mpn]["mfr"])
+                   if token else None)
             if not hit and mouser_key:
                 hit = mouser_lookup(mouser_key, mpn)
             if hit:
