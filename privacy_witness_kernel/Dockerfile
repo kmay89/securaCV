@@ -41,7 +41,7 @@ FROM ghcr.io/home-assistant/aarch64-base:3.24@sha256:c1c5c5d83c7b5e75489c0751da1
 # the cached dependency layer (and, with the buildx GHA cache wired in
 # .github/workflows/addon-image.yml, across CI runs too) — only the crate itself is
 # then recompiled.
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS chef
+FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS chef
 # TARGETARCH is provided automatically by buildx (amd64 / arm64); a stage
 # re-declares it to read it.
 ARG TARGETARCH
@@ -136,7 +136,7 @@ RUN cargo build --release --features rtsp-gstreamer
 # equal the app's (config.yaml): this layer refuses a mismatch, as
 # scripts/lint_version_sync.sh and the pwk-wizard-tests job do before any
 # image is built.
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS carry
+FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS carry
 COPY custom_components/securacv /carry/integration/securacv
 COPY docs/blueprints/ /carry/blueprints/
 COPY privacy_witness_kernel/config.yaml /carry/config.yaml
