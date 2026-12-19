@@ -1,6 +1,82 @@
 # Changelog
 
 ## [Unreleased]
+### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, and Dependabot moves the two desktop apps' mdns-sd together
+
+- **A Digi-Key listing by another manufacturer is not a match (C40).** The
+  nightly snapshot matched a BOM row on its part number alone. `2N7002` is a
+  JEDEC registration many houses make: Q1 of the WAP's BOM names onsemi, and
+  from 2026-12-12 the snapshot priced it from Diotec's `2N7002`, the first
+  exact part number Digi-Key's search returned. The row showed as
+  distributor-verified with another part's price, stock, SKU and link.
+  `scripts/bom_pricing.py` now reads the maker of a Digi-Key listing from its
+  product URL, passes over one whose maker shares no telling word with the
+  row's `Manufacturer` column, names it in the run log, and keeps reading the
+  search's other results. The comparison is generous on purpose: of the
+  snapshot's 25 Digi-Key rows it turns away that one.
+- **A miss never carries another manufacturer's numbers.** A row that held a
+  namesake's listing returns to the CSV's indicative price (`csv-seed`) at
+  its next nightly run, and `no-match` fires on that transition with the
+  other manufacturer named. The committed snapshot is not edited by hand, so
+  Q1 keeps Diotec's numbers until that run. Which part number the row should
+  carry is the owner's call (C40, issue #1610).
+- **What this does not cover.** A Mouser listing is still matched on its part
+  number alone: no committed row has come from Mouser, so the shape of its
+  manufacturer field has not been seen here, and a guessed response shape
+  never ships.
+- **The nightly fuzz hunt fits its job again.** `fuzz.yml`'s hunt gives every
+  target five minutes and built each one inside its loop. The three targets
+  added on 2026-12-12 took the list from eleven to fourteen: four of the next
+  eight nightly runs were canceled at the 90-minute limit with the last
+  target unfinished, and the other four ended within four minutes of it. A
+  job that reaches its limit is canceled, not failed, so on those nights the
+  step that uploads a crashing input was skipped. The job now builds every
+  target once before the loop, has 120 minutes, and does the sum before it
+  fuzzes anything: a run its limit cannot hold is refused with the minutes
+  that would fit. An empty target list and zero minutes are errors, and
+  `fuzz/artifacts/` is uploaded when the job is canceled as well as when it
+  fails. The spelling lint lets GitHub's status function for a canceled job
+  through in a workflow file, the call only: it is GitHub's name.
+- **The hunt's budget is checked on the pull request that changes it.** The
+  hunt never runs on a pull request, which is how three targets went in
+  green. `.github/scripts/test_fuzz_hunt_budget.py` runs the fuzz step's own
+  script against a stand-in `cargo` and the `[[bin]]` list of
+  `fuzz/Cargo.toml`: the committed targets must fit at the default minutes
+  with the build's share left over. The limit is the most the CI policy
+  gives a job and room remains for three more targets; past that the targets
+  are fuzzed several at a time (CI40).
+- **The pull-request seed replay could end green on nothing.** The same
+  tests, pointed at the job that replays every committed seed on a pull
+  request, found two holes. Its loop was a `for` over the target list's
+  output, so a list that failed ran no iteration and the step ended green
+  with nothing replayed: an empty list is an error there too. And a target
+  with no seed directory, which the step means to name in a warning and
+  skip, failed the `find` that counts its seeds under pipefail, so the step
+  ended red one line above that warning with no message. All fourteen
+  targets have seeds, so neither has happened.
+- **mdns-sd 0.23.0 in the Flasher and the Lab, together.** The Lab's mDNS
+  browse is a lockstep twin of the Flasher's, and
+  `canary-local/tests/desktop_parity.test.js` holds the two lockfiles to one
+  `mdns-sd` release, so Dependabot's bump of the Flasher alone (#2090) could
+  not pass. Both apps now lock 0.23.0: the requirement in each `Cargo.toml`
+  and the package's version and checksum in each lockfile, nothing else.
+  The release's breaking change, that browsing a service type no longer
+  reports subtypes, touches neither app: neither reads one and no board
+  announces one. The kernel's optional `mdns-sd` (the HomeKit server) is not
+  part of the twin and waits for its own update.
+- **Dependabot proposes that pair as one pull request.**
+  `.github/dependabot.yml` had a cargo entry per app, so every `mdns-sd`
+  release arrived as a pull request for one app that could not pass the page
+  test (0.22.0, 0.22.1, then 0.23.0), and each needed a pull request written
+  to carry both. The two apps are now one entry with two directories and a
+  group for the crate, listed first and with no update-types filter, as the
+  github-actions entry already works. Their minor and patch updates arrive
+  as one pull request for both apps as well. Dependabot reads its
+  configuration from the default branch only, so the next `mdns-sd` release
+  is the first run of the new shape.
+  `scripts/tests/test_dependabot_cargo.py` holds the entry to the page test,
+  and every committed `Cargo.lock` directory to exactly one cargo entry.
+
 ### The SIEM projection is built: `audit_projection` writes the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON for the operator to ship, behind the off-by-default `audit-projection` feature
 
 - **What it does (item 7 CP2).** `audit_projection project` opens the
