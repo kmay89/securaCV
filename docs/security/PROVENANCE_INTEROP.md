@@ -366,8 +366,9 @@ stay canonical in [`ENTERPRISE_CUSTODY.md`](ENTERPRISE_CUSTODY.md).
     conformance-program tracking; capture-pipeline provenance toward
     sensor-proximate signing. *(Tracking published:
     `docs/compliance/maps/eidas_qualified_ledger.json`, `c2pa_conformance.json`,
-    `capture_provenance.json`; the AuditEvent projection (CP2) and CAWG
-    co-signing (CP5) are design.)*
+    `capture_provenance.json`; the AuditEvent projection (CP2) is built
+    behind the off-by-default `audit-projection` feature; CAWG co-signing
+    (CP5) is design.)*
 
 ---
 

@@ -39,16 +39,25 @@
       "clause_verified": false,
       "requirement": "Mechanisms record and examine activity in systems that hold or use ePHI.",
       "mechanism": "A read-only FHIR R4-shaped AuditEvent projection of the receipts, for a SIEM.",
-      "status": "designed",
+      "status": "structural",
       "evidence": [
         {
-          "kind": "design",
+          "kind": "test",
+          "path": "tests/audit_projection.rs",
+          "test": "projection_matches_the_reference_model_goldens"
+        },
+        {
+          "kind": "code",
+          "path": "src/audit_projection.rs",
+          "symbol": "pub fn project_rows("
+        },
+        {
+          "kind": "doc",
           "path": "docs/compliance/SIEM_PROJECTION.md"
         }
       ],
-      "depends_on": [
-        "item7:CP2"
-      ]
+      "operator_action": "Build with the audit-projection feature, choose --include-names or --omit-names on every run, and ship the files with your own forwarder.",
+      "limits": "Built only with the off-by-default audit-projection feature. FHIR R4-shaped, not a validated FHIR profile; no SIEM product has ingested a file in this tree. A line proves the device signed its entry hash; only check against the database proves the rest of the line."
     },
     {
       "id": "164.312(c)(1)",

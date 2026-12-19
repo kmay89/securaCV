@@ -25,6 +25,7 @@ Canonical specification documents (authoritative sources; do not duplicate witho
 | [`event_contract.md`](event_contract.md) | Draft v0.1 | Normative | 🟢 Stable — the core event vocabulary/format |
 | [`evidence_envelope.md`](evidence_envelope.md) | v1 (proposed) | Normative | 🟢 Stable — versioned, self-verifying; dual Rust↔JS verifier |
 | [`witness_api_v1.md`](witness_api_v1.md) | v1.0 | Normative | 🟡 Draft — the one `GET /api/v1/witness` page contract, two chain formats (`reference_v1`, `wap_v1`), one shared fixture (`fixtures/witness_page_v1.json`); canary-wap side host-tested, reference device-api Node-tested, the iPhone decoder compile-untested in this repo (the gated Apple CI is its compiler) |
+| [`audit_projection_v1.md`](audit_projection_v1.md) | v1 | Normative | 🟡 Draft — the SIEM projection's FHIR R4-shaped AuditEvent NDJSON line and header format (`securacv-fhir-audit-projection:v1`), behind the off-by-default `audit-projection` feature; Rust and a stdlib-only Python reference model agree byte for byte on the goldens in `fixtures/audit_projection_v1/`; five `securacv-*` CodeSystems in `fhir/`; not a validated FHIR profile |
 | [`sensor_adapter_contract_v0.md`](sensor_adapter_contract_v0.md) | Draft v0.1 | Normative | 🟢 Stable — implemented by `src/adapter/` + `adapter_host` |
 | [`break_glass.md`](break_glass.md) | — | Normative | 🟢 Stable — implemented by the `break_glass` CLI + kernel |
 | [`threat_model.md`](threat_model.md) | Draft v0.1 | Informative but binding | 🟢 Stable — the security/privacy boundary |
