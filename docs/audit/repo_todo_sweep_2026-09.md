@@ -3366,6 +3366,27 @@ so — see D2 below.)
   LVGL 9.5 and are compile-tested by CI only; the emulator's dash is LVGL 8.4.
   From code. Found by F370 (#2013).
 
+- [ ] **F498 [code+decision] The LVGL 9 builds stay on 9.5.0, which four
+  upstream advisories name; 9.6.1 carries the fixes.** GHSA-ppfh-jjp4-qwpr,
+  GHSA-727h-pcmp-4wh2, GHSA-7v3h-5xf7-w737 and GHSA-j4m6-rm4m-6j95 (the
+  binary font loader, the GIF decoder, `.bin` image files read into RAM,
+  memory-mapped files) are in range for the 9.5.0 that fifteen
+  `canary-display.ini` envs and four `sketch.yaml` profiles build, and the
+  first two for the 8.4.0 of the other six envs and two profiles, a line
+  with no fixed release. None reaches a display (no file reaches LVGL: the
+  `REVIEWED` verdicts in `scripts/check_firmware_advisories.py`, held by
+  `LvglFileParserVerdicts` in its test and by
+  `canary-local/emulator/test/check_lvgl_file_parsers.py`), so the pin sits
+  behind its fixes without an exposure. Moving it is one reviewed edit of
+  every place the release is named (`canary-display.ini` twice, the four
+  profiles, the 9.5.0 rows of `firmware.yml`, `firmware-release.yml` and
+  `flasher-release.yml`), a re-read of `tests_host/fake_lvgl9/lvgl.h`'s
+  quotes (`check_lvgl9_quotes.py`), the SBOM, and `PINS` in the advisory
+  test, after which the four entries come out. `glass_turn_lvgl9.sh` renders
+  whatever release is pinned, but dash7 and nightstand7 are compile-tested
+  by CI only, so decide whether a 9.6 ships before one has been seen on a
+  glass. Found by the advisory check's run of 2026-12-19.
+
 ---
 
 ## 2. Apps (desktop Flasher, Lab, iOS, tvOS)
@@ -5475,6 +5496,30 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   From the crate sources on crates.io and Dependabot's two lockfiles; only
   the ring-named `hub-io` was built here. Found reading #2062 and #2063
   (2026-12-12).
+
+- [ ] **CI39 [code] Nothing checks that a kernel build holds one rustls
+  crypto provider, and on main's lockfile five features bring a second.**
+  `ureq` 3.5 asks rustls for ring beside the aws-lc-rs the kernel's default
+  build already has, in every build with `ingest-esp32`, `tsa`, `ots`,
+  `alert-relay` or `surface-busybar` (`cargo tree -e features -i rustls
+  --features api-tls,tsa` lists both). rustls then cannot choose a
+  process-wide provider, and whatever asks it for one panics. The kernel's
+  own TLS listeners name aws-lc-rs (`transport::tls_crypto_provider`), but
+  `rumqttc` asks for the default inside its own crate, for every broker
+  connection outside the `pqc-tls` backend: a scratch test that hands the
+  client `Transport::tls_with_default_config()` under `--features
+  alert-relay` panics on main's lockfile, so a kernel binary built with one
+  of those features cannot connect to a TLS broker. On #2087's lockfile the
+  same test reaches the handshake and the same `cargo tree` lists aws-lc-rs
+  alone, because `ureq` 3.6 asks for it too. Merging #2087 therefore ends
+  it. After that merge: (1) deny rustls's `ring` feature in `deny.toml`
+  (`[[bans.features]]`; that graph is read with all features), so a
+  dependency bump cannot bring the pair back unseen; (2) promote the scratch
+  test into the tree and run it under a `ureq` feature in `rust.yml`'s
+  optional-feature job, whose `relay::` and `surface::` filters do not reach
+  `transport::`. Neither can precede #2087, since both fail on the current
+  lockfile. From two test runs and two `cargo tree` reads. Found verifying
+  the listener fix (2026-12-19).
 
 ---
 
