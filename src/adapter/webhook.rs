@@ -759,7 +759,9 @@ pub mod tls {
 
     /// Load a rustls [`ServerConfig`] from PEM cert-chain and private-key files (no client auth).
     pub fn load_server_config(cert_pem: &Path, key_pem: &Path) -> Result<Arc<ServerConfig>> {
-        let config = ServerConfig::builder()
+        let config = ServerConfig::builder_with_provider(crate::transport::tls_crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("selecting TLS protocol versions")?
             .with_no_client_auth()
             .with_single_cert(load_certs(cert_pem)?, load_key(key_pem)?)
             .context("building TLS server config")?;
@@ -780,10 +782,14 @@ pub mod tls {
                 .add(ca)
                 .with_context(|| format!("adding client CA from {}", client_ca_pem.display()))?;
         }
-        let verifier = WebPkiClientVerifier::builder(Arc::new(roots))
-            .build()
-            .context("building client-certificate verifier")?;
-        let config = ServerConfig::builder()
+        let provider = crate::transport::tls_crypto_provider();
+        let verifier =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+                .build()
+                .context("building client-certificate verifier")?;
+        let config = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .context("selecting TLS protocol versions")?
             .with_client_cert_verifier(verifier)
             .with_single_cert(load_certs(cert_pem)?, load_key(key_pem)?)
             .context("building mTLS server config")?;
@@ -1162,6 +1168,192 @@ mod tests {
             Path::new("/no/such.ca")
         )
         .is_err());
+    }
+
+    /// The TLS listener end to end: PEM files on disk, the two loaders, a real handshake. Until
+    /// these the loaders had only the missing-file test above, so no test built a configuration,
+    /// and none would have noticed one that cannot be built: rustls resolving its crypto provider
+    /// from crate features panics once a dependency enables a second provider.
+    #[cfg(feature = "adapter-webhook-tls")]
+    mod tls_listener {
+        use super::*;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+        use std::net::SocketAddr;
+        use std::path::{Path, PathBuf};
+
+        type ClientIdentity = (CertificateDer<'static>, PrivateKeyDer<'static>);
+
+        /// A self-signed identity for `localhost`, written as the PEM files the loaders read.
+        /// Returns the two paths and the certificate PEM, which a client pins as its only root.
+        fn listener_identity(dir: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+            let rcgen::CertifiedKey { cert, signing_key } =
+                rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
+                    .expect("generate the listener's certificate");
+            let (cert_path, key_path) = (dir.join("listener.crt"), dir.join("listener.key"));
+            std::fs::write(&cert_path, cert.pem()).expect("write the certificate");
+            std::fs::write(&key_path, signing_key.serialize_pem()).expect("write the key");
+            (cert_path, key_path, cert.pem().into_bytes())
+        }
+
+        /// A sender CA (its certificate PEM, the listener's client-CA file) and one client
+        /// identity that CA issued.
+        fn sender_ca_and_identity() -> (String, ClientIdentity) {
+            let mut ca_params =
+                rcgen::CertificateParams::new(Vec::<String>::new()).expect("CA parameters");
+            ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+            let ca_key = rcgen::KeyPair::generate().expect("CA key");
+            let ca_pem = ca_params
+                .self_signed(&ca_key)
+                .expect("CA certificate")
+                .pem();
+            let issuer = rcgen::Issuer::new(ca_params, ca_key);
+
+            let mut params = rcgen::CertificateParams::new(vec!["sender".to_string()])
+                .expect("sender parameters");
+            params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+            let key = rcgen::KeyPair::generate().expect("sender key");
+            let cert = params.signed_by(&key, &issuer).expect("sender certificate");
+            let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
+            (ca_pem, (cert.der().clone(), key))
+        }
+
+        /// Serve `config` on a loopback port; what the listener forwards arrives on the receiver.
+        fn serve(config: Arc<rustls::ServerConfig>) -> (SocketAddr, Receiver<SensorMessage>) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let addr = listener.local_addr().expect("local address");
+            let (tx, rx) = channel();
+            thread::spawn(move || {
+                let _ = serve_listener_tls(listener, tx, WebhookOptions::default(), config);
+            });
+            (addr, rx)
+        }
+
+        /// POST one reading over TLS, trusting only the listener's own certificate and presenting
+        /// `identity` when there is one. Returns whatever the listener answered, which is nothing
+        /// when it refuses the handshake.
+        fn post_over_tls(
+            addr: SocketAddr,
+            listener_cert_pem: &[u8],
+            identity: Option<ClientIdentity>,
+        ) -> String {
+            let mut roots = rustls::RootCertStore::empty();
+            for cert in rustls_pemfile::certs(&mut &listener_cert_pem[..]) {
+                roots
+                    .add(cert.expect("parse the listener's certificate"))
+                    .expect("add root");
+            }
+            let builder = rustls::ClientConfig::builder_with_provider(
+                crate::transport::tls_crypto_provider(),
+            )
+            .with_safe_default_protocol_versions()
+            .expect("default protocol versions")
+            .with_root_certificates(roots);
+            let config = match identity {
+                Some((cert, key)) => builder
+                    .with_client_auth_cert(vec![cert], key)
+                    .expect("client identity"),
+                None => builder.with_no_client_auth(),
+            };
+            let name = ServerName::try_from("localhost").expect("server name");
+            let conn = rustls::ClientConnection::new(Arc::new(config), name).expect("client");
+            let tcp = TcpStream::connect(addr).expect("connect");
+            tcp.set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("read timeout");
+            let mut stream = rustls::StreamOwned::new(conn, tcp);
+            // A listener that refuses the client's certificate closes during the handshake, so
+            // the write can fail; what it answered, if anything, is read below either way.
+            let body = br#"{"confidence":0.8}"#;
+            let _ = write!(
+                stream,
+                "POST /sensors/garage HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n",
+                body.len()
+            )
+            .and_then(|()| stream.write_all(body))
+            .and_then(|()| stream.flush());
+            let mut answer = Vec::new();
+            let mut buf = [0u8; 2048];
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => answer.extend_from_slice(&buf[..n]),
+                }
+            }
+            String::from_utf8_lossy(&answer).into_owned()
+        }
+
+        fn forwarded(rx: &Receiver<SensorMessage>) -> Option<SensorMessage> {
+            rx.recv_timeout(Duration::from_secs(5)).ok()
+        }
+
+        #[test]
+        fn listener_terminates_tls_and_forwards_the_post() {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let (cert, key, cert_pem) = listener_identity(dir.path());
+            let config = load_server_config(&cert, &key).expect("load the listener's identity");
+            let (addr, rx) = serve(config);
+
+            let answer = post_over_tls(addr, &cert_pem, None);
+            assert!(answer.contains(" 204 "), "answer: {answer:?}");
+            let (path, body) = forwarded(&rx).expect("the POST was forwarded");
+            assert_eq!(path, "/sensors/garage");
+            assert_eq!(body, br#"{"confidence":0.8}"#);
+
+            // The same request in the clear gets no HTTP answer and forwards nothing: the
+            // listener is a TLS endpoint, not a plaintext one that also speaks TLS.
+            let mut plain = TcpStream::connect(addr).expect("connect");
+            plain
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("read timeout");
+            let _ = plain.write_all(
+                b"POST /sensors/garage HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n",
+            );
+            let mut answer = Vec::new();
+            let _ = plain.read_to_end(&mut answer);
+            let answer = String::from_utf8_lossy(&answer);
+            assert!(
+                !answer.contains("HTTP/1.1"),
+                "plaintext was answered: {answer:?}"
+            );
+            assert!(
+                rx.recv_timeout(Duration::from_millis(300)).is_err(),
+                "a plaintext POST was forwarded"
+            );
+        }
+
+        #[test]
+        fn mtls_listener_admits_only_a_certificate_its_ca_issued() {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let (cert, key, cert_pem) = listener_identity(dir.path());
+            let (ca_pem, issued) = sender_ca_and_identity();
+            let (_other_ca, stranger) = sender_ca_and_identity();
+            let ca_path = dir.path().join("senders-ca.crt");
+            std::fs::write(&ca_path, ca_pem).expect("write the client CA");
+            let config =
+                load_server_config_mtls(&cert, &key, &ca_path).expect("load the mTLS identity");
+            let (addr, rx) = serve(config);
+
+            let answer = post_over_tls(addr, &cert_pem, None);
+            assert!(
+                !answer.contains("HTTP/1.1"),
+                "no certificate was answered: {answer:?}"
+            );
+            let answer = post_over_tls(addr, &cert_pem, Some(stranger));
+            assert!(
+                !answer.contains("HTTP/1.1"),
+                "another CA's certificate: {answer:?}"
+            );
+            assert!(
+                rx.recv_timeout(Duration::from_millis(300)).is_err(),
+                "a sender without an issued certificate was forwarded"
+            );
+
+            let answer = post_over_tls(addr, &cert_pem, Some(issued));
+            assert!(answer.contains(" 204 "), "answer: {answer:?}");
+            let (path, _body) = forwarded(&rx).expect("the issued sender's POST was forwarded");
+            assert_eq!(path, "/sensors/garage");
+        }
     }
 
     #[test]

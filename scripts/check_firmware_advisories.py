@@ -217,6 +217,53 @@ REVIEWED: dict[str, str] = {
         "whose ESP-IDF 4.4.7 the advisory does not list), and no firmware source calls "
         "esp_a2d_* or esp_bt_gap_*."
     ),
+    # The four below are LVGL's file parsers, fixed in 9.6.1 (the 8.x line
+    # gets no release). Reviewed 2026-12-19 at the two pins, 8.4.0 and 9.5.0.
+    # They share one footing: no file reaches LVGL on a Canary display. The
+    # display is the one product that builds with LVGL; its lv_conf.h switches
+    # the GIF decoder, RAM-loaded .bin images and memory-mapped files off by
+    # name and turns on no filesystem driver, and no source opens a file,
+    # loads a font file or creates a GIF. LvglFileParserVerdicts in
+    # scripts/tests/test_check_firmware_advisories.py fails if a pin, a key, a
+    # build flag, a source or a second lv_conf.h moves that. The library's
+    # half is held against both fetched releases, compiled with that
+    # lv_conf.h, by canary-local/emulator/test/check_lvgl_file_parsers.py in
+    # canary-local.yml: the GIF and filesystem-driver sources compile to
+    # nothing, and no compiled LVGL code registers a driver or calls the font
+    # loader.
+    "GHSA-ppfh-jjp4-qwpr": (
+        "The binary font loader parses a font file an application hands it: lv_font_load() at "
+        "8.4.0, lv_binfont_create() at 9.5.0. No firmware source calls either, and no LVGL "
+        "code compiled with firmware/projects/canary-display/include/lv_conf.h does "
+        "(canary-local/emulator/test/check_lvgl_file_parsers.py reads both releases' "
+        "objects). Every face is a Montserrat table that header compiles in, and with no "
+        "filesystem driver compiled or registered there is no file for a loader to open."
+    ),
+    "GHSA-727h-pcmp-4wh2": (
+        "The GIF decoder is compiled only with LV_USE_GIF, which "
+        "firmware/projects/canary-display/include/lv_conf.h sets to 0 for 8.4.0 and 9.5.0 "
+        "alike: canary-local/emulator/test/check_lvgl_file_parsers.py finds no symbol in any "
+        "object built from either release's gif sources, so no image contains the decoder, "
+        "and no firmware source calls lv_gif_*."
+    ),
+    "GHSA-7v3h-5xf7-w737": (
+        "In range for 9.5.0 only. The advisory's overflow needs LV_BIN_DECODER_RAM_LOAD, the "
+        "option that reads a whole .bin image file into RAM, and "
+        "firmware/projects/canary-display/include/lv_conf.h sets it to 0. Nor is there an "
+        "image file to read: no filesystem driver is compiled or registered "
+        "(canary-local/emulator/test/check_lvgl_file_parsers.py), and the one image a display "
+        "draws is the QR code LVGL generates in RAM "
+        "(firmware/projects/canary-display/src/ui/theme.cpp)."
+    ),
+    "GHSA-j4m6-rm4m-6j95": (
+        "In range for 9.5.0 only. The advisory's overread in lv_fs_read_cached() is for a "
+        "memory-mapped (MEMFS) file, and that function runs only on a file a registered "
+        "filesystem driver opened. firmware/projects/canary-display/include/lv_conf.h sets "
+        "LV_USE_FS_MEMFS to 0 and turns on no other driver, no object built from the release's "
+        "driver sources has a symbol and nothing compiled references lv_fs_drv_register "
+        "(canary-local/emulator/test/check_lvgl_file_parsers.py), and no firmware source "
+        "calls lv_fs_*: no file can be opened at all."
+    ),
 }
 
 _CONSTRAINT_RE = re.compile(r"^(>=|<=|==|=|>|<)?\s*v?(\d+(?:[.-]\d+)*)$")

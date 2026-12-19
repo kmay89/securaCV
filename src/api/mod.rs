@@ -224,7 +224,9 @@ pub(crate) mod tls {
         let key = rustls_pemfile::private_key(&mut &key_pem[..])
             .context("parsing TLS key PEM")?
             .ok_or_else(|| anyhow!("no private key found in TLS key PEM"))?;
-        let config = ServerConfig::builder()
+        let config = ServerConfig::builder_with_provider(crate::transport::tls_crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("selecting TLS protocol versions")?
             .with_no_client_auth()
             .with_single_cert(certs, key)
             .context("building TLS server config")?;
@@ -3893,9 +3895,13 @@ mod tests {
             for cert in rustls_pemfile::certs(&mut &cert_pem[..]) {
                 roots.add(cert.expect("parse test cert")).expect("add root");
             }
-            let client_config = rustls::ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth();
+            let client_config = rustls::ClientConfig::builder_with_provider(
+                crate::transport::tls_crypto_provider(),
+            )
+            .with_safe_default_protocol_versions()
+            .expect("default protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
             let server_name = ServerName::try_from("localhost").expect("server name");
             let conn =
                 rustls::ClientConnection::new(std::sync::Arc::new(client_config), server_name)

@@ -815,7 +815,24 @@ NVS from the first, 24-byte encoder.
   only while no env rebuilds the IDF (`custom_sdkconfig`,
   `board_espidf.*`, `framework = arduino, espidf`) and no core-3 env or
   `sketch.yaml` profile targets another chip, which
-  `test_check_firmware_advisories.py` checks.
+  `test_check_firmware_advisories.py` checks. On 2026-12-19 it flagged
+  four LVGL advisories fixed in 9.6.1 (GHSA-ppfh-jjp4-qwpr,
+  GHSA-727h-pcmp-4wh2, GHSA-7v3h-5xf7-w737, GHSA-j4m6-rm4m-6j95: the
+  binary font loader, the GIF decoder, `.bin` image files read into RAM,
+  memory-mapped files). All four name the displays' 9.5.0 and the first two
+  their 8.4.0, a line that gets no further release. Each is a flaw in code
+  that parses a file, and no file reaches LVGL on a display: every font is
+  a table compiled into the image, the one image is the QR code LVGL draws
+  in RAM, `lv_conf.h` switches the three optional parsers off by name and
+  turns on no filesystem driver, and no source opens a file, loads a font
+  file or creates a GIF. Their `REVIEWED` verdicts hold only while that
+  stays true: `test_check_firmware_advisories.py` checks this repository's
+  half (the pins, every `lv_conf.h`, the build inputs, the sources), and
+  `canary-local/emulator/test/check_lvgl_file_parsers.py` the library's,
+  on both fetched releases compiled with that `lv_conf.h` (the GIF and
+  filesystem-driver sources compile to nothing; nothing in LVGL registers
+  a driver or calls the font loader). Moving the 9.x builds to 9.6.1 is
+  backlog item F498.
 
 ### Hardware Trust
 - ESP32-S3 manufactured by Espressif (China-based) — acknowledged boundary

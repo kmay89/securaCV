@@ -729,9 +729,13 @@ mod tests {
             for cert in rustls_pemfile::certs(&mut &cert_pem[..]) {
                 roots.add(cert.expect("parse test cert")).expect("add root");
             }
-            let client_config = rustls::ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth();
+            let client_config = rustls::ClientConfig::builder_with_provider(
+                crate::transport::tls_crypto_provider(),
+            )
+            .with_safe_default_protocol_versions()
+            .expect("default protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
             let server_name =
                 rustls::pki_types::ServerName::try_from("localhost").expect("server name");
             let conn = rustls::ClientConnection::new(Arc::new(client_config), server_name)

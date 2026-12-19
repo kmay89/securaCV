@@ -1142,6 +1142,13 @@ jobs:
         # it where seat() says so; every one of those suites runs, and the
         # step fails at its end if any did. Proves the sources, not the
         # dist's bytes (the onboard probe reads those).
+        # After the suites it reads the LVGL 8.4 objects they linked for the
+        # library's half of "no file reaches LVGL"
+        # (check_lvgl_file_parsers.py, after its own self-test): with the
+        # display's lv_conf.h the GIF decoder and every filesystem driver
+        # compile to nothing and nothing registers a driver or calls the font
+        # loader, which the reviewed verdicts for LVGL's file-parser
+        # advisories rest on (scripts/check_firmware_advisories.py).
         # Runs BEFORE every step that reads the committed dist: a stale dist
         # turns the probes below red and skips every later step, and this is
         # the one proof of these sources that does not need the dist.
@@ -1383,7 +1390,9 @@ jobs:
         # Every suite runs; the step fails at the end if any did.
         # First it holds tests_host/fake_lvgl9's quotes of LVGL 9.5 to the
         # fetched source (check_lvgl9_quotes.py, after its own drift
-        # self-test). Proves the sources on a 64-bit host, not an ESP32 build;
-        # it reads no dist.
+        # self-test), and in both configs it reads the LVGL 9.5 objects for
+        # the library's half of "no file reaches LVGL"
+        # (check_lvgl_file_parsers.py, as the 8.4 step above does). Proves
+        # the sources on a 64-bit host, not an ESP32 build; it reads no dist.
         if: ${{ success() || failure() }}
         run: bash canary-local/emulator/test/glass_turn_lvgl9.sh

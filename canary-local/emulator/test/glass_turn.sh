@@ -16,7 +16,8 @@
 # frame; every one of those suites runs, and the script fails at its end if
 # any did. No emsdk: this proves the sources the dist is
 # built from, not the dist's bytes (the browser probe, onboard_probe.mjs,
-# reads those).
+# reads those). After the suites, check_lvgl_file_parsers.py reads the LVGL
+# objects they linked for the library's half of "no file reaches LVGL".
 #
 #   bash canary-local/emulator/test/glass_turn.sh [LVGL_DIR]
 #
@@ -192,6 +193,18 @@ splash_suite touch169 touch169 waveshare-esp32s3-touch-lcd169
 splash_suite amoled241 amoled241 waveshare-esp32s3-amoled241
 splash_suite nightlight nightlight waveshare-esp32c3-lcd147 -DCD_LEAN_BUILD=1
 splash_suite dash dash waveshare-esp32s3-lcd43
+
+# No file reaches LVGL, the library's half (the reviewed verdicts for its
+# file-parser advisories in scripts/check_firmware_advisories.py rest on it):
+# with the display's lv_conf.h the GIF decoder and every filesystem driver of
+# this release compile to nothing, and nothing in it registers a driver or
+# calls the font loader. The checker first proves each fact can fail, then
+# reads the LVGL objects every suite above linked. It runs here, after the
+# suites, because it needs a whole release: a checkout that cannot compile
+# has already stopped at its first compile (sweep A82's stand-in does).
+python3 "$HERE/check_lvgl_file_parsers.py" --self-test
+python3 "$HERE/check_lvgl_file_parsers.py" "$LVGL" "$OUT/lvgl" --flags "$LVGL_FLAGS"
+
 if ((${#splash_failed[@]})); then
   echo "glass_turn: the splash's tail FAILED in: ${splash_failed[*]}" >&2
   exit 1
