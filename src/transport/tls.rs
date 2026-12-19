@@ -21,6 +21,22 @@ use rumqttc::Transport;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+/// The crypto provider handed to every rustls configuration the kernel builds for
+/// itself: the API and break-glass listeners (`api-tls`) and the webhook listener
+/// (`adapter-webhook-tls`).
+///
+/// rustls can instead resolve a process-wide default from its own crate features,
+/// which works only while exactly one provider feature is enabled in the whole
+/// build graph. A dependency that enables the other one makes that resolution
+/// panic the first time a configuration is built, in a binary that compiled
+/// without a warning. Naming the provider keeps these listeners independent of
+/// what the rest of the graph turns on; rustls 0.23.49 deprecates the resolving
+/// constructors.
+#[cfg(any(feature = "api-tls", feature = "adapter-webhook-tls"))]
+pub(crate) fn tls_crypto_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 /// TLS backend selection for MQTT connections.
 ///
 /// Home Assistant uses classic TLS with rustls/OpenSSL. Our bridges maintain
