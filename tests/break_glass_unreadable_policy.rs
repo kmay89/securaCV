@@ -238,12 +238,18 @@ fn policy_set_refuses_over_an_unreadable_policy() {
 }
 
 /// stderr's lines with the UI stage's two progress lines taken out, after
-/// checking each appears exactly once: `==> {stage}` and `✔ {stage} (…)`,
-/// whose duration is wall-clock time and so is not pinned.
+/// checking each appears exactly once: `==> {stage}`, and the closing line
+/// that agrees with how the command ended, `✔ {stage} (…)` for exit 0 and
+/// `✖ {stage} failed (…)` for anything else. The duration is wall-clock
+/// time and so is not pinned.
 fn without_stage(out: &Output, stage: &str) -> Vec<String> {
     let stderr = String::from_utf8_lossy(&out.stderr);
     let start = format!("==> {stage}");
-    let done = format!("\u{2714} {stage} (");
+    let done = if out.status.success() {
+        format!("\u{2714} {stage} (")
+    } else {
+        format!("\u{2716} {stage} failed (")
+    };
     let mut starts = 0usize;
     let mut dones = 0usize;
     let mut rest = Vec::new();

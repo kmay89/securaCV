@@ -168,14 +168,15 @@ fn main() -> Result<()> {
         (None, None) => None,
     };
 
-    let conn = {
-        let _stage = ui.stage("Open database");
-        let conn = Connection::open(&args.db)?;
-        if let Some(ref key) = db_key {
-            conn.pragma_update(None, "key", format!("x'{}'", key))?;
-        }
-        conn
-    };
+    // Read-only, and never created (`open_keyed_read_only` says why): the
+    // run used to change the bytes of a copy it verified, and to leave an
+    // empty database behind at a mistyped path.
+    let conn = ui
+        .stage("Open database")
+        .end(verify_helpers::open_keyed_read_only(
+            &args.db,
+            db_key.as_deref(),
+        ))?;
 
     // Verifying key precedence: explicit hex > key file > device key seed >
     // the DB-stored device public key (resolved inside the runner).
@@ -265,8 +266,8 @@ fn main() -> Result<()> {
     };
 
     let report = {
-        let _stage = ui.stage("Verify sealed log");
-        run_full_verify_with_high_water_mark(
+        let stage = ui.stage("Verify sealed log");
+        let report = run_full_verify_with_high_water_mark(
             &conn,
             public_key_hex.as_deref(),
             pq_public_key_hex.as_deref(),
@@ -294,7 +295,10 @@ fn main() -> Result<()> {
                     }
                 }
             },
-        )?
+        )?;
+        // The pass ran; whether the log verified is the report's to say.
+        stage.finish(report.chain_valid);
+        report
     };
 
     if args.json {

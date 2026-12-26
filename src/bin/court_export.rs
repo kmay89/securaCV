@@ -974,39 +974,36 @@ fn main() -> Result<()> {
     let ui = ui::Ui::from_args(Some(&args.ui), is_tty, !stdout_is_tty);
 
     // ── 1. Read and VERIFY the bundle before anything is packaged ────────
-    let bundle_bytes = {
-        let _stage = ui.stage("Read export bundle");
+    let bundle_bytes = ui.stage("Read export bundle").end(
         std::fs::read(&args.bundle)
-            .map_err(|e| anyhow!("failed to read bundle {}: {}", args.bundle, e))?
-    };
+            .map_err(|e| anyhow!("failed to read bundle {}: {}", args.bundle, e)),
+    )?;
     let bundle_sha256: [u8; 32] = Sha256::digest(&bundle_bytes).into();
     let bundle: ExportBundle = serde_json::from_slice(&bundle_bytes)
         .map_err(|e| anyhow!("not an export bundle ({}): {}", args.bundle, e))?;
-    {
-        let _stage = ui.stage("Verify bundle");
-        verify_export_bundle(&bundle).map_err(|e| {
+    ui.stage("Verify bundle")
+        .end(verify_export_bundle(&bundle).map_err(|e| {
             anyhow!(
                 "the bundle does not verify ({}). A court kit must only ever package \
                  verified evidence — refusing.",
                 e
             )
-        })?;
-    }
+        }))?;
 
     // ── 2. Custody: the receipt must be a real row of this chain ─────────
-    let conn = {
-        let _stage = ui.stage("Open database");
-        open_db(&args)?
-    };
+    let conn = ui.stage("Open database").end(open_db(&args))?;
     let trusted_genesis = match (args.public_key.as_deref(), args.public_key_file.as_deref()) {
         (None, None) => None,
         (hex, file) => Some(verify_helpers::load_verifying_key(&conn, hex, file)?),
     };
     let identity_verified = trusted_genesis.is_some();
-    let (chain_position, chain_length, lineage_keys) = {
-        let _stage = ui.stage("Locate receipt in chain");
-        locate_receipt_in_chain(&conn, &bundle, trusted_genesis.as_ref())?
-    };
+    let (chain_position, chain_length, lineage_keys) =
+        ui.stage("Locate receipt in chain")
+            .end(locate_receipt_in_chain(
+                &conn,
+                &bundle,
+                trusted_genesis.as_ref(),
+            ))?;
     let bundle_file_name = Path::new(&args.bundle)
         .file_name()
         .and_then(|n| n.to_str())
@@ -1014,16 +1011,13 @@ fn main() -> Result<()> {
         .to_string();
     // The handoff sidecar: verified and copied when one sits beside the
     // bundle, generated otherwise — decided before the kit directory exists.
-    let (handoff_bytes, kit_handoff) = {
-        let _stage = ui.stage("Handoff sidecar");
-        kit_handoff(
-            &conn,
-            &args.bundle,
-            &bundle_bytes,
-            &bundle_file_name,
-            trusted_genesis.as_ref(),
-        )?
-    };
+    let (handoff_bytes, kit_handoff) = ui.stage("Handoff sidecar").end(kit_handoff(
+        &conn,
+        &args.bundle,
+        &bundle_bytes,
+        &bundle_file_name,
+        trusted_genesis.as_ref(),
+    ))?;
 
     // ── 3. Assemble the kit ──────────────────────────────────────────────
     // The output directory must be fresh: MANIFEST.json attests every file in
@@ -1065,12 +1059,14 @@ fn main() -> Result<()> {
         None
     };
 
-    let anchors = {
-        let _stage = ui.stage("Package anchor tokens");
-        package_anchors(&conn, kit, &bundle_sha256, &bundle.receipt_entry.entry_hash)?
-    };
+    let anchors = ui.stage("Package anchor tokens").end(package_anchors(
+        &conn,
+        kit,
+        &bundle_sha256,
+        &bundle.receipt_entry.entry_hash,
+    ))?;
     let clock = {
-        let _stage = ui.stage("Package clock-provenance records");
+        let stage = ui.stage("Package clock-provenance records");
         // The anchor rows again, for the lag arithmetic the custody record
         // renders (a read-only re-read; the table cannot be absent when any
         // anchor was packaged, and an empty list is fine otherwise).
@@ -1079,12 +1075,22 @@ fn main() -> Result<()> {
         } else {
             tsa::list_anchors(&conn)?
         };
-        package_clock_provenance(&conn, kit, &anchors, &anchor_records, &lineage_keys)?
+        stage.end(package_clock_provenance(
+            &conn,
+            kit,
+            &anchors,
+            &anchor_records,
+            &lineage_keys,
+        ))?
     };
-    let ots_anchors = {
-        let _stage = ui.stage("Package OpenTimestamps proofs");
-        package_ots_anchors(&conn, kit, &bundle_sha256, &bundle.receipt_entry.entry_hash)?
-    };
+    let ots_anchors = ui
+        .stage("Package OpenTimestamps proofs")
+        .end(package_ots_anchors(
+            &conn,
+            kit,
+            &bundle_sha256,
+            &bundle.receipt_entry.entry_hash,
+        ))?;
     let digest_anchors: Vec<&KitAnchor> = anchors
         .iter()
         .filter(|a| a.covers == Covers::BundleBytes)
@@ -1116,7 +1122,7 @@ fn main() -> Result<()> {
         .sum();
 
     {
-        let _stage = ui.stage("Write kit documents");
+        let stage = ui.stage("Write kit documents");
         write_readme(
             kit,
             &bundle_file_name,
@@ -1184,6 +1190,7 @@ fn main() -> Result<()> {
             receipt,
             &kit_handoff,
         )?;
+        stage.done();
     }
 
     println!("Court disclosure kit assembled: {}", kit.display());

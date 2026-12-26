@@ -166,14 +166,14 @@ fn main() -> Result<()> {
         (None, None) => None,
     };
 
-    let conn = {
-        let _stage = ui.stage("Open database");
-        let conn = Connection::open(&args.db)?;
-        if let Some(ref key) = db_key {
-            conn.pragma_update(None, "key", format!("x'{}'", key))?;
-        }
-        conn
-    };
+    // Read-only, and never created, as log_verify opens it
+    // (`open_keyed_read_only` says why).
+    let conn = ui
+        .stage("Open database")
+        .end(verify_helpers::open_keyed_read_only(
+            &args.db,
+            db_key.as_deref(),
+        ))?;
     let public_key_hex: Option<String> = match (&args.public_key, args.device_key_seed.as_deref()) {
         (Some(hex), _) => Some(hex.clone()),
         (None, Some(seed)) if args.public_key_file.is_none() => Some(hex::encode(
@@ -197,22 +197,20 @@ fn main() -> Result<()> {
     // taken as genesis and the lineage check refuses the run before any label
     // (the open decision in docs/db_key_rotation.md, "Verifier CLIs").
     let identity_anchored = public_key_hex.is_some() || args.public_key_file.is_some();
-    let verifying_key = {
-        let _stage = ui.stage("Load verifying key");
-        verify_helpers::load_verifying_key(
+    let verifying_key = ui
+        .stage("Load verifying key")
+        .end(verify_helpers::load_verifying_key(
             &conn,
             public_key_hex.as_deref(),
             args.public_key_file.as_deref(),
-        )?
-    };
-    let pq_verifying_key = {
-        let _stage = ui.stage("Load PQ verifying key (optional)");
-        verify_helpers::load_pq_verifying_key(
-            &conn,
-            args.pq_public_key.as_deref(),
-            args.pq_public_key_file.as_deref(),
-        )?
-    };
+        ))?;
+    let pq_verifying_key =
+        ui.stage("Load PQ verifying key (optional)")
+            .end(verify_helpers::load_pq_verifying_key(
+                &conn,
+                args.pq_public_key.as_deref(),
+                args.pq_public_key_file.as_deref(),
+            ))?;
 
     println!("export_verify: checking {}", args.bundle);
     println!();
@@ -223,7 +221,7 @@ fn main() -> Result<()> {
     // bundle re-signed under an attacker-chosen key can never pass.
     let mut verified_entry_hashes: Vec<[u8; 32]> = Vec::new();
     {
-        let _stage = ui.stage("Verify export receipts");
+        let stage = ui.stage("Verify export receipts");
         let lineage_keys = verify_helpers::lineage_verifying_keys(&conn, &verifying_key)?;
         let count = verify::verify_export_receipts_with(
             &conn,
@@ -242,14 +240,14 @@ fn main() -> Result<()> {
             },
         )?;
         println!("verified {} export receipt entries", count);
+        stage.done();
     }
     println!();
 
-    let bundle_bytes = {
-        let _stage = ui.stage("Read bundle");
+    let bundle_bytes = ui.stage("Read bundle").end(
         std::fs::read(&args.bundle)
-            .map_err(|e| anyhow!("failed to read bundle {}: {}", args.bundle, e))?
-    };
+            .map_err(|e| anyhow!("failed to read bundle {}: {}", args.bundle, e)),
+    )?;
 
     // The file is normally an ExportBundle as written by `export_events`
     // (artifact + signed receipt + keys). The bundle carries its own device
@@ -266,7 +264,7 @@ fn main() -> Result<()> {
     let (artifact_hash, bundle_entry_hash): ([u8; 32], Option<[u8; 32]>) =
         match serde_json::from_slice::<ExportBundle>(&bundle_bytes) {
             Ok(bundle) => {
-                let _stage = ui.stage("Verify bundle receipt + artifact binding");
+                let stage = ui.stage("Verify bundle receipt + artifact binding");
                 verify_export_bundle(&bundle)?;
                 if !verified_entry_hashes.contains(&bundle.receipt_entry.entry_hash) {
                     return Err(anyhow!(
@@ -306,6 +304,7 @@ fn main() -> Result<()> {
                          sidecar)"
                     );
                 }
+                stage.done();
                 (
                     bundle.receipt_entry.receipt.artifact_hash,
                     Some(bundle.receipt_entry.entry_hash),
@@ -318,8 +317,11 @@ fn main() -> Result<()> {
     }
 
     let found = {
-        let _stage = ui.stage("Match bundle hash");
-        bundle_hash_in_export_receipts(&conn, &artifact_hash)?
+        let stage = ui.stage("Match bundle hash");
+        let found = bundle_hash_in_export_receipts(&conn, &artifact_hash)?;
+        // The search ran; a hash that is in no receipt is the tamper verdict below.
+        stage.finish(found);
+        found
     };
     if !found {
         return Err(anyhow!("TAMPER: bundle hash not found in export receipts"));
@@ -328,7 +330,7 @@ fn main() -> Result<()> {
     #[cfg(feature = "c2pa-export")]
     if let Some(manifest_path) = &args.c2pa_manifest {
         use witness_kernel::c2pa_export;
-        let _stage = ui.stage("Verify C2PA sidecar");
+        let stage = ui.stage("Verify C2PA sidecar");
         let manifest_bytes = std::fs::read(manifest_path)
             .map_err(|e| anyhow!("failed to read C2PA manifest {}: {}", manifest_path, e))?;
         let anchor_pem = match (&args.c2pa_anchor, args.device_key_seed.as_deref()) {
@@ -425,6 +427,7 @@ fn main() -> Result<()> {
                  is not checked"
             );
         }
+        stage.done();
     }
 
     // Exit 0 on both paths, as log_verify: the label changes what the verdict

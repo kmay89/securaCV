@@ -645,20 +645,20 @@ pub fn run() -> Result<()> {
             ruleset_id,
             output_request,
         } => {
-            let _stage = ui.stage("Create unlock request");
+            let stage = ui.stage("Create unlock request");
             let context = crate::break_glass::OperatorContext::new(
                 &requested_by,
                 &reason,
                 case_ref.as_deref(),
                 requester_key.as_deref(),
             )?;
-            cmd_request(
+            stage.end(cmd_request(
                 &envelope,
                 &purpose,
                 context,
                 &ruleset_id,
                 output_request.as_deref(),
-            )
+            ))
         }
         Command::Approve {
             request,
@@ -668,15 +668,15 @@ pub fn run() -> Result<()> {
             passphrase_fd,
             output,
         } => {
-            let _stage = ui.stage("Sign approval");
-            cmd_approve(
+            let stage = ui.stage("Sign approval");
+            stage.end(cmd_approve(
                 request.as_deref(),
                 request_hash.as_deref(),
                 &trustee,
                 &signing_key,
                 passphrase_fd,
                 &output,
-            )
+            ))
         }
         Command::Authorize {
             request,
@@ -692,7 +692,7 @@ pub fn run() -> Result<()> {
             device_key_seed,
             output_token,
         } => {
-            let _stage = ui.stage("Authorize break-glass");
+            let stage = ui.stage("Authorize break-glass");
             let source = match request {
                 Some(path) => AuthorizeRequestSource::File(path),
                 None => AuthorizeRequestSource::Fields {
@@ -705,14 +705,14 @@ pub fn run() -> Result<()> {
                     requester_key,
                 },
             };
-            cmd_authorize(
+            stage.end(cmd_authorize(
                 source,
                 &approvals,
                 &db,
                 &ruleset_id,
                 &device_key_seed,
                 output_token.as_deref(),
-            )
+            ))
         }
         Command::Receipts {
             db,
@@ -722,14 +722,14 @@ pub fn run() -> Result<()> {
             db_key,
             verbose,
         } => {
-            let _stage = ui.stage("Verify receipts");
-            cmd_receipts(
+            let stage = ui.stage("Verify receipts");
+            stage.end(cmd_receipts(
                 &db,
                 public_key.as_deref(),
                 public_key_file.as_deref(),
                 DbKeySource::from_args(device_key_seed.as_deref(), db_key.as_deref()),
                 verbose,
-            )
+            ))
         }
         Command::Unseal {
             envelope,
@@ -741,8 +741,8 @@ pub fn run() -> Result<()> {
             device_key_seed,
             recipient,
         } => {
-            let _stage = ui.stage("Unseal envelope");
-            cmd_unseal(
+            let stage = ui.stage("Unseal envelope");
+            stage.end(cmd_unseal(
                 &envelope,
                 &token,
                 &db,
@@ -751,7 +751,7 @@ pub fn run() -> Result<()> {
                 &vault_path,
                 &output_dir,
                 &recipient,
-            )
+            ))
         }
         Command::Policy { command } => match command {
             PolicyCommand::Set {
@@ -763,8 +763,8 @@ pub fn run() -> Result<()> {
                 ruleset_id,
                 device_key_seed,
             } => {
-                let _stage = ui.stage("Set quorum policy");
-                cmd_policy_set(
+                let stage = ui.stage("Set quorum policy");
+                stage.end(cmd_policy_set(
                     threshold,
                     &trustees,
                     crypto_mode.as_deref(),
@@ -772,7 +772,7 @@ pub fn run() -> Result<()> {
                     &db,
                     &ruleset_id,
                     &device_key_seed,
-                )
+                ))
             }
             PolicyCommand::Propose {
                 threshold,
@@ -783,8 +783,8 @@ pub fn run() -> Result<()> {
                 ruleset_id,
                 device_key_seed,
             } => {
-                let _stage = ui.stage("Propose policy change");
-                cmd_policy_propose(
+                let stage = ui.stage("Propose policy change");
+                stage.end(cmd_policy_propose(
                     threshold,
                     &trustees,
                     crypto_mode.as_deref(),
@@ -792,7 +792,7 @@ pub fn run() -> Result<()> {
                     &db,
                     &ruleset_id,
                     &device_key_seed,
-                )
+                ))
             }
             PolicyCommand::Approve {
                 proposal,
@@ -801,19 +801,25 @@ pub fn run() -> Result<()> {
                 passphrase_fd,
                 output,
             } => {
-                let _stage = ui.stage("Approve policy change");
-                cmd_policy_change_approve(&proposal, &trustee, &signing_key, passphrase_fd, &output)
+                let stage = ui.stage("Approve policy change");
+                stage.end(cmd_policy_change_approve(
+                    &proposal,
+                    &trustee,
+                    &signing_key,
+                    passphrase_fd,
+                    &output,
+                ))
             }
             PolicyCommand::Show {
                 db,
                 device_key_seed,
                 db_key,
             } => {
-                let _stage = ui.stage("Show quorum policy");
-                cmd_policy_show(
+                let stage = ui.stage("Show quorum policy");
+                stage.end(cmd_policy_show(
                     &db,
                     DbKeySource::from_args(device_key_seed.as_deref(), db_key.as_deref()),
-                )
+                ))
             }
             PolicyCommand::History {
                 db,
@@ -822,13 +828,13 @@ pub fn run() -> Result<()> {
                 device_key_seed,
                 db_key,
             } => {
-                let _stage = ui.stage("Policy-change history");
-                cmd_policy_history(
+                let stage = ui.stage("Policy-change history");
+                stage.end(cmd_policy_history(
                     &db,
                     public_key.as_deref(),
                     public_key_file.as_deref(),
                     DbKeySource::from_args(device_key_seed.as_deref(), db_key.as_deref()),
-                )
+                ))
             }
         },
         Command::DbKey { device_key_seed } => cmd_db_key(&device_key_seed),
@@ -837,8 +843,8 @@ pub fn run() -> Result<()> {
             vault_path,
             device_key_seed,
         } => {
-            let _stage = ui.stage("Vault doctor");
-            cmd_doctor(&db, &vault_path, &device_key_seed)
+            let stage = ui.stage("Vault doctor");
+            stage.end(cmd_doctor(&db, &vault_path, &device_key_seed))
         }
         Command::RotateIdentity {
             db,
@@ -849,8 +855,8 @@ pub fn run() -> Result<()> {
             seed_file,
             rekey_db_to,
         } => {
-            let _stage = ui.stage("Rotate device identity");
-            cmd_rotate_identity(
+            let stage = ui.stage("Rotate device identity");
+            stage.end(cmd_rotate_identity(
                 &db,
                 &ruleset_id,
                 device_key_seed.as_deref(),
@@ -858,7 +864,7 @@ pub fn run() -> Result<()> {
                 new_seed.as_deref(),
                 seed_file.as_deref(),
                 rekey_db_to.as_deref(),
-            )
+            ))
         }
         Command::RekeyDb {
             db,
@@ -866,20 +872,20 @@ pub fn run() -> Result<()> {
             old_db_key,
             new_db_key_seed,
         } => {
-            let _stage = ui.stage("Re-key database");
-            cmd_rekey_db(
+            let stage = ui.stage("Re-key database");
+            stage.end(cmd_rekey_db(
                 &db,
                 old_device_key_seed.as_deref(),
                 old_db_key.as_deref(),
                 &new_db_key_seed,
-            )
+            ))
         }
         Command::Drill {
             threshold,
             trustees,
         } => {
-            let _stage = ui.stage("Break-glass drill");
-            cmd_drill(threshold, trustees)
+            let stage = ui.stage("Break-glass drill");
+            stage.end(cmd_drill(threshold, trustees))
         }
         Command::Init {
             threshold,
@@ -889,15 +895,15 @@ pub fn run() -> Result<()> {
             device_key_seed,
             draft,
         } => {
-            let _stage = ui.stage("Break-glass init");
-            cmd_init(
+            let stage = ui.stage("Break-glass init");
+            stage.end(cmd_init(
                 threshold,
                 trustees,
                 &db,
                 &ruleset_id,
                 &device_key_seed,
                 draft.as_deref(),
-            )
+            ))
         }
         Command::Custody { command } => super::custody_cli::run_custody(command),
         Command::Share { command } => super::custody_cli::run_share(command),
@@ -927,8 +933,8 @@ pub fn run() -> Result<()> {
                 device_key_seed,
                 draft,
             } => {
-                let _stage = ui.stage("Enroll trustee");
-                cmd_trustee_enroll(
+                let stage = ui.stage("Enroll trustee");
+                stage.end(cmd_trustee_enroll(
                     &id,
                     generate,
                     output.as_deref(),
@@ -937,7 +943,7 @@ pub fn run() -> Result<()> {
                     &ruleset_id,
                     &device_key_seed,
                     draft.as_deref(),
-                )
+                ))
             }
         },
     }
