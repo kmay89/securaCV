@@ -6,6 +6,11 @@
 //! the ledgers do not verify it writes the one-line alarm instead and exits
 //! 1. `check` re-derives a written file byte for byte from the database.
 //!
+//! What a run says of the receipts is the verify pass's own verdict and no
+//! more: `valid` when the device key was pinned with `--public-key`,
+//! `self-consistent; identity unverified` when it was not. Nothing here
+//! calls receipts "verified" on the second.
+//!
 //! No network code and no listener: the operator's own forwarder ships the
 //! files. Built only with the `audit-projection` feature.
 
@@ -18,12 +23,14 @@ use anyhow::{anyhow, Context, Result};
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use rusqlite::{Connection, OpenFlags};
 
-use witness_kernel::audit_projection::{self, parse_header, CheckOutcome, NamesMode, VerifyInputs};
+use witness_kernel::audit_projection::{
+    self, parse_header, CheckOutcome, NamesMode, VerifyInputs, VerifySummary,
+};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "audit_projection",
-    about = "Project the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON (read-only)"
+    about = "Project the device-signed receipt ledgers as FHIR R4-shaped AuditEvent NDJSON, after the verify pass (read-only)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -32,7 +39,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Verify the ledgers, then write FILE and FILE.header.json.
+    /// Run the verify pass, then write FILE and FILE.header.json.
     #[command(group(ArgGroup::new("names").required(true).args(["include_names", "omit_names"])))]
     Project {
         #[command(flatten)]
@@ -93,6 +100,26 @@ struct Source {
     /// Signed external high-water-mark to fail closed against
     #[arg(long, value_name = "PATH", env = "SECURACV_HWM_PATH")]
     high_water_mark: Option<String>,
+}
+
+/// What a matching `check` prints: the pass's own verdict, and what that
+/// verdict rests on. A run with no pinned key anchored on the key the
+/// database itself holds, so its match says the file agrees with a database
+/// that agrees with itself, and this line says so.
+fn match_line(file: &Path, verify: &VerifySummary) -> String {
+    let rests_on = if verify.identity_verified {
+        "signatures checked against the pinned device key"
+    } else {
+        "no device key was pinned, so the pass anchored on the database's own key: this \
+         shows the database agrees with itself, not whose it is; pin the key with \
+         --public-key"
+    };
+    format!(
+        "audit_projection check: {} re-derives byte for byte from the database's receipts; \
+         verify pass: {} ({rests_on})",
+        file.display(),
+        verify.verdict
+    )
 }
 
 fn header_path(file: &Path) -> PathBuf {
@@ -164,6 +191,9 @@ fn load_mark(source: &Source) -> Result<Option<witness_kernel::HighWaterMark>> {
     }
 }
 
+/// Write `bytes` to a new file at `path`. A file that was already there is
+/// never touched. A file this call made and could not finish is removed
+/// again, so a write that fails leaves nothing under the name.
 fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
@@ -175,9 +205,24 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
                 path.display()
             )
         })?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(err) = written {
+        take_back(path, "is incomplete");
+        return Err(anyhow::Error::new(err).context(format!("writing {}", path.display())));
+    }
     Ok(())
+}
+
+/// Remove a file this run made a moment ago and cannot stand behind, and
+/// say so if even that fails: the file is then the operator's to delete.
+fn take_back(path: &Path, why: &str) {
+    if let Err(err) = std::fs::remove_file(path) {
+        eprintln!(
+            "audit_projection: {} {why} and could not be removed ({err}): delete it",
+            path.display()
+        );
+    }
 }
 
 fn run(cli: Cli) -> Result<u8> {
@@ -224,8 +269,14 @@ fn run(cli: Cli) -> Result<u8> {
                 high_water_mark: mark.as_ref(),
             };
             let projection = audit_projection::run(&conn, &inputs, names, cursor.as_ref())?;
+            // The header goes last, so a file that has one is whole. A file
+            // whose header could not be written is half a run: this run made
+            // it, and takes it back.
             write_new(&out, &projection.ndjson)?;
-            write_new(&header_out, &projection.header)?;
+            if let Err(err) = write_new(&header_out, &projection.header) {
+                take_back(&out, "has no header");
+                return Err(err);
+            }
             if projection.alarm {
                 eprintln!(
                     "audit_projection: the ledgers did not verify; wrote the \
@@ -257,12 +308,8 @@ fn run(cli: Cli) -> Result<u8> {
                 high_water_mark: mark.as_ref(),
             };
             match audit_projection::check(&conn, &inputs, &ndjson, &header)? {
-                CheckOutcome::Match => {
-                    println!(
-                        "audit_projection check: {} re-derives byte for byte from the \
-                         database's verified receipts",
-                        input.display()
-                    );
+                CheckOutcome::Match(verify) => {
+                    println!("{}", match_line(&input, &verify));
                     Ok(0)
                 }
                 CheckOutcome::Mismatch(reason) => {

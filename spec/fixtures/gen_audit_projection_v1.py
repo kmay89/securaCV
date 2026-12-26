@@ -21,7 +21,15 @@ stop-ship, never a golden edit.
 
 --check regenerates in memory, compares bytes, names the first differing
 file and exits 1 on any difference. Exit 2 when the rows themselves fail the
-chain, signature or code-system checks.
+chain, signature or code-system checks, or when this model answers a corner
+record other than the table says.
+
+It also writes corners.json: records at the edge of the time rule, each a
+fixture row's own payload with one bucket rewritten, and whether a line for
+it carries a time. The answers are written by hand in corner_cases, from the
+spec. This model is held to them here, and the Rust projection is held to
+the same file by a unit test in src/audit_projection.rs, so the two cannot
+drift apart on a record the fixture database has no way to hold.
 """
 
 import argparse
@@ -233,10 +241,25 @@ def is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def bucket_of(v):
+# The kernel's minimum bucket (MIN_BUCKET_SIZE_S in src/lib.rs, 5 minutes),
+# and the last second an RFC 3339 instant can name (9999-12-31T23:59:59Z).
+MIN_BUCKET_SIZE_S = 300
+LAST_INSTANT_S = 253402300799
+
+
+def bucket_of(v, timed=True):
+    """A bucket's (start, size): a u64 and a u32, as the kernel's type reads
+    them. `timed` is the bucket a line's time comes from. It is held to the
+    kernel's minimum, so that no line carries a time finer than the kernel
+    would sign, and it has to end by the last instant with a four-digit
+    year. A bucket that is only read (the break-glass request bucket) is
+    held to neither."""
     need(isinstance(v, dict) and set(v) == BUCKET)
-    need(is_int(v["start_epoch_s"]) and v["start_epoch_s"] >= 0)
-    need(is_int(v["size_s"]) and 0 < v["size_s"] < 2**32)
+    need(is_int(v["start_epoch_s"]) and 0 <= v["start_epoch_s"] < 2**64)
+    need(is_int(v["size_s"]) and 0 <= v["size_s"] < 2**32)
+    if timed:
+        need(v["size_s"] >= MIN_BUCKET_SIZE_S)
+        need(v["start_epoch_s"] + v["size_s"] - 1 <= LAST_INSTANT_S)
     return v["start_epoch_s"], v["size_s"]
 
 
@@ -289,7 +312,7 @@ def read_record(table, payload):
         keys_within(v, BREAK_GLASS)
         bucket = bucket_of(v.get("time_bucket"))
         if v.get("request_bucket") is not None:
-            bucket_of(v["request_bucket"])
+            bucket_of(v["request_bucket"], timed=False)
         ctx = operator_of(v.get("context"))
         need(isinstance(v.get("trustees_used"), list) and all(isinstance(t, str) for t in v["trustees_used"]))
         out = v.get("outcome")
@@ -578,6 +601,102 @@ def check_codes(files, defined):
     return failures
 
 
+# ---------------------------------------------------------------------------
+# The corner records: one table, answered alike by both implementations.
+# ---------------------------------------------------------------------------
+
+def bucket_literal(member, start, size, extra=""):
+    return '"%s":{"start_epoch_s":%s,"size_s":%s%s}' % (member, start, size, extra)
+
+
+def corner_cases(rows):
+    """(name, table, payload, recognized) for records at the edge of the time
+    rule (spec section 5). Each payload is a fixture row's own with one
+    bucket rewritten in place, so it is whole in every other respect.
+    `recognized` is whether the record's line carries a time, and is written
+    here by hand from the spec: neither implementation computes it."""
+    def first(table):
+        return rows["ledgers"][table][0]["payload_json"]
+
+    def rewrite(payload, member, start="same", size=600, extra=""):
+        v = json.loads(payload)[member]
+        old = bucket_literal(member, v["start_epoch_s"], v["size_s"])
+        if payload.count(old) != 1:
+            raise AssertionError("%s is not written once in the row" % old)
+        if start == "same":
+            start = v["start_epoch_s"]
+        return payload.replace(old, bucket_literal(member, start, size, extra))
+
+    export, grant = "export_receipts", "break_glass_receipts"
+    policy, clock = "policy_change_history", "clock_provenance"
+    return [
+        # The bucket a line's time comes from.
+        ("export: as the kernel wrote it", export, first(export), True),
+        ("export: the kernel's minimum bucket", export,
+         rewrite(first(export), "time_bucket", size=MIN_BUCKET_SIZE_S), True),
+        ("export: one second under the minimum", export,
+         rewrite(first(export), "time_bucket", size=MIN_BUCKET_SIZE_S - 1), False),
+        ("export: a one-minute bucket", export, rewrite(first(export), "time_bucket", size=60), False),
+        ("export: a one-second bucket", export, rewrite(first(export), "time_bucket", size=1), False),
+        ("export: a bucket of no extent", export, rewrite(first(export), "time_bucket", size=0), False),
+        ("export: a bucket that ends on the last instant", export,
+         rewrite(first(export), "time_bucket", start=LAST_INSTANT_S - 599), True),
+        ("export: a bucket that ends one second after it", export,
+         rewrite(first(export), "time_bucket", start=LAST_INSTANT_S - 598), False),
+        ("export: a start past what a u64 holds", export,
+         rewrite(first(export), "time_bucket", start=2**64), False),
+        ("export: a size past what a u32 holds", export,
+         rewrite(first(export), "time_bucket", size=2**32), False),
+        ("export: a start before the epoch", export, rewrite(first(export), "time_bucket", start=-1), False),
+        ("export: a size that is not a whole number", export,
+         rewrite(first(export), "time_bucket", size="600.5"), False),
+        ("export: a bucket with a third member", export,
+         rewrite(first(export), "time_bucket", extra=',"precise_s":1'), False),
+        ("break-glass: as the kernel wrote it", grant, first(grant), True),
+        ("break-glass: a one-second bucket", grant, rewrite(first(grant), "time_bucket", size=1), False),
+        ("policy change: as the kernel wrote it", policy, first(policy), True),
+        ("policy change: a one-second bucket", policy, rewrite(first(policy), "time_bucket", size=1), False),
+        ("clock provenance: as the kernel wrote it", clock, first(clock), True),
+        ("clock provenance: a one-second bucket", clock, rewrite(first(clock), "time_bucket", size=1), False),
+        # The break-glass request bucket: read, never written to a line, so
+        # its extent decides nothing. Its shape still does.
+        ("break-glass: a request bucket of no extent", grant,
+         rewrite(first(grant), "request_bucket", size=0), True),
+        ("break-glass: a one-second request bucket", grant,
+         rewrite(first(grant), "request_bucket", size=1), True),
+        ("break-glass: a request bucket with a third member", grant,
+         rewrite(first(grant), "request_bucket", extra=',"precise_s":1'), False),
+    ]
+
+
+def corners_file(cases):
+    table = {
+        "comment": "Written by gen_audit_projection_v1.py from rows.json: records at the edge of the "
+                   "time rule (spec/audit_projection_v1.md section 5), each a fixture row's payload with "
+                   "one bucket rewritten. `recognized` is whether the record's line carries a time. Read "
+                   "by the generator and by a unit test in src/audit_projection.rs; both must agree with "
+                   "every answer. Unsigned on purpose: the rule is applied to a payload before a line is "
+                   "written.",
+        "cases": [{"name": name, "table": table, "payload": payload, "recognized": recognized}
+                  for name, table, payload, recognized in cases],
+    }
+    return (json.dumps(table, indent=1, ensure_ascii=False) + "\n").encode()
+
+
+def check_corners(cases):
+    failures = []
+    for name, table, payload, recognized in cases:
+        try:
+            read_record(table, payload)
+            answer = True
+        except Unrecognized:
+            answer = False
+        if answer != recognized:
+            failures.append("corner %r: this model says recognized=%s, the table says %s"
+                            % (name, answer, recognized))
+    return failures
+
+
 def render():
     with open(os.path.join(DIR, "rows.json"), encoding="utf-8") as fh:
         rows = json.load(fh)
@@ -590,6 +709,9 @@ def render():
     files["alarm.ndjson"], files["alarm.ndjson.header.json"] = alarm(
         rows["cases"]["alarm"]["verify"], "include")
     failures += check_codes(files, code_systems())
+    cases = corner_cases(rows)
+    failures += check_corners(cases)
+    files["corners.json"] = corners_file(cases)
     return files, failures
 
 
@@ -600,7 +722,7 @@ def main():
     files, failures = render()
     if failures:
         for f in failures:
-            print("rows check FAILED: %s" % f, file=sys.stderr)
+            print("fixture check FAILED: %s" % f, file=sys.stderr)
         return 2
     if args.check:
         for name in sorted(files):
