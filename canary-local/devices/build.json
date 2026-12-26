@@ -7,7 +7,7 @@
  },
  "pricing": {
   "source": "docs/hardware/pricing.json",
-  "as_of": "2026-12-18T15:44:02Z",
+  "as_of": "2026-12-26T15:40:21Z",
   "note": "Nightly distributor snapshot (scripts/bom_pricing.py); rows without a live match keep the CSV's indicative price."
  },
  "devices": {
@@ -28,7 +28,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 15.9,
-       "stock": 63,
+       "stock": null,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/102010469/16652896"
       }
@@ -70,7 +70,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 2.33,
-       "stock": 10325,
+       "stock": 10308,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CPT-9019S-SMT-TR/6012432"
       }
@@ -85,13 +85,7 @@
       "mfr": "onsemi",
       "usd": 0.1,
       "notes": "Magnetic buzzers draw 30-50mA and are moisture-susceptible; not needed for the recommended piezo BZ1",
-      "orderable": true,
-      "live": {
-       "unit_usd": 0.16,
-       "stock": 182119,
-       "src": "digikey",
-       "url": "https://www.digikey.com/en/products/detail/diotec-semiconductor/2N7002/13163336"
-      }
+      "orderable": true
      },
      {
       "ref": "Dfb1",
@@ -106,7 +100,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 364696,
+       "stock": 345361,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/onsemi/1N4148/458603"
       }
@@ -154,7 +148,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 605950,
+       "stock": 576928,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/RC0805FR-07330RL/727866"
       }
@@ -172,7 +166,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 3502749,
+       "stock": 3127842,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/samsung-electro-mechanics/CL21B104KBCNNNC/3886661"
       }
@@ -189,8 +183,8 @@
       "notes": "TAMPER_PIN_DEFAULT=GPIO4 (D3), INPUT_PULLUP; TAMPER_ACTIVE LOW = enclosure open (the NC reed is held open by MAG1 while the lid is on). FIRMWARE: read and narrated as the enclosure tamper kind when built with FEATURE_TAMPER_GPIO=1 - off in shipped builds until the pin is bench-validated. GPIO4 shared with the canary build's touch default (see build plan 5.1). Hermetic glass = wide-temp, near-zero idle current",
       "orderable": true,
       "live": {
-       "unit_usd": 3.76,
-       "stock": 13630,
+       "unit_usd": 3.55,
+       "stock": 13600,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/littelfuse-inc/59140-1-S-02-A/2650435"
       }
@@ -238,7 +232,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.35,
-       "stock": 43647,
+       "stock": 41617,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/aratas-formerly-omron-components/B3F-1000/33150"
       }
@@ -280,7 +274,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 74230,
+       "stock": 49140,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/RC0805FR-071KL/727444"
       }
@@ -364,7 +358,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 26.29,
-       "stock": 131,
+       "stock": 135,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/hammond-manufacturing/1554F2GYCL/2359947"
       }
@@ -535,8 +529,8 @@
     "required_usd": 25.99,
     "full_usd": 103.98,
     "required_usd_live": 27.9,
-    "full_usd_live": 118.53,
-    "pricing_as_of": "2026-12-18T15:44:02Z",
+    "full_usd_live": 118.26,
+    "pricing_as_of": "2026-12-26T15:40:21Z",
     "recipes": [
      {
       "label": "Required-only",
@@ -943,7 +937,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 15.99,
-       "stock": 36,
+       "stock": 7,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/101021112/22469630"
       }
@@ -961,7 +955,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 2.0,
-       "stock": 263,
+       "stock": 176,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/110990210/5482570"
       }
@@ -1003,7 +997,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 605950,
+       "stock": 576928,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/RC0805FR-07330RL/727866"
       }
@@ -1021,7 +1015,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 3502749,
+       "stock": 3127842,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/samsung-electro-mechanics/CL21B104KBCNNNC/3886661"
       }
@@ -1039,7 +1033,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.35,
-       "stock": 43647,
+       "stock": 41617,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/aratas-formerly-omron-components/B3F-1000/33150"
       }
@@ -1057,7 +1051,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 2.33,
-       "stock": 10325,
+       "stock": 10308,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CPT-9019S-SMT-TR/6012432"
       }
@@ -1087,7 +1081,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 26.29,
-       "stock": 131,
+       "stock": 135,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/hammond-manufacturing/1554F2GYCL/2359947"
       }
@@ -1248,8 +1242,8 @@
       "notes": "Doorbell glow: collector to BTN2 LED -, emitter to GND, base from XIAO D2 through R3. Any small NPN (BC547, 2N2222, MMBT3904) works at the ring's ~10-20 mA",
       "orderable": true,
       "live": {
-       "unit_usd": 0.29,
-       "stock": 252072,
+       "unit_usd": 0.31,
+       "stock": 247280,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/onsemi/2N3904BU/1413"
       }
@@ -1267,7 +1261,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 123017,
+       "stock": 119148,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-1K/96"
       }
@@ -1285,7 +1279,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 134426,
+       "stock": 132606,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-10K/338"
       }
@@ -1303,7 +1297,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 123017,
+       "stock": 119148,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-1K/96"
       }
@@ -1321,7 +1315,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 3502749,
+       "stock": 3127842,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/samsung-electro-mechanics/CL21B104KBCNNNC/3886661"
       }
@@ -1447,7 +1441,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 123017,
+       "stock": 119148,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-1K/96"
       }
@@ -1465,7 +1459,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 724,
+       "stock": 582,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/samsung-electro-mechanics/CL21B223KBANNNC/3886739"
       }
@@ -1501,7 +1495,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 134426,
+       "stock": 132606,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-10K/338"
       }
@@ -1519,7 +1513,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 0.1,
-       "stock": 27044,
+       "stock": 25294,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/yageo/CFR-25JB-52-2K2/666"
       }
@@ -1564,8 +1558,8 @@
     "required_usd": 28.69,
     "full_usd": 97.5,
     "required_usd_live": 29.49,
-    "full_usd_live": 110.48,
-    "pricing_as_of": "2026-12-18T15:44:02Z",
+    "full_usd_live": 110.5,
+    "pricing_as_of": "2026-12-26T15:40:21Z",
     "recipes": [
      {
       "label": "Required-only",
@@ -2190,8 +2184,8 @@
       "notes": "Enclosure-level tamper for the printed radome; wire to a free GPIO. FIRMWARE: no FEATURE_TAMPER flag in canary-sense yet — the P0 tamper signal is BH1750 lights-out corroboration (design doc §tamper enrichment)",
       "orderable": true,
       "live": {
-       "unit_usd": 3.76,
-       "stock": 13630,
+       "unit_usd": 3.55,
+       "stock": 13600,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/littelfuse-inc/59140-1-S-02-A/2650435"
       }
@@ -2332,8 +2326,8 @@
     "required_usd": 36.4,
     "full_usd": 43.45,
     "required_usd_live": 36.4,
-    "full_usd_live": 45.41,
-    "pricing_as_of": "2026-12-18T15:44:02Z",
+    "full_usd_live": 45.2,
+    "pricing_as_of": "2026-12-26T15:40:21Z",
     "recipes": [
      {
       "label": "Required-only",
@@ -2534,7 +2528,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 7.49,
-       "stock": 5949,
+       "stock": 5486,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/113991114/19285530"
       }
@@ -2552,7 +2546,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 18.0,
-       "stock": 31,
+       "stock": 23,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/104030087/18724505"
       }
@@ -2606,7 +2600,7 @@
       "orderable": true,
       "live": {
        "unit_usd": 2.33,
-       "stock": 10325,
+       "stock": 10308,
        "src": "digikey",
        "url": "https://www.digikey.com/en/products/detail/same-sky-formerly-cui-devices/CPT-9019S-SMT-TR/6012432"
       }
@@ -2640,7 +2634,7 @@
     "full_usd": 42.24,
     "required_usd_live": 34.99,
     "full_usd_live": 44.57,
-    "pricing_as_of": "2026-12-18T15:44:02Z"
+    "pricing_as_of": "2026-12-26T15:40:21Z"
    },
    "assembly": {
     "source": "docs/hardware/enclosure/README.md §Assembly",
@@ -2747,7 +2741,7 @@
     "full_usd": 45.8,
     "required_usd_live": 42.5,
     "full_usd_live": 45.8,
-    "pricing_as_of": "2026-12-18T15:44:02Z"
+    "pricing_as_of": "2026-12-26T15:40:21Z"
    },
    "assembly": {
     "source": "docs/hardware/enclosure/README.md §Assembly",

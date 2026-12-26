@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/bom_pricing.py",
- "as_of": "2026-12-18T15:44:02Z",
+ "as_of": "2026-12-26T15:40:21Z",
  "note": "Nightly distributor snapshot; provenance marks which rows are distributor-verified vs csv-seed.",
  "sources": {
   "csv": "docs/hardware/bom_*.csv (design intent + indicative seed prices)",
@@ -15,7 +15,7 @@
    "seed_usd": 15.99,
    "unit_usd": 15.99,
    "provenance": "digikey",
-   "stock": 36,
+   "stock": 7,
    "lifecycle": "Active",
    "sku": {
     "digikey": "1597-101021112-ND"
@@ -38,7 +38,7 @@
    "seed_usd": 13.99,
    "unit_usd": 15.9,
    "provenance": "digikey",
-   "stock": 63,
+   "stock": null,
    "lifecycle": "Active",
    "sku": {
     "mouser": "713-102010469",
@@ -62,7 +62,7 @@
    "seed_usd": 18.0,
    "unit_usd": 18.0,
    "provenance": "digikey",
-   "stock": 31,
+   "stock": 23,
    "lifecycle": "Active",
    "sku": {
     "digikey": "1597-104030087-ND"
@@ -85,7 +85,7 @@
    "seed_usd": 1.2,
    "unit_usd": 2.0,
    "provenance": "digikey",
-   "stock": 263,
+   "stock": 176,
    "lifecycle": "Active",
    "sku": {
     "mouser": "713-110990210",
@@ -109,7 +109,7 @@
    "seed_usd": 7.49,
    "unit_usd": 7.49,
    "provenance": "digikey",
-   "stock": 5949,
+   "stock": 5486,
    "lifecycle": "Active",
    "sku": {
     "digikey": "1597-113991114-ND"
@@ -148,7 +148,7 @@
    "seed_usd": 18.0,
    "unit_usd": 26.29,
    "provenance": "digikey",
-   "stock": 131,
+   "stock": 135,
    "lifecycle": "Active",
    "sku": {
     "mouser": "546-1554F2GYCL",
@@ -197,7 +197,7 @@
    "seed_usd": 0.05,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 364696,
+   "stock": 345361,
    "lifecycle": "Active",
    "sku": {
     "mouser": "512-1N4148",
@@ -252,9 +252,9 @@
    "desc": "NPN transistor 2N3904, TO-92 (glow ring low-side switch)",
    "sourcing": "orderable",
    "seed_usd": 0.1,
-   "unit_usd": 0.29,
+   "unit_usd": 0.31,
    "provenance": "digikey",
-   "stock": 252072,
+   "stock": 247280,
    "lifecycle": "Active",
    "sku": {
     "mouser": "512-2N3904BU",
@@ -263,39 +263,39 @@
    "breaks": [
     {
      "qty": 1,
-     "usd": 0.29
+     "usd": 0.31
     },
     {
      "qty": 10,
-     "usd": 0.179
+     "usd": 0.189
     },
     {
      "qty": 100,
-     "usd": 0.1113
+     "usd": 0.118
     },
     {
      "qty": 500,
-     "usd": 0.0819
+     "usd": 0.08682
     },
     {
      "qty": 1000,
-     "usd": 0.07237
+     "usd": 0.07672
     },
     {
      "qty": 2000,
-     "usd": 0.06434
+     "usd": 0.0682
     },
     {
      "qty": 5000,
-     "usd": 0.05562
+     "usd": 0.05896
     },
     {
      "qty": 10000,
-     "usd": 0.05022
+     "usd": 0.05323
     },
     {
      "qty": 50000,
-     "usd": 0.04075
+     "usd": 0.0432
     }
    ],
    "url": "https://www.digikey.com/en/products/detail/onsemi/2N3904BU/1413",
@@ -308,38 +308,17 @@
    "desc": "N-channel MOSFET (only needed for MAGNETIC buzzers)",
    "sourcing": "orderable",
    "seed_usd": 0.1,
-   "unit_usd": 0.16,
-   "provenance": "digikey",
-   "stock": 182119,
-   "lifecycle": "Active",
+   "unit_usd": 0.1,
+   "provenance": "csv-seed",
+   "stock": null,
+   "lifecycle": null,
    "sku": {
     "mouser": "512-2N7002LT1G",
-    "digikey": "4878-2N7002CT-ND",
+    "digikey": "2N7002LT1GOSCT-ND",
     "lcsc": "C8545"
    },
-   "breaks": [
-    {
-     "qty": 1,
-     "usd": 0.16
-    },
-    {
-     "qty": 10,
-     "usd": 0.1
-    },
-    {
-     "qty": 50,
-     "usd": 0.071
-    },
-    {
-     "qty": 100,
-     "usd": 0.0615
-    },
-    {
-     "qty": 500,
-     "usd": 0.04458
-    }
-   ],
-   "url": "https://www.digikey.com/en/products/detail/diotec-semiconductor/2N7002/13163336",
+   "breaks": [],
+   "url": null,
    "boms": [
     "bom_canary_wap.csv"
    ]
@@ -381,9 +360,9 @@
    "desc": "Reed switch, SPST normally-closed (tamper), hermetic glass",
    "sourcing": "orderable",
    "seed_usd": 1.8,
-   "unit_usd": 3.76,
+   "unit_usd": 3.55,
    "provenance": "digikey",
-   "stock": 13630,
+   "stock": 13600,
    "lifecycle": "Active",
    "sku": {
     "digikey": "HE573-ND"
@@ -391,35 +370,35 @@
    "breaks": [
     {
      "qty": 1,
-     "usd": 3.76
+     "usd": 3.55
     },
     {
      "qty": 5,
-     "usd": 3.366
+     "usd": 3.176
     },
     {
      "qty": 10,
-     "usd": 3.22
+     "usd": 3.038
     },
     {
      "qty": 25,
-     "usd": 3.0452
+     "usd": 2.8728
     },
     {
      "qty": 50,
-     "usd": 2.9258
+     "usd": 2.7602
     },
     {
      "qty": 100,
-     "usd": 2.8165
+     "usd": 2.657
     },
     {
      "qty": 500,
-     "usd": 2.59634
+     "usd": 2.44936
     },
     {
      "qty": 1000,
-     "usd": 2.51436
+     "usd": 2.37203
     }
    ],
    "url": "https://www.digikey.com/en/products/detail/littelfuse-inc/59140-1-S-02-A/2650435",
@@ -551,7 +530,7 @@
    "seed_usd": 0.12,
    "unit_usd": 0.35,
    "provenance": "digikey",
-   "stock": 43647,
+   "stock": 41617,
    "lifecycle": "Active",
    "sku": {
     "mouser": "653-B3F-1000",
@@ -609,7 +588,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 134426,
+   "stock": 132606,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-10K",
@@ -665,7 +644,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 123017,
+   "stock": 119148,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-1K",
@@ -721,7 +700,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 27044,
+   "stock": 25294,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-CFR-25JB-52-2K2",
@@ -793,7 +772,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 3502749,
+   "stock": 3127842,
    "lifecycle": "Active",
    "sku": {
     "lcsc": "C49678",
@@ -874,7 +853,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 724,
+   "stock": 582,
    "lifecycle": "Active",
    "sku": {
     "lcsc": "C1804",
@@ -914,7 +893,7 @@
    "seed_usd": 0.55,
    "unit_usd": 2.33,
    "provenance": "digikey",
-   "stock": 10325,
+   "stock": 10308,
    "lifecycle": "Active",
    "sku": {
     "mouser": "490-CPT-9019S-SMT-TR",
@@ -1791,7 +1770,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 74230,
+   "stock": 49140,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-RC0805FR-071KL",
@@ -1844,7 +1823,7 @@
    "seed_usd": 0.02,
    "unit_usd": 0.1,
    "provenance": "digikey",
-   "stock": 605950,
+   "stock": 576928,
    "lifecycle": "Active",
    "sku": {
     "mouser": "603-RC0805FR-07330RL",
