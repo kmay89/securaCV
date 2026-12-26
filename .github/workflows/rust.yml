@@ -28,6 +28,11 @@ on:
       # compares the Rust code against the fixture the stdlib-only generator writes.
       - 'spec/fixtures/gen_threshold_custody_v1.py'
       - 'spec/fixtures/threshold_custody_v1.json'
+      # The SIEM projection's goldens: tests/audit_projection.rs compares the
+      # Rust projection with what the stdlib-only reference model writes.
+      - 'spec/fixtures/gen_audit_projection_v1.py'
+      - 'spec/fixtures/audit_projection_v1/**'
+      - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
       - 'fuzz/seeds/custody_*/**'
@@ -62,6 +67,11 @@ on:
       # compares the Rust code against the fixture the stdlib-only generator writes.
       - 'spec/fixtures/gen_threshold_custody_v1.py'
       - 'spec/fixtures/threshold_custody_v1.json'
+      # The SIEM projection's goldens: tests/audit_projection.rs compares the
+      # Rust projection with what the stdlib-only reference model writes.
+      - 'spec/fixtures/gen_audit_projection_v1.py'
+      - 'spec/fixtures/audit_projection_v1/**'
+      - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
       - 'fuzz/seeds/custody_*/**'
@@ -125,6 +135,8 @@ jobs:
       run: cargo build --verbose
     - name: Custody KAT fixture is current (stdlib-only Python generator)
       run: python3 -I spec/fixtures/gen_threshold_custody_v1.py --check
+    - name: SIEM projection goldens are current (stdlib-only reference model)
+      run: python3 -I spec/fixtures/gen_audit_projection_v1.py --check
     - name: Run tests
       run: cargo test --verbose
     - name: Compile-fail wording, on the compiler that wrote the snapshots
@@ -154,6 +166,17 @@ jobs:
     # behavior, same rationale as the adapter job.
     - name: Test with C2PA export feature
       run: cargo test --features c2pa-export
+    # The SIEM projection: its goldens, the alarm's exit status and the
+    # source test (no insertion-time column, no clock or network call) only
+    # compile with the feature, so they run here.
+    - name: Clippy (audit-projection)
+      run: cargo clippy --all-targets --features audit-projection -- -D warnings
+    - name: Test with the audit-projection feature
+      run: cargo test --features audit-projection --test audit_projection
+    - name: Test with the audit-projection feature (unit)
+      # Quoted: the trailing `::` in the test filter would otherwise read as
+      # a YAML mapping value and make this workflow unparseable.
+      run: "cargo test --features audit-projection --lib audit_projection::"
 
   # Every benchmark in tests/bench_harness.rs is #[ignore], so build's "Run
   # tests" only compiles them. This job runs them once, in release, and keeps

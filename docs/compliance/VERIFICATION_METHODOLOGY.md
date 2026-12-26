@@ -140,10 +140,21 @@ pull request lands (`spec/quorum_unseal_v2.md` §4):
 
 ## 10. The SIEM projection
 
-Designed (item 7 CP2, [`SIEM_PROJECTION.md`](SIEM_PROJECTION.md)): an
-`audit_projection check` that re-derives a projection byte for byte from the
-database, and a per-line signature recipe. This section becomes the
-procedure when CP2 lands.
+Built (item 7 CP2, [`SIEM_PROJECTION.md`](SIEM_PROJECTION.md), behind the
+off-by-default `audit-projection` feature). To check a projection file the
+operator shipped:
+
+1. `audit_projection check --db witness.db --public-key <pinned genesis key>
+   --in FILE.ndjson`. It checks the file's sha256 against
+   `FILE.ndjson.header.json`, runs the full verify pass, re-derives every line
+   byte for byte from the verified receipts and compares the header. Exit 0
+   is a match; exit 1 names the first difference.
+2. Without the database, a line shows only that the device signed its entry
+   hash: compute `sha256(u32le(len(domain)) || domain || entry_hash)` from
+   the line's `signing-domain` detail and its `receipt-entry-hash`
+   identifier, and verify the `ed25519-signature` detail over it with the
+   header's `lineage[lineage-index].public_key`. The line's other fields are
+   not covered by that signature; step 1 is the only check of them.
 
 ## 11. What no step can show
 

@@ -1,0 +1,82 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "securacv-verify-failure",
+  "url": "https://securacv.invalid/fhir/CodeSystem/securacv-verify-failure",
+  "version": "1",
+  "name": "SecuracvVerifyFailure",
+  "title": "SecuraCV verify failure kind",
+  "status": "draft",
+  "experimental": true,
+  "publisher": "SecuraCV",
+  "description": "The closed kind of verification failure the alarm line reports. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 13,
+  "concept": [
+    {
+      "code": "prev-hash-mismatch",
+      "display": "Previous-hash mismatch",
+      "definition": "A row's prev_hash does not link to the row before it."
+    },
+    {
+      "code": "entry-hash-mismatch",
+      "display": "Entry-hash mismatch",
+      "definition": "A row's entry hash is not the hash of its previous hash and payload."
+    },
+    {
+      "code": "signature-mismatch",
+      "display": "Signature mismatch",
+      "definition": "A device signature does not verify."
+    },
+    {
+      "code": "key-rotation-invalid",
+      "display": "Key rotation invalid",
+      "definition": "The device key lineage does not validate."
+    },
+    {
+      "code": "checkpoint-invalid",
+      "display": "Checkpoint invalid",
+      "definition": "A retention checkpoint does not verify."
+    },
+    {
+      "code": "approvals-commitment-mismatch",
+      "display": "Approvals commitment mismatch",
+      "definition": "The stored approvals do not match the signed commitment."
+    },
+    {
+      "code": "policy-violation",
+      "display": "Policy violation",
+      "definition": "A receipt breaks the quorum policy of its era."
+    },
+    {
+      "code": "untrusted-signer",
+      "display": "Untrusted signer",
+      "definition": "A signer is not part of the genesis-anchored key lineage."
+    },
+    {
+      "code": "high-water-regression",
+      "display": "High-water regression",
+      "definition": "The live log is behind the signed external high-water-mark."
+    },
+    {
+      "code": "anchor-regression",
+      "display": "Anchor regression",
+      "definition": "An anchor covers a ledger head that is no longer in that ledger's history."
+    },
+    {
+      "code": "token-redemption",
+      "display": "Token redemption",
+      "definition": "The receipt chain's record of token redemptions is inconsistent."
+    },
+    {
+      "code": "export-authorization",
+      "display": "Export authorization",
+      "definition": "An export receipt's link to the grant that authorized it does not hold."
+    },
+    {
+      "code": "unclassified",
+      "display": "Unclassified",
+      "definition": "The verify pass failed without a structured failure kind (for example, the database could not be read)."
+    }
+  ]
+}

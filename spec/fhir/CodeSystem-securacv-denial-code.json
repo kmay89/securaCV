@@ -1,0 +1,42 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "securacv-denial-code",
+  "url": "https://securacv.invalid/fhir/CodeSystem/securacv-denial-code",
+  "version": "1",
+  "name": "SecuracvDenialCode",
+  "title": "SecuraCV break-glass denial code",
+  "status": "draft",
+  "experimental": true,
+  "publisher": "SecuraCV",
+  "description": "The closed code a break-glass denial's reason maps to, by prefix. The reason text itself is never projected. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 5,
+  "concept": [
+    {
+      "code": "approval-count-exceeded",
+      "display": "Approval count exceeded",
+      "definition": "More approvals were presented than the kernel examines."
+    },
+    {
+      "code": "request-window-expired",
+      "display": "Request window expired",
+      "definition": "The request was opened in an earlier bucket than the one it was authorized in."
+    },
+    {
+      "code": "unrecognized-trustee",
+      "display": "Unrecognized trustee",
+      "definition": "An approval named a trustee the quorum policy does not hold."
+    },
+    {
+      "code": "insufficient-approvals",
+      "display": "Insufficient approvals",
+      "definition": "Fewer valid distinct trustee approvals than the threshold."
+    },
+    {
+      "code": "other",
+      "display": "Other",
+      "definition": "Any other denial reason."
+    }
+  ]
+}

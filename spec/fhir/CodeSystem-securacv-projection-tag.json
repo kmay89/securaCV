@@ -1,0 +1,27 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "securacv-projection-tag",
+  "url": "https://securacv.invalid/fhir/CodeSystem/securacv-projection-tag",
+  "version": "1",
+  "name": "SecuracvProjectionTag",
+  "title": "SecuraCV projection tag",
+  "status": "draft",
+  "experimental": true,
+  "publisher": "SecuraCV",
+  "description": "Says whether an AuditEvent line was derived from a device-signed receipt or written by the projection tool itself. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 2,
+  "concept": [
+    {
+      "code": "derived-from-signed-receipt",
+      "display": "Derived from a signed receipt",
+      "definition": "The line reshapes one device-signed receipt row; the receipt is the record and the line adds no authority."
+    },
+    {
+      "code": "projection-alarm",
+      "display": "Projection alarm",
+      "definition": "The line was written by the projection tool, not derived from a receipt: the source ledgers did not verify."
+    }
+  ]
+}
