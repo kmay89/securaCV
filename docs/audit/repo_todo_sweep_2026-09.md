@@ -4374,6 +4374,22 @@ so — see D2 below.)
   `spec/audit_projection_v1.md` and its goldens. From the code. Found by
   the review of #2080 (2026-12-26).
 
+- [ ] **A160 [code] The apps' fleet browse picks one of a device's several
+  IPv4 addresses in hash order.** `scan_blocking`
+  (`desktop/src-tauri/src/fleet.rs` and its twin under `desktop-lab/`)
+  sorts a resolved service's addresses IPv4-first with a stable sort and
+  takes the first. `get_addresses()` is a hash set, so among several IPv4
+  addresses the one listed is whichever the set yields first, and it can
+  differ from one scan to the next. Seen with an in-process announcer that
+  published every local address of its host, on mdns-sd 0.22.1 and 0.23.0
+  alike (December 2026, while moving both apps to 0.23). Whether a real
+  announcer publishes more than one is not known here: a Canary has one
+  station address, and a hub on a host with several interfaces may. A
+  fixed order would make the listing stable and could settle on an
+  address this machine cannot reach, so the rule to write is "prefer an
+  address on a network this machine is on", in both files (the browse
+  twin's lockstep test holds them equal), tested against a device that
+  publishes two. From a scratch run, not from a device.
 - [ ] **A161 [code+decision] The C2PA profile checker does not read bytes
   the claim signature does not cover.** `c2pa_profile` judges a manifest as
   the `c2pa` reader reports it. The claim signature's COSE unprotected
