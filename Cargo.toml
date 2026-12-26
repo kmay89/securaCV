@@ -15,7 +15,7 @@ anyhow = "1.0"
 # they sit in Cargo.lock regardless (`bundled-sqlcipher` names the optional
 # `sqlite-wasm-rs?/sqlcipher`), but no target compiles them here:
 # `cargo tree --target all -i sqlite-wasm-rs` prints nothing.
-rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher", "cache"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher", "cache"] }
 hkdf = "0.13"
 # Memory-hard KDF for the optional `seed-argon2id:v1:` device-seed format
 # (a passphrase seed must not be brute-forceable through the fast SHA-256
