@@ -74,6 +74,21 @@ allow = [
 multiple-versions = "warn"
 wildcards = "allow"
 
+# One rustls crypto provider in a kernel build. rustls can name a
+# process-wide provider only while a single one is compiled in; with `ring`
+# beside the `aws_lc_rs` the kernel asks for, whatever asks rustls for the
+# default panics, and rumqttc asks inside its own crate for every TLS broker
+# connection. `ureq` 3.5 brought `ring` into every build with an HTTP-client
+# feature, and `ureq` 3.6 stopped (2026-12). The graph above is read with
+# all features, so this sees the pair whichever feature would bring it
+# back; the same rule at run time is the test
+# `a_tls_broker_connection_reaches_the_handshake` in src/transport/tls.rs,
+# which rust.yml runs under `alert-relay`.
+[[bans.features]]
+crate = "rustls"
+deny = ["ring"]
+reason = "a second crypto provider beside aws-lc-rs: rustls cannot then choose a default, and MQTT over TLS panics"
+
 [sources]
 # Everything must come from crates.io — no unknown registries or ad-hoc git
 # dependencies slipping into the build.
