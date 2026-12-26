@@ -480,15 +480,16 @@ fn sign_sidecar(bundle: &Path, seed: &str) -> Result<(PathBuf, PathBuf)> {
     let bytes = std::fs::read(bundle)?;
     let parsed: witness_kernel::ExportBundle = serde_json::from_slice(&bytes)?;
     let credentials = c2pa_export::credentials_from_seed(seed)?;
-    let binding = c2pa_export::WitnessBinding {
-        receipt_entry_hash: hex::encode(parsed.receipt_entry.entry_hash),
-        artifact_hash: hex::encode(parsed.receipt_entry.receipt.artifact_hash),
-        device_public_key: pubkey_hex(seed),
-        auth_mode: "self_export".to_string(),
+    let inputs = c2pa_export::ProfileInputs {
+        receipt_entry_hash: parsed.receipt_entry.entry_hash,
+        artifact_hash: parsed.receipt_entry.receipt.artifact_hash,
+        auth_mode: c2pa_export::AuthMode::SelfExport,
         ruleset_id: "ruleset:test".to_string(),
+        ruleset_hash: witness_kernel::KernelConfig::ruleset_hash_from_id("ruleset:test"),
         kernel_version: "0.0.0-test".to_string(),
+        redactions: Vec::new(),
     };
-    let manifest = c2pa_export::sign_export_sidecar(&bytes, &credentials, &binding, "test export")?;
+    let manifest = c2pa_export::sign_export_sidecar(&bytes, &credentials, &inputs)?;
     let manifest_path = bundle.with_extension("json.c2pa");
     std::fs::write(&manifest_path, manifest)?;
     let anchor_path = bundle.with_extension("ca.pem");

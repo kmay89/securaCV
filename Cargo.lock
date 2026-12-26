@@ -5668,6 +5668,7 @@ dependencies = [
  "v4l",
  "webpki-roots",
  "x25519-dalek",
+ "x509-parser",
  "zeroize",
 ]
 

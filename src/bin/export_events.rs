@@ -379,26 +379,24 @@ fn main() -> Result<()> {
         use witness_kernel::c2pa_export;
         let _stage = ui.stage("Sign C2PA sidecar");
         let credentials = c2pa_export::credentials_from_seed(&cfg.device_key_seed)?;
-        let binding = c2pa_export::WitnessBinding {
-            receipt_entry_hash: hex::encode(bundle.receipt_entry.entry_hash),
-            artifact_hash: hex::encode(bundle.receipt_entry.receipt.artifact_hash),
-            device_public_key: hex::encode(
-                witness_kernel::verifying_key_from_seed(&cfg.device_key_seed)?.to_bytes(),
-            ),
+        // Profile v1 (spec/c2pa_witness_profile_v1.md): the writer checks
+        // its own output against every profile rule and refuses on a miss.
+        // An event export removes nothing after the fact, so it declares no
+        // redaction.
+        let inputs = c2pa_export::ProfileInputs {
+            receipt_entry_hash: bundle.receipt_entry.entry_hash,
+            artifact_hash: bundle.receipt_entry.receipt.artifact_hash,
             auth_mode: if args.self_export {
-                "self_export".to_string()
+                c2pa_export::AuthMode::SelfExport
             } else {
-                "break_glass".to_string()
+                c2pa_export::AuthMode::BreakGlass
             },
             ruleset_id: cfg.ruleset_id.clone(),
+            ruleset_hash: cfg.ruleset_hash,
             kernel_version: cfg.kernel_version.clone(),
+            redactions: Vec::new(),
         };
-        let manifest = c2pa_export::sign_export_sidecar(
-            &json,
-            &credentials,
-            &binding,
-            "SecuraCV witness export",
-        )?;
+        let manifest = c2pa_export::sign_export_sidecar(&json, &credentials, &inputs)?;
         let sidecar_path = {
             let mut name = output_path.file_name().unwrap_or_default().to_os_string();
             name.push(".c2pa");

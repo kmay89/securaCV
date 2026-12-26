@@ -48,6 +48,10 @@ curve25519-dalek = { version = "5.1.0", default-features = false, features = ["a
 c2pa = { version = "0.92", default-features = false, features = ["rust_native_crypto"], optional = true }
 # X.509 generation for the device-local C2PA credential chain (CA + leaf).
 rcgen = { version = "0.14", optional = true }
+# X.509 parsing for the profile checker's device-chain rule (feature
+# `c2pa-export`). Already compiled through c2pa; named directly, default
+# features off, so it adds no package and no crypto backend.
+x509-parser = { version = "0.18", default-features = false, optional = true }
 # ML-DSA-44 (FIPS 204) for the hybrid log signatures (feature
 # `pqc-signatures`): RustCrypto's pure-Rust implementation. default-features
 # off drops `pkcs8` (keys are stored as raw FIPS 204 encodings, never DER)
@@ -176,7 +180,7 @@ surface-busybar = ["alert-relay", "ureq"]
 # C2PA Content Credentials sidecar manifests for export bundles
 # (docs/design/c2pa_export.md). Fully offline; keys derived from the device
 # seed with domain separation; trust anchor is the device-local CA.
-c2pa-export = ["dep:c2pa", "dep:rcgen"]
+c2pa-export = ["dep:c2pa", "dep:rcgen", "dep:x509-parser"]
 # The SIEM projection (docs/compliance/SIEM_PROJECTION.md): the read-only
 # `audit_projection` binary reshapes the device-signed receipt ledgers into
 # FHIR R4-shaped AuditEvent NDJSON files the operator ships. Zero new crates,

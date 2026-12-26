@@ -27,9 +27,22 @@
 //!   root of trust either way (Principle 4).
 //! - **Fully offline**: no timestamp authority, no HTTP backend compiled in.
 //!
-//! A custom `org.securacv.witness` assertion binds the manifest to the
-//! witness chain by embedding the signed export-receipt entry hash, so the
-//! C2PA layer and the tamper-evident log corroborate each other.
+//! A custom witness assertion binds the manifest to the witness chain by
+//! embedding the signed export-receipt entry hash, so the C2PA layer and the
+//! tamper-evident log corroborate each other.
+//!
+//! **Profile v1.** Every manifest this module writes follows the frozen
+//! C2PA witness-manifest profile v1 (`spec/c2pa_witness_profile_v1.md`):
+//! the `org.securacv.witness_v2` assertion ([`WitnessBindingV2`]), a
+//! manifest instance id derived from the receipt and the bundle bytes
+//! ([`derive_instance_uuid`]), a device-CA binding signed by the device
+//! identity key, `c2pa.created` carrying the `ruleset_hash`, typed declared
+//! redactions, and nothing else. [`sign_export_sidecar`] runs the profile
+//! checker (`crate::c2pa_profile`) on its own output and refuses to return a
+//! manifest that fails any rule. Sidecars written before the profile (the
+//! `org.securacv.witness` v1 assertion) still verify through
+//! [`verify_export_sidecar`]: the v2 assertion is a strict superset of the v1
+//! fields, so a v1 reader reads either.
 
 use anyhow::{anyhow, Result};
 use c2pa::{
@@ -53,8 +66,44 @@ use zeroize::Zeroizing;
 /// directly.
 pub use c2pa::ValidationState as C2paValidationState;
 
-/// Assertion label binding the manifest to the witness chain.
+/// Assertion label binding the manifest to the witness chain (the v1,
+/// pre-profile label; a v2 label starts with it, so a v1 reader finds both).
 pub const WITNESS_ASSERTION_LABEL: &str = "org.securacv.witness";
+
+/// Assertion label of the profile's witness binding ([`WitnessBindingV2`]).
+/// Not `org.securacv.witness.v2`: the `c2pa` crate (0.92) reads a trailing
+/// `.vN` as the C2PA version suffix and writes the box label without it, so a
+/// distinct label is the only way the two versions stay apart on the wire.
+pub const WITNESS_ASSERTION_LABEL_V2: &str = "org.securacv.witness_v2";
+
+/// The profile identifier carried in every [`WitnessBindingV2`].
+pub const PROFILE_ID: &str = "securacv-c2pa-witness-profile:v1";
+
+/// The one manifest title the profile allows. Fixed, so a caller's file name
+/// (which can carry a date or a case name) never reaches the manifest.
+pub const PROFILE_TITLE: &str = "SecuraCV witness export";
+
+/// `claim_generator_info.name` of every profile manifest.
+pub const CLAIM_GENERATOR_NAME: &str = "securacv-witness-kernel";
+
+/// The `digitalSourceType` of the profile's `c2pa.created` action (IPTC
+/// "data-driven media": the bundle is derived from sensor data by rules).
+pub const DIGITAL_SOURCE_TYPE: &str =
+    "http://cv.iptc.org/newscodes/digitalsourcetype/dataDrivenMedia";
+
+/// `name` of the profile's one `c2pa.hash.data` hard binding.
+pub const HARD_BINDING_NAME: &str = "org.securacv.export_bundle";
+
+/// Key of the `c2pa.created` action parameter that carries the ruleset hash
+/// (capture provenance, Invariant VI).
+pub const RULESET_HASH_PARAM: &str = "org.securacv.ruleset_hash";
+
+/// Domain of the device-CA binding: the device identity key signs
+/// `DOMAIN || 0x00 || sha256(device CA DER)`.
+const DEVICE_CA_BINDING_DOMAIN: &[u8] = b"securacv:c2pa:device-ca-binding:v1";
+
+/// Domain of the derived manifest instance id.
+const INSTANCE_ID_DOMAIN: &[u8] = b"securacv:c2pa:instance-id:v1";
 
 /// HKDF domain-separation contexts. Versioned so a future scheme change can
 /// coexist with the old one instead of silently changing keys.
@@ -70,6 +119,13 @@ pub struct C2paCredentials {
     pub cert_chain_pem: String,
     /// The device CA alone (PEM) — the trust anchor to hand to verifiers.
     pub ca_cert_pem: String,
+    /// The device identity (witness chain) verifying key.
+    pub device_public_key: [u8; 32],
+    /// The device-CA binding: the device identity key's Ed25519 signature
+    /// over [`device_ca_binding_message`] of the CA certificate's SHA-256.
+    /// It ties the C2PA credential to the key that signs the witness chain,
+    /// so a verifier holding only the chain's key can recognize the CA.
+    pub device_ca_binding: [u8; 64],
     /// PKCS#8 PEM of the leaf private key (zeroized on drop).
     key_pem: Zeroizing<String>,
 }
@@ -101,6 +157,173 @@ pub struct WitnessBinding {
     pub ruleset_id: String,
     /// Kernel version that produced the bundle.
     pub kernel_version: String,
+}
+
+/// The profile's witness assertion (`org.securacv.witness_v2`,
+/// `spec/c2pa_witness_profile_v1.md` §4). Its first six fields are the v1
+/// [`WitnessBinding`] fields, unchanged, so a v1 reader reads a v2 manifest;
+/// unknown fields are refused, so the checker reads it strictly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WitnessBindingV2 {
+    /// Hex hash of the signed export-receipt entry (as in v1).
+    pub receipt_entry_hash: String,
+    /// Hex hash of the export artifact as committed in that receipt (as in v1).
+    pub artifact_hash: String,
+    /// Hex Ed25519 device verifying key of the witness chain (as in v1).
+    pub device_public_key: String,
+    /// `self_export` or `break_glass` (as in v1).
+    pub auth_mode: String,
+    /// Ruleset identifier the export was interpreted under (as in v1).
+    pub ruleset_id: String,
+    /// Kernel version that produced the bundle (as in v1).
+    pub kernel_version: String,
+    /// Always [`PROFILE_ID`].
+    pub profile: String,
+    /// Always 2.
+    pub binding_version: u32,
+    /// Hex `ruleset_hash` the events were produced under; equal to the
+    /// `c2pa.created` action's [`RULESET_HASH_PARAM`].
+    pub ruleset_hash: String,
+    /// The derived manifest instance id ([`derive_instance_uuid`]), the UUID
+    /// the claim's `instanceID` and the manifest label both carry.
+    pub instance_id: String,
+    /// Hex SHA-256 of the device CA certificate (DER) in the signing chain.
+    pub device_ca_sha256: String,
+    /// Hex device-CA binding signature ([`C2paCredentials::device_ca_binding`]).
+    pub device_ca_binding: String,
+}
+
+/// The authorization recorded on the export receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AuthMode {
+    /// The device-key holder exported (`self_export`).
+    SelfExport,
+    /// A trustee quorum authorized the export (`break_glass`).
+    BreakGlass,
+}
+
+impl AuthMode {
+    /// The receipt's wire string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuthMode::SelfExport => "self_export",
+            AuthMode::BreakGlass => "break_glass",
+        }
+    }
+}
+
+/// The closed set of redaction types (the C2PA redaction reason codes,
+/// `spec/c2pa_witness_profile_v1.md` §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RedactionReason {
+    /// `c2pa.PII.present` — privacy filtering.
+    PiiPresent,
+    /// `c2pa.invalid.data`.
+    InvalidData,
+    /// `c2pa.trade-secret.present`.
+    TradeSecretPresent,
+    /// `c2pa.government.confidentiality`.
+    GovernmentConfidentiality,
+}
+
+/// Every redaction reason code the profile admits, in wire form.
+pub const REDACTION_REASONS: [&str; 4] = [
+    "c2pa.PII.present",
+    "c2pa.invalid.data",
+    "c2pa.trade-secret.present",
+    "c2pa.government.confidentiality",
+];
+
+/// Every region range type the profile admits in a redaction's region map.
+/// `temporal` is refused: a media-relative time range can be anchored to a
+/// wall clock, and the profile carries no precise time.
+pub const REGION_RANGE_TYPES: [&str; 4] = ["spatial", "frame", "textual", "identified"];
+
+impl RedactionReason {
+    /// The C2PA reason code.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RedactionReason::PiiPresent => REDACTION_REASONS[0],
+            RedactionReason::InvalidData => REDACTION_REASONS[1],
+            RedactionReason::TradeSecretPresent => REDACTION_REASONS[2],
+            RedactionReason::GovernmentConfidentiality => REDACTION_REASONS[3],
+        }
+    }
+}
+
+/// A typed declared redaction: what was removed (the reason) and where (the
+/// region map, C2PA region-of-interest ranges). Written as a `c2pa.redacted`
+/// action with `reason` and one `changes` entry; never with `parameters`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclaredRedaction {
+    /// The redaction type.
+    pub reason: RedactionReason,
+    /// The region map: one or more C2PA `Range` objects, each with a `type`
+    /// in [`REGION_RANGE_TYPES`] (for a JSON bundle, an `identified` range
+    /// whose `item` names a JSON Pointer).
+    pub region: Vec<serde_json::Value>,
+}
+
+/// Everything the profile writer needs beyond the bundle bytes and the
+/// credentials.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfileInputs {
+    /// The signed export-receipt entry hash embedded in the bundle.
+    pub receipt_entry_hash: [u8; 32],
+    /// The artifact hash that receipt committed to.
+    pub artifact_hash: [u8; 32],
+    /// The receipt's authorization.
+    pub auth_mode: AuthMode,
+    /// Ruleset identifier.
+    pub ruleset_id: String,
+    /// Ruleset hash the events were produced under.
+    pub ruleset_hash: [u8; 32],
+    /// Kernel version that produced the bundle.
+    pub kernel_version: String,
+    /// Declared redactions (empty for an event export, which removes
+    /// nothing after the fact).
+    pub redactions: Vec<DeclaredRedaction>,
+}
+
+/// The message the device identity key signs for the device-CA binding.
+pub fn device_ca_binding_message(ca_sha256: &[u8; 32]) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(DEVICE_CA_BINDING_DOMAIN.len() + 33);
+    msg.extend_from_slice(DEVICE_CA_BINDING_DOMAIN);
+    msg.push(0);
+    msg.extend_from_slice(ca_sha256);
+    msg
+}
+
+/// The derived manifest instance id: the first 16 bytes of
+/// `SHA-256(DOMAIN || 0x00 || receipt_entry_hash || bundle_sha256)`, with the
+/// UUID version nibble set to 4 and the variant bits to `10`, printed as a
+/// lowercase hyphenated UUID. It is not random: the version-4 shape is what
+/// the `c2pa` crate requires of a caller-chosen manifest label. The same
+/// disclosure always yields the same id, and a different receipt or
+/// different bundle bytes a different one.
+pub fn derive_instance_uuid(receipt_entry_hash: &[u8; 32], bundle_sha256: &[u8; 32]) -> String {
+    let mut h = Sha256::new();
+    h.update(INSTANCE_ID_DOMAIN);
+    h.update([0u8]);
+    h.update(receipt_entry_hash);
+    h.update(bundle_sha256);
+    let d = h.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&d[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let x = hex::encode(b);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &x[0..8],
+        &x[8..12],
+        &x[12..16],
+        &x[16..20],
+        &x[20..32]
+    )
 }
 
 /// Derive a domain-separated Ed25519 key from the device seed. Seed policy
@@ -202,14 +425,27 @@ pub fn credentials_from_seed(seed: &str) -> Result<C2paCredentials> {
         .to_pkcs8_pem(LineEnding::LF)
         .map_err(|e| anyhow!("PKCS#8 encoding failed: {e}"))?;
 
+    // The device-CA binding: the witness chain's own key vouches for this CA.
+    let device = crate::signing_key_from_seed(seed)?;
+    let ca_sha256: [u8; 32] = Sha256::digest(ca_cert.der()).into();
+    let device_ca_binding = {
+        use ed25519_dalek::Signer;
+        device
+            .sign(&device_ca_binding_message(&ca_sha256))
+            .to_bytes()
+    };
+
     Ok(C2paCredentials {
         cert_chain_pem: format!("{}{}", leaf_cert.pem(), ca_cert_pem),
         ca_cert_pem,
+        device_public_key: device.verifying_key().to_bytes(),
+        device_ca_binding,
         key_pem: Zeroizing::new(key_pem.to_string()),
     })
 }
 
-fn pem_to_der(pem: &str) -> Result<Vec<u8>> {
+/// Decode one PEM block to DER.
+pub(crate) fn pem_to_der(pem: &str) -> Result<Vec<u8>> {
     let body: String = pem
         .lines()
         .filter(|l| !l.starts_with("-----"))
@@ -220,7 +456,7 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>> {
 
 /// Minimal strict base64 decoder (standard alphabet, `=` padding). Avoids a
 /// new dependency for the one PEM-body decode a fingerprint needs.
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
     fn val(c: u8) -> Option<u32> {
         match c {
             b'A'..=b'Z' => Some((c - b'A') as u32),
@@ -257,14 +493,94 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Sign a sidecar C2PA manifest over the exact bundle bytes.
+/// Sign a profile-v1 sidecar C2PA manifest over the exact bundle bytes.
 ///
 /// Returns the raw JUMBF manifest store, to be written as `<bundle>.c2pa`.
+/// The manifest is checked against every rule of the profile before it is
+/// returned (`crate::c2pa_profile::check_manifest`, anchored on the
+/// credentials' own CA); a manifest that fails any rule is an error, never
+/// written.
 pub fn sign_export_sidecar(
     bundle_bytes: &[u8],
     credentials: &C2paCredentials,
-    binding: &WitnessBinding,
-    title: &str,
+    inputs: &ProfileInputs,
+) -> Result<Vec<u8>> {
+    let bundle_sha256: [u8; 32] = Sha256::digest(bundle_bytes).into();
+    let uuid = derive_instance_uuid(&inputs.receipt_entry_hash, &bundle_sha256);
+    let ca_sha256 = hex::encode(Sha256::digest(pem_to_der(&credentials.ca_cert_pem)?));
+    let binding = WitnessBindingV2 {
+        receipt_entry_hash: hex::encode(inputs.receipt_entry_hash),
+        artifact_hash: hex::encode(inputs.artifact_hash),
+        device_public_key: hex::encode(credentials.device_public_key),
+        auth_mode: inputs.auth_mode.as_str().to_string(),
+        ruleset_id: inputs.ruleset_id.clone(),
+        kernel_version: inputs.kernel_version.clone(),
+        profile: PROFILE_ID.to_string(),
+        binding_version: 2,
+        ruleset_hash: hex::encode(inputs.ruleset_hash),
+        instance_id: uuid.clone(),
+        device_ca_sha256: ca_sha256,
+        device_ca_binding: hex::encode(credentials.device_ca_binding),
+    };
+
+    let mut actions = vec![serde_json::json!({
+        "action": "c2pa.created",
+        "digitalSourceType": DIGITAL_SOURCE_TYPE,
+        "parameters": { RULESET_HASH_PARAM: binding.ruleset_hash },
+    })];
+    for r in &inputs.redactions {
+        actions.push(serde_json::json!({
+            "action": "c2pa.redacted",
+            "reason": r.reason.as_str(),
+            "changes": [{ "region": r.region }],
+        }));
+    }
+    let definition = serde_json::json!({
+        "claim_generator_info": [{
+            "name": CLAIM_GENERATOR_NAME,
+            "version": inputs.kernel_version,
+        }],
+        "title": PROFILE_TITLE,
+        "format": "application/json",
+        "instance_id": format!("xmp.iid:{uuid}"),
+        "label": format!("urn:c2pa:{uuid}"),
+        "assertions": [{
+            "label": "c2pa.actions",
+            "data": { "actions": actions }
+        }]
+    });
+    let binding_value = serde_json::to_value(&binding)?;
+    let manifest = sign_definition(
+        bundle_bytes,
+        credentials,
+        definition,
+        &[(WITNESS_ASSERTION_LABEL_V2.to_string(), binding_value)],
+        1,
+    )?;
+
+    let report = crate::c2pa_profile::check_manifest(
+        &manifest,
+        bundle_bytes,
+        Some(&credentials.ca_cert_pem),
+    )?;
+    if !report.conformant {
+        return Err(anyhow!(
+            "refusing to write a manifest outside the witness-manifest profile v1: {}",
+            report.failures().join("; ")
+        ));
+    }
+    Ok(manifest)
+}
+
+/// Sign `definition` plus `extra` assertions and `hard_bindings` copies of
+/// the whole-file data hash, with no profile check. The profile writer and
+/// the tests (which build manifests outside the profile on purpose) share it.
+pub(crate) fn sign_definition(
+    bundle_bytes: &[u8],
+    credentials: &C2paCredentials,
+    definition: serde_json::Value,
+    extra: &[(String, serde_json::Value)],
+    hard_bindings: usize,
 ) -> Result<Vec<u8>> {
     let signer = create_signer::from_keys(
         credentials.cert_chain_pem.as_bytes(),
@@ -274,43 +590,28 @@ pub fn sign_export_sidecar(
     )
     .map_err(|e| anyhow!("C2PA signer construction failed: {e}"))?;
 
-    let definition = serde_json::json!({
-        "claim_generator_info": [{
-            "name": "securacv-witness-kernel",
-            "version": binding.kernel_version,
-        }],
-        "title": title,
-        "format": "application/json",
-        "assertions": [{
-            "label": "c2pa.actions",
-            "data": {
-                "actions": [{
-                    "action": "c2pa.created",
-                    "digitalSourceType":
-                        "http://cv.iptc.org/newscodes/digitalsourcetype/dataDrivenMedia",
-                }]
-            }
-        }]
-    });
-
     // The builder signs with the signer its context carries.
     let mut builder = Builder::from_context(Context::new().with_signer(signer))
         .with_definition(definition.to_string())
         .map_err(|e| anyhow!("C2PA manifest definition rejected: {e}"))?;
     builder.set_no_embed(true);
-    builder
-        .add_assertion(WITNESS_ASSERTION_LABEL, binding)
-        .map_err(|e| anyhow!("witness assertion rejected: {e}"))?;
+    for (label, value) in extra {
+        builder
+            .add_assertion(label.as_str(), value)
+            .map_err(|e| anyhow!("assertion {label} rejected: {e}"))?;
+    }
 
     // Sidecar binding: hash the complete bundle file, no exclusions — the
     // manifest lives outside the asset, so every byte is covered. A sidecar
     // reserves no space in the asset, so it takes the direct (no-placeholder)
     // signing path, which needs this real hard binding in place first.
-    let mut data_hash = DataHash::new("org.securacv.export_bundle", "sha256");
-    data_hash.set_hash(Sha256::digest(bundle_bytes).to_vec());
-    builder
-        .add_assertion(DataHash::LABEL, &data_hash)
-        .map_err(|e| anyhow!("C2PA data-hash binding rejected: {e}"))?;
+    for _ in 0..hard_bindings {
+        let mut data_hash = DataHash::new(HARD_BINDING_NAME, "sha256");
+        data_hash.set_hash(Sha256::digest(bundle_bytes).to_vec());
+        builder
+            .add_assertion(DataHash::LABEL, &data_hash)
+            .map_err(|e| anyhow!("C2PA data-hash binding rejected: {e}"))?;
+    }
 
     builder
         .sign_embeddable("application/c2pa")
@@ -325,8 +626,12 @@ pub struct SidecarReport {
     pub state: ValidationState,
     /// Manifest title, when present.
     pub title: Option<String>,
-    /// The recovered witness binding, when present and well-formed.
+    /// The recovered witness binding (its v1 fields), when present and
+    /// well-formed — from a v1 or a v2 witness assertion.
     pub binding: Option<WitnessBinding>,
+    /// The full profile-v1 witness binding, when the manifest carries one.
+    /// `None` for a pre-profile (v1) sidecar.
+    pub binding_v2: Option<WitnessBindingV2>,
     /// Signature issuer common name, when present.
     pub issuer: Option<String>,
 }
@@ -385,11 +690,17 @@ pub fn verify_export_sidecar(
         .iter()
         .find(|a| a.label().starts_with(WITNESS_ASSERTION_LABEL))
         .and_then(|a| a.to_assertion::<WitnessBinding>().ok());
+    let binding_v2 = manifest
+        .assertions()
+        .iter()
+        .find(|a| a.label() == WITNESS_ASSERTION_LABEL_V2)
+        .and_then(|a| a.to_assertion::<WitnessBindingV2>().ok());
 
     Ok(SidecarReport {
         state,
         title: manifest.title().map(str::to_string),
         binding,
+        binding_v2,
         issuer: manifest.signature_info().and_then(|s| s.issuer.clone()),
     })
 }
@@ -407,11 +718,29 @@ mod tests {
     const SEED: &str = "devkey:test:c2pa-0123456789abcdef0123456789abcdef";
     const OTHER_SEED: &str = "devkey:test:c2pa-fedcba9876543210fedcba9876543210";
 
-    fn test_binding() -> WitnessBinding {
+    /// Test hashes derived at runtime (never a literal that reads as key
+    /// material).
+    fn h(tag: &str) -> [u8; 32] {
+        Sha256::digest(tag.as_bytes()).into()
+    }
+
+    fn test_inputs() -> ProfileInputs {
+        ProfileInputs {
+            receipt_entry_hash: h("receipt"),
+            artifact_hash: h("artifact"),
+            auth_mode: AuthMode::SelfExport,
+            ruleset_id: "ruleset:v0.1".to_string(),
+            ruleset_hash: h("ruleset"),
+            kernel_version: env!("CARGO_PKG_VERSION").to_string(),
+            redactions: Vec::new(),
+        }
+    }
+
+    fn v1_binding() -> WitnessBinding {
         WitnessBinding {
-            receipt_entry_hash: "aa".repeat(32),
-            artifact_hash: "bb".repeat(32),
-            device_public_key: "cc".repeat(32),
+            receipt_entry_hash: hex::encode(h("receipt")),
+            artifact_hash: hex::encode(h("artifact")),
+            device_public_key: hex::encode(h("device")),
             auth_mode: "self_export".to_string(),
             ruleset_id: "ruleset:v0.1".to_string(),
             kernel_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -426,6 +755,7 @@ mod tests {
         assert_eq!(a.cert_chain_pem, b.cert_chain_pem);
         assert_eq!(a.ca_cert_pem, b.ca_cert_pem);
         assert_eq!(a.ca_fingerprint().unwrap(), b.ca_fingerprint().unwrap());
+        assert_eq!(a.device_ca_binding, b.device_ca_binding);
         // Different seed → different chain.
         let c = credentials_from_seed(OTHER_SEED).expect("credentials");
         assert_ne!(a.ca_cert_pem, c.ca_cert_pem);
@@ -442,26 +772,102 @@ mod tests {
     }
 
     #[test]
+    fn device_ca_binding_verifies_under_the_device_key() {
+        use ed25519_dalek::Verifier;
+        let creds = credentials_from_seed(SEED).expect("credentials");
+        let device = crate::verifying_key_from_seed(SEED).unwrap();
+        assert_eq!(creds.device_public_key, device.to_bytes());
+        let ca: [u8; 32] = hex::decode(creds.ca_fingerprint().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let sig = ed25519_dalek::Signature::from_bytes(&creds.device_ca_binding);
+        assert!(device.verify(&device_ca_binding_message(&ca), &sig).is_ok());
+        // Another device's CA is not vouched for.
+        let other = credentials_from_seed(OTHER_SEED).unwrap();
+        let other_ca: [u8; 32] = hex::decode(other.ca_fingerprint().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert!(device
+            .verify(&device_ca_binding_message(&other_ca), &sig)
+            .is_err());
+    }
+
+    #[test]
+    fn instance_id_is_derived_and_uuid_v4_shaped() {
+        let a = derive_instance_uuid(&h("receipt"), &h("bundle"));
+        assert_eq!(a, derive_instance_uuid(&h("receipt"), &h("bundle")));
+        assert_ne!(a, derive_instance_uuid(&h("receipt2"), &h("bundle")));
+        assert_ne!(a, derive_instance_uuid(&h("receipt"), &h("bundle2")));
+        assert_eq!(a.len(), 36);
+        assert_eq!(&a[14..15], "4", "version nibble");
+        assert!("89ab".contains(&a[19..20]), "variant bits");
+    }
+
+    #[test]
     fn sidecar_roundtrip_verifies_trusted() {
         let creds = credentials_from_seed(SEED).expect("credentials");
         let bundle = br#"{"artifact":{"batches":[]},"note":"test bundle"}"#;
-        let manifest = sign_export_sidecar(bundle, &creds, &test_binding(), "test export")
-            .expect("sign sidecar");
+        let manifest = sign_export_sidecar(bundle, &creds, &test_inputs()).expect("sign sidecar");
 
         let report =
             verify_export_sidecar(&manifest, bundle, &creds.ca_cert_pem).expect("verify sidecar");
         assert_eq!(report.state, ValidationState::Trusted);
+        // A v1 reader reads the v2 assertion's v1 fields.
         let binding = report.binding.expect("witness binding present");
-        assert_eq!(binding, test_binding());
-        assert_eq!(report.title.as_deref(), Some("test export"));
+        assert_eq!(binding.receipt_entry_hash, hex::encode(h("receipt")));
+        assert_eq!(binding.artifact_hash, hex::encode(h("artifact")));
+        assert_eq!(binding.auth_mode, "self_export");
+        let v2 = report.binding_v2.expect("profile binding present");
+        assert_eq!(v2.profile, PROFILE_ID);
+        assert_eq!(v2.ruleset_hash, hex::encode(h("ruleset")));
+        assert_eq!(report.title.as_deref(), Some(PROFILE_TITLE));
+    }
+
+    #[test]
+    fn pre_profile_v1_sidecar_still_verifies() {
+        // A sidecar as the pre-profile writer made it: the v1 assertion
+        // label, a caller title, no instance id derivation.
+        let creds = credentials_from_seed(SEED).expect("credentials");
+        let bundle = br#"{"artifact":{"batches":[]}}"#;
+        let definition = serde_json::json!({
+            "claim_generator_info": [{"name": CLAIM_GENERATOR_NAME, "version": "0.1"}],
+            "title": "legacy export",
+            "format": "application/json",
+            "assertions": [{"label": "c2pa.actions", "data": {"actions": [{
+                "action": "c2pa.created",
+                "digitalSourceType": DIGITAL_SOURCE_TYPE,
+            }]}}]
+        });
+        let manifest = sign_definition(
+            bundle,
+            &creds,
+            definition,
+            &[(
+                WITNESS_ASSERTION_LABEL.to_string(),
+                serde_json::to_value(v1_binding()).unwrap(),
+            )],
+            1,
+        )
+        .expect("sign v1");
+        let report = verify_export_sidecar(&manifest, bundle, &creds.ca_cert_pem).expect("verify");
+        assert_eq!(report.state, ValidationState::Trusted);
+        assert_eq!(report.binding, Some(v1_binding()));
+        assert!(report.binding_v2.is_none());
+        // And the profile checker refuses it as outside the profile.
+        let check =
+            crate::c2pa_profile::check_manifest(&manifest, bundle, Some(&creds.ca_cert_pem))
+                .unwrap();
+        assert!(!check.conformant);
+        assert!(check.failed_names().contains(&"witness_binding_v2"));
     }
 
     #[test]
     fn tampered_bundle_is_rejected() {
         let creds = credentials_from_seed(SEED).expect("credentials");
         let bundle = br#"{"artifact":{"batches":[]},"note":"test bundle"}"#.to_vec();
-        let manifest = sign_export_sidecar(&bundle, &creds, &test_binding(), "test export")
-            .expect("sign sidecar");
+        let manifest = sign_export_sidecar(&bundle, &creds, &test_inputs()).expect("sign sidecar");
 
         let mut tampered = bundle.clone();
         *tampered.last_mut().unwrap() ^= 0x01;
@@ -475,8 +881,7 @@ mod tests {
         let creds = credentials_from_seed(SEED).expect("credentials");
         let wrong = credentials_from_seed(OTHER_SEED).expect("credentials");
         let bundle = br#"{"artifact":{"batches":[]}}"#;
-        let manifest = sign_export_sidecar(bundle, &creds, &test_binding(), "test export")
-            .expect("sign sidecar");
+        let manifest = sign_export_sidecar(bundle, &creds, &test_inputs()).expect("sign sidecar");
 
         // Consistent manifest, wrong root: must not report Trusted. (An Err
         // outcome — validators that treat an unanchored chain as a hard
