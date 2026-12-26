@@ -4537,6 +4537,23 @@ so — see D2 below.)
   render. Found by the review of #1966's merge with main (the half of
   HA60's rewrite #1971 left open; #1993 landed the wave).
 
+- [ ] **HA70 [decision] The lane's "current" core is two releases behind
+  Home Assistant, and only a person moves its pin.**
+  `requirements_test_ha.txt` pins the pytest plugin and the plugin decides
+  the core. Its newest release, 0.13.375 of 2026-10-25, pins Home Assistant
+  2026.10.4; the Hub snapshot of 2026-12-19 (#2093) names Core 2026.12.2,
+  and no release of the plugin pins a core past 2026.10. So nothing here
+  runs the integration on the core a user installs today: the floor cell is
+  2026.5.0 and the current one 2026.10.4. Dependabot did not propose the
+  plugin's three releases after 0.13.372 in the weeks it moved ruff, mypy
+  and PyYAML from the same files (#2022, #2085, #2103); why is not visible
+  from the repository, and the pin was moved by hand on 2026-12-26. Decide
+  between waiting for the plugin (and reading its release list when the Hub
+  snapshot moves a core release) and a third cell on the newest core, with
+  the plugin installed apart from its own pin and allowed to fail, to see a
+  break early. From PyPI's release list and the snapshot's pull request.
+  Found while repairing the lane's install (2026-12-26).
+
 - [ ] *(Mirror repo itself: no code work. It was byte-identical again as of
   securacv-homeassistant#17 (2026-09-24), which resynced the 33 carried
   files #1703, #1704 and #1718 had moved. The same PR brought the store

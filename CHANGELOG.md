@@ -1,7 +1,7 @@
 # Changelog
 
 ## [Unreleased]
-### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, and Dependabot moves the two desktop apps' mdns-sd together
+### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, Dependabot moves the two desktop apps' mdns-sd together, and the Home Assistant test lane installs under its core's own pins
 
 - **A Digi-Key listing by another manufacturer is not a match (C40).** The
   nightly snapshot matched a BOM row on its part number alone. `2N7002` is a
@@ -76,6 +76,37 @@
   is the first run of the new shape.
   `scripts/tests/test_dependabot_cargo.py` holds the entry to the page test,
   and every committed `Cargo.lock` directory to exactly one cargo entry.
+- **The real-Home-Assistant lane installs under its core's own pins.**
+  `requirements_test_ha.txt` pins the pytest plugin and the plugin pins one
+  Home Assistant release. That fixed the core and little under it: what the
+  core's dependencies state as a range resolved to the day's newest. On
+  2026-12-26 both cells of `python.yml`'s lane failed at fixture setup, all
+  168 tests in each, on a pull request that bumped two linters (#2103):
+  `habluetooth>=4.0` had resolved to 10.0.1, where the function the plugin's
+  Bluetooth fixture patches is gone. The pinned core was built with 7.1.2.
+  The same install fails the same way on main's own file, and the lane runs
+  only when its paths change, so main's last run, a week old, was green.
+  Home Assistant carries the pins a release was built under inside its own
+  wheel (`homeassistant/package_constraints.txt`, the file the core hands
+  pip when it installs an integration's requirements), and a bare
+  `pip install -r` never reads it. `scripts/ha_lane_install.py` installs
+  the plugin alone, then the core it names alone, then everything under
+  that file, and fails if a package the file pins is installed at another
+  version: in the environment the old install built, ten were. Both cells
+  and the local install use it, and `scripts/tests/test_ha_lane_install.py`
+  holds the steps, what it refuses, and that the workflow has no other way
+  to install the lane.
+- **What the constraints file does not hold.** It is not a lock of the whole
+  tree: a package it states as a range, or does not name, still resolves by
+  range, here as in any install of that core. Of the 158 packages the
+  current cell installs, 65 are held by the file and 28 more by an exact pin
+  of the plugin, the core or `requirements_test_ha.txt`.
+- **The current cell moves to the plugin's newest release**, 0.13.375, which
+  pins Home Assistant 2026.10.4 (from 0.13.372 and 2026.10.1). The suite and
+  the lane's mypy pass on it. Dependabot had not proposed that pin in the
+  weeks it moved ruff and mypy in the same file, and no release of the
+  plugin pins a core past 2026.10, so "current" in this lane is the newest
+  core the plugin wraps, not the newest Home Assistant (HA70).
 
 ### The SIEM projection is built: `audit_projection` writes the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON for the operator to ship, behind the off-by-default `audit-projection` feature
 
