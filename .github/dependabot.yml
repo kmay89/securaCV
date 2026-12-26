@@ -326,6 +326,25 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(docker)"
+    ignore:
+      # The app's four bases are one Alpine release, moved in one change
+      # (its Dockerfile says so and its test_base_image_pins.py holds it):
+      # the two stages on plain Alpine build what the two Home Assistant
+      # bases run. Home Assistant publishes its bases for a new Alpine some
+      # time after Alpine does, and Dependabot proposes each image by
+      # itself, so a newer Alpine for the two plain stages alone is a pull
+      # request that cannot pass (#1979 for 3.24, #2068 for 3.25). Only the
+      # change of release is left out for them: a new digest of the release
+      # they are on is still an update. The Home Assistant bases are not
+      # listed here on purpose. A proposal for them says the bases for the
+      # next release exist; it cannot pass alone either, and the plain
+      # stages, the versions the Dockerfile states and the two pins in
+      # pwk-wizard-tests.yml are moved by hand in it.
+      # scripts/tests/test_dependabot_docker.py holds this to the Dockerfile.
+      - dependency-name: "library/alpine"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   - package-ecosystem: "docker"
     directory: "/backoffice/deploy"
