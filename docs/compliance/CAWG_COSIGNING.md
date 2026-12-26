@@ -4,10 +4,11 @@
 the `designed` rows `c2pa_conformance` cawg-identity and
 `enterprise_assurance` cawg-cosigning point at. Item 7's CP5 builds it as
 profile v2 of the C2PA witness-manifest profile, and rewrites this page into
-the guide. It waits for item 6's CC1 (the profile and its checker) and for an
-upstream `c2pa` release that encodes the identity assertion's
-`signer_payload` with CBOR Core Deterministic Encoding (tracked as
-`upstream:c2pa-cawg-cde`). The CAWG identity assertion 1.3 sources were read
+the guide. Item 6's CC1, the profile and its checker, is built
+([`spec/c2pa_witness_profile_v1.md`](../../spec/c2pa_witness_profile_v1.md),
+`c2pa_profile`); CP5 now waits for an upstream `c2pa` release that encodes
+the identity assertion's `signer_payload` with CBOR Core Deterministic
+Encoding (tracked as `upstream:c2pa-cawg-cde`). The CAWG identity assertion 1.3 sources were read
 from the working group's GitHub repository; cawg.io itself was unreachable,
 and byte equality of those sources with the ratified text is unverified.
 
@@ -52,7 +53,10 @@ stamp (item 6 CC3) is recommended as our choice, not CAWG's requirement.
 
 Profile v2 is profile v1 plus at most one `cawg.identity` per manifest. A
 manifest without one keeps writing v1, unchanged. A v1 checker meeting a v2
-manifest says it is newer than the build and does not check it. The writer
+manifest says it is newer than the build and does not check it: the
+`c2pa_profile` checker reads the witness binding's `profile` field and, for
+`securacv-c2pa-witness-profile:v2` or later, reports the newer profile and
+runs no rule. The writer
 refuses, before writing anything, a receipt that names no person, a missing
 or mismatched requester key, a certificate naming someone else, a key reused
 from a trustee, the device, the C2PA leaf, a reviewer or a witness, and a
