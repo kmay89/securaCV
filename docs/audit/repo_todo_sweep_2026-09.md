@@ -4537,6 +4537,39 @@ so — see D2 below.)
   render. Found by the review of #1966's merge with main (the half of
   HA60's rewrite #1971 left open; #1993 landed the wave).
 
+- [ ] **HA70 [decision] The lane's "current" core is two releases behind
+  Home Assistant, and only a person moves its pin.**
+  `requirements_test_ha.txt` pins the pytest plugin and the plugin decides
+  the core. Its newest release, 0.13.375 of 2026-10-25, pins Home Assistant
+  2026.10.4; the Hub snapshot of 2026-12-19 (#2093) names Core 2026.12.2,
+  and no release of the plugin pins a core past 2026.10. So nothing here
+  runs the integration on the core a user installs today: the floor cell is
+  2026.5.0 and the current one 2026.10.4. Dependabot did not propose the
+  plugin's three releases after 0.13.372 in the weeks it moved ruff, mypy
+  and PyYAML from the same files (#2022, #2085, #2103); why is not visible
+  from the repository, and the pin was moved by hand on 2026-12-26. Decide
+  between waiting for the plugin (and reading its release list when the Hub
+  snapshot moves a core release) and a third cell on the newest core, with
+  the plugin installed apart from its own pin and allowed to fail, to see a
+  break early. From PyPI's release list and the snapshot's pull request.
+  Found while repairing the lane's install (2026-12-26).
+
+- [ ] **HA71 [code] The app moves to Alpine 3.25 when Home Assistant
+  publishes base images for it.** The app's four bases are one Alpine
+  release (`privacy_witness_kernel/tests/test_base_image_pins.py`). Alpine
+  3.25 is out; on 2026-12-26 the newest base Home Assistant publishes is
+  3.24 for both architectures (the tag lists of `amd64-base` and
+  `aarch64-base` on ghcr.io). Dependabot's proposal to move the two plain
+  Alpine stages alone (#2068) cannot pass, and its docker entry for the app
+  no longer makes it. When Dependabot proposes 3.25 for a Home Assistant
+  base, the bases exist: move all four `FROM` lines in that pull request,
+  the versions the Dockerfile states for the release (GStreamer, SQLite,
+  Python, jq, and Alpine's own Rust in the builder's comment), the Python
+  and jq pins in `pwk-wizard-tests.yml`, and the end-of-support date beside
+  the pins. #2017 is the 3.22 to 3.24 move, done the same way. Alpine 3.24
+  is supported until 2028-06-01. From the two tag lists and #2068's failing
+  check (2026-12-26).
+
 - [ ] *(Mirror repo itself: no code work. It was byte-identical again as of
   securacv-homeassistant#17 (2026-09-24), which resynced the 33 carried
   files #1703, #1704 and #1718 had moved. The same PR brought the store
@@ -5132,6 +5165,19 @@ major, by theme") — work its themes, then tick here.
   that one expression); regenerate, and `assembly.test.js`'s camera-screw
   landing test holds the heads at the new back face. From code. Found by C25's
   review (#2013).
+- [ ] **C40 [decision] The WAP's Q1 row names onsemi and the part number
+  `2N7002`, and no distributor lists that pair.** `docs/hardware/bom_canary_wap.csv`
+  row 5 (Q1, the optional buzzer driver) carries MPN `2N7002`, Mouser
+  `512-2N7002LT1G` and Digi-Key `2N7002LT1GOSCT-ND`: the two distributor
+  numbers are onsemi's `2N7002LT1G`, the MPN is the bare JEDEC name. The
+  nightly snapshot searched for the bare name, lost its match (#1610, open),
+  and on 2026-12-12 took Diotec's `2N7002` in its place. Since the maker
+  check, a namesake is passed over and the row returns to the CSV's price at
+  its next run, with #1610 as the open record. Decide the row: MPN
+  `2N7002LT1G` (what its two distributor columns already say), or the
+  manufacturer whose bare `2N7002` is meant. A BOM part number is design
+  intent, so this is the owner's edit; the next nightly run then verifies it.
+  From the CSV, the snapshot and #1610. Found opening the snapshot PR #2071.
 
 ---
 
@@ -5520,6 +5566,21 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   `transport::`. Neither can precede #2087, since both fail on the current
   lockfile. From two test runs and two `cargo tree` reads. Found verifying
   the listener fix (2026-12-19).
+- [ ] **CI40 [code] The nightly fuzz hunt fuzzes one target at a time, and
+  three more targets fill its job.** `fuzz.yml`'s hunt takes about a
+  quarter of an hour to build fourteen targets and five minutes to fuzz
+  each, one after another: about 86 of its 120 minutes, the most
+  `ci-policy.yml` gives a job. Its fuzz step refuses a list that needs more
+  than targets x (minutes + 1) + 15, which is eighteen targets at the
+  default five, and `.github/scripts/test_fuzz_hunt_budget.py` fails the
+  pull request that adds the eighteenth. Before then: run the loop `nproc`
+  targets at a time (each libFuzzer process is single-threaded, and the
+  runner has more than one core), one log per target printed as a group when
+  it ends, the step red when any target failed, and the sum in the step and
+  the test divided by the same number. Measure executions per target before
+  and after on one dispatch, so the change is known to trade no depth for
+  the time. From the job's logs (2026-12-16 and 2026-12-19) and the step's
+  arithmetic. Found when four nightly hunts of eight were cut off (2026-12-19).
 
 ---
 

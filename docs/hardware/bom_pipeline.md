@@ -37,6 +37,22 @@ manufacturer, `USB-C-DATA-1M`-style identifiers) are marked
 `sourcing: "generic"` and simply keep their CSV price — nothing to fetch,
 nothing to false-alarm about.
 
+A part number is not one manufacturer's, so **a match is the row's MPN at
+the row's manufacturer**. `2N7002` is a JEDEC registration a dozen houses
+make, and a keyword search for it returns whichever of them the distributor
+ranks first; a listing by another house is a different part with its own
+price, stock and lifecycle. The fetch reads the maker of a Digi-Key listing
+from its product URL (`/products/detail/<maker>/<part>/<id>`), passes over a
+listing whose maker shares no telling word with the row's `Manufacturer`
+column, names it in the run log (`passed over Digi-Key's listing by …`), and
+keeps reading the search's other results. The comparison is generous on
+purpose (`mfr_agrees()` in `scripts/bom_pricing.py`): company words such as
+"Inc" or "Semiconductor" are ignored, a name with no telling word is no
+evidence, and a row whose manufacturer allows a generic part takes any
+maker. Mouser listings are not checked this way yet: no committed row has
+come from Mouser, so the shape of its manufacturer field has not been seen
+here, and a guessed shape never ships.
+
 ## Data flow
 
 ```
@@ -88,7 +104,7 @@ Every night (09:13 UTC) the workflow:
 | `out-of-stock` | live stock hits 0 | check the other distributor / LCSC column; pick an ALT part into the CSV |
 | `price-jump` | unit price moved >15% vs the last snapshot | re-check kit margins (strategy doc 16/18); reprice or absorb |
 | `lifecycle` | status no longer Active (NRND/EOL/obsolete) | qualify the CSV's ALT row, or find a substitute and PR the CSV |
-| `no-match` | an MPN that used to resolve no longer does (its entry is demoted to provenance `carried` — kept for reference, no longer shown live) | renamed or delisted — fix the MPN or treat as EOL |
+| `no-match` | an MPN that used to resolve no longer does (its entry is demoted to provenance `carried` — kept for reference, no longer shown live). When what the entry held was a listing by another manufacturer, nothing is kept: it returns to `csv-seed` and the issue names that manufacturer | renamed or delisted — fix the MPN or treat as EOL; for a namesake, give the row the part number its manufacturer lists, or name the manufacturer whose part is meant |
 
 Silence means healthy. There is no "check the BOM" chore anywhere in the
 company; the BOM checks itself and *summons* a human with a specific,
@@ -138,7 +154,9 @@ fetched history.
       // digikey/mouser = distributor-verified this run · carried = a
       // previously-live MPN an attempted fetch MISSED (last-known numbers
       // retained for reference, no longer shown as live; fires no-match
-      // on the transition) · csv-seed = never distributor-verified
+      // on the transition) · csv-seed = no distributor numbers of its own
+      // (never matched, or its only match was another manufacturer's
+      // listing, which is not carried)
       "provenance": "digikey | mouser | carried | csv-seed",
       "stock": 4213,              // null when not distributor-verified
       "lifecycle": "Active",
