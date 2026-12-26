@@ -507,4 +507,45 @@ mod tests {
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("pqc-tls"));
     }
+    /// A TLS broker connection reaches the handshake.
+    ///
+    /// rumqttc builds its rustls client configuration inside its own crate
+    /// and asks rustls for the process's default crypto provider. rustls can
+    /// name one only while a single provider is compiled in. With two
+    /// (`ring` beside aws-lc-rs, which `ureq` 3.5 brought into every build
+    /// that has an HTTP-client feature) that request panics, and a kernel
+    /// binary built that way cannot connect to a TLS broker at all. The
+    /// default build never held the second provider, so this test means
+    /// something only under one of those features: `rust.yml` runs it under
+    /// `alert-relay`, and `deny.toml` bans the feature that brings the pair.
+    ///
+    /// The peer is a listener that accepts and hangs up, so the handshake
+    /// fails, and its failing is the pass: the client got as far as needing
+    /// a provider and had one. A panic is the failure this test is for.
+    #[test]
+    fn a_tls_broker_connection_reaches_the_handshake() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = std::thread::spawn(move || listener.accept().map(drop).is_ok());
+
+        let endpoint = MqttEndpoint {
+            host: "127.0.0.1".to_string(),
+            port,
+            use_tls: true,
+        };
+        let config = TlsConfig {
+            backend: TlsBackend::Classic,
+            materials: TlsMaterials::default(),
+        };
+        let mut options = rumqttc::MqttOptions::new("provider-check", ("127.0.0.1", port));
+        options.set_transport(config.build_transport(&endpoint).unwrap());
+        let (_client, mut connection) = rumqttc::ClientBuilder::new(options).capacity(1).build();
+        let first = connection.recv_timeout(std::time::Duration::from_secs(30));
+
+        assert!(accepted.join().unwrap(), "the client never connected");
+        assert!(
+            matches!(first, Ok(Err(_))),
+            "a handshake with a peer that hung up should fail as a connection error, got {first:?}"
+        );
+    }
 }

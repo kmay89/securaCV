@@ -12,6 +12,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
+      - '.github/scripts/require_tests_ran.py'
       - '.github/workflows/detect-eval.yml'
   pull_request:
     branches: [ "main" ]
@@ -22,6 +23,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
+      - '.github/scripts/require_tests_ran.py'
       - '.github/workflows/detect-eval.yml'
 
 env:
@@ -65,8 +67,13 @@ jobs:
       - name: Clippy (detect-eval)
         run: cargo clippy --features detect-eval --bin detect_eval --lib -- -D warnings
 
+      # A filter that matches no test still exits 0; the helper fails the
+      # step when nothing ran (.github/scripts/test_require_tests_ran.py).
       - name: Metric unit tests (no feature)
-        run: "cargo test --lib eval::"
+        run: |
+          set -o pipefail
+          cargo test --lib eval:: \
+            | python3 .github/scripts/require_tests_ran.py
 
       # Hermetic known-answer gate: runs the real eval runner against the deterministic
       # test ONNX. This is the numeric correctness check for the harness.

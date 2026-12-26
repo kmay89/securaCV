@@ -33,8 +33,9 @@ use witness_kernel::break_glass::{
 };
 use witness_kernel::crypto::signatures::{domain_separated_hash, DOMAIN_EXPORT_RECEIPT};
 use witness_kernel::{
-    ClockProvenanceRecord, ExportAuthMode, ExportContext, ExportReceipt, Kernel, KernelConfig,
-    PolicyChangeOutcome, TimeBucket, ZonePolicy, CLOCK_PROVENANCE_SCHEMA_V1,
+    CandidateEvent, ClockProvenanceRecord, EventType, ExportAuthMode, ExportContext, ExportReceipt,
+    InferenceBackend, Kernel, KernelConfig, ModuleDescriptor, PolicyChangeOutcome, TimeBucket,
+    ZonePolicy, CLOCK_PROVENANCE_SCHEMA_V1,
 };
 
 const GOLDEN_DIR: &str = "spec/fixtures/audit_projection_v1";
@@ -784,6 +785,276 @@ fn source_args(db: &Path) -> Vec<String> {
     ]
 }
 
+/// A run pinned to a key that is not the device's cannot tell a database
+/// that was swapped from a key that was mistyped: either way the verify pass
+/// failed. `project` raises the alarm, and `check` names both readings. The
+/// alarm's kind is whatever the first signature to fail is reported as, and
+/// that depends on what the database holds.
+#[test]
+fn a_run_pinned_to_another_key_raises_the_alarm_and_check_says_what_that_can_mean() {
+    let f = fixture();
+    let dir = f.db.parent().unwrap().to_path_buf();
+    let good = dir.join("good.ndjson");
+    let run = bin()
+        .arg("project")
+        .args(source_args(&f.db))
+        .args(["--omit-names", "--out"])
+        .arg(&good)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let stranger = hex::encode(key("stranger").verifying_key().to_bytes());
+    let pinned_elsewhere = |subcommand: &str| {
+        let mut c = bin();
+        c.arg(subcommand).arg("--db").arg(&f.db).args([
+            "--db-key",
+            &db_key(),
+            "--public-key",
+            &stranger,
+        ]);
+        c
+    };
+
+    let out = dir.join("other.ndjson");
+    let run = pinned_elsewhere("project")
+        .args(["--omit-names", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let header: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("other.ndjson.header.json")).unwrap())
+            .unwrap();
+    assert_eq!(header["verify"]["chain_valid"], json!(false));
+    // The fixture holds receipts and no sealed event, so the first signature
+    // the pass checks is row 0 of the policy-change history, and a failure
+    // there is an error with no kind of its own (sweep A157). When that
+    // error is given a kind, this assertion and the guide move with it.
+    assert_eq!(header["verify"]["failure_kind"], json!("unclassified"));
+    assert_eq!(
+        std::fs::read(&out)
+            .unwrap()
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count(),
+        1,
+        "the alarm is one line"
+    );
+
+    let check = pinned_elsewhere("check")
+        .arg("--in")
+        .arg(&good)
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1));
+    let said = String::from_utf8_lossy(&check.stdout);
+    assert!(
+        said.contains(
+            "MISMATCH: the database does not verify (unclassified), so nothing re-derives \
+             from it; that is a finding about the database, or about the key it was checked \
+             against, and not about the file"
+        ),
+        "{said}"
+    );
+
+    // A device's database holds sealed events too, and the pass reads them
+    // before any receipt: there the same wrong key fails at a signature
+    // that does have a kind.
+    {
+        let config = cfg(&f.db);
+        let mut kernel = Kernel::open(&config).unwrap();
+        let module = ModuleDescriptor {
+            id: "fixture_module",
+            allowed_event_types: &[EventType::BoundaryCrossingObjectLarge],
+            requested_capabilities: &[],
+            supported_backends: &[InferenceBackend::Stub],
+        };
+        kernel
+            .append_event_checked(
+                &module,
+                CandidateEvent {
+                    event_type: EventType::BoundaryCrossingObjectLarge,
+                    time_bucket: TimeBucket {
+                        start_epoch_s: 0,
+                        size_s: 600,
+                    },
+                    zone_id: "zone:fixture".to_string(),
+                    confidence: 0.5,
+                    correlation_token: None,
+                    attestation: None,
+                },
+                &config.kernel_version,
+                &config.ruleset_id,
+                config.ruleset_hash,
+            )
+            .unwrap();
+    }
+    let out = dir.join("other_with_an_event.ndjson");
+    let run = pinned_elsewhere("project")
+        .args(["--omit-names", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let header: Value = serde_json::from_slice(
+        &std::fs::read(dir.join("other_with_an_event.ndjson.header.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        header["verify"]["failure_kind"],
+        json!("signature-mismatch")
+    );
+
+    // Sealed events are never projected: under the right key the earlier
+    // file still re-derives from the database that now holds one.
+    let check = bin()
+        .arg("check")
+        .args(source_args(&f.db))
+        .arg("--in")
+        .arg(&good)
+        .output()
+        .unwrap();
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+/// Exit status 2 means nothing was written, also when the failure came
+/// after a file was. The header path here is a link to nowhere: the first
+/// look (which follows links) sees no file, the file is written, and the
+/// header's exclusive create then refuses the link.
+#[cfg(unix)]
+#[test]
+fn a_header_that_cannot_be_written_takes_the_file_back() {
+    let f = fixture();
+    let dir = f.db.parent().unwrap().to_path_buf();
+    let out = dir.join("audit.ndjson");
+    let header_path = dir.join("audit.ndjson.header.json");
+    std::os::unix::fs::symlink(dir.join("nowhere"), &header_path).unwrap();
+
+    let run = bin()
+        .arg("project")
+        .args(source_args(&f.db))
+        .args(["--omit-names", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("audit.ndjson.header.json (an existing file is never overwritten)"),
+        "{stderr}"
+    );
+    assert!(!out.exists(), "the file was left without its header");
+    assert!(
+        std::fs::symlink_metadata(&header_path)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "what was already at the header's name is not the tool's to touch"
+    );
+    assert!(
+        !dir.join("nowhere").exists(),
+        "nothing was written through the link"
+    );
+}
+
+/// A file that could only be written in part is removed again. The binary
+/// runs under a file-size limit smaller than the file (the signal that goes
+/// with the limit is ignored, so the write fails with an error instead of
+/// ending the process). The database is first taken out of WAL mode, so
+/// that reading it creates no file of SQLite's own for the limit to refuse.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_cut_short_by_a_failed_write_is_removed() {
+    use std::os::unix::process::CommandExt;
+
+    const LIMIT: u64 = 4096;
+    assert!(
+        golden("omit.ndjson").len() as u64 > LIMIT,
+        "the file must be larger than the limit for the write to fail"
+    );
+    let f = fixture();
+    {
+        let conn = Connection::open(&f.db).unwrap();
+        conn.pragma_update(None, "key", format!("x'{}'", db_key()))
+            .unwrap();
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete");
+    }
+    let dir = f.db.parent().unwrap().to_path_buf();
+    let out = dir.join("audit.ndjson");
+
+    let mut limited = bin();
+    limited
+        .arg("project")
+        .args(source_args(&f.db))
+        .args(["--omit-names", "--out"])
+        .arg(&out);
+    // SAFETY: between fork and exec, two async-signal-safe calls and no
+    // allocation.
+    unsafe {
+        limited.pre_exec(|| {
+            let limit = libc::rlimit {
+                rlim_cur: LIMIT,
+                rlim_max: LIMIT,
+            };
+            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let run = limited.output().unwrap();
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{stderr}");
+    // The failure is the write of the file itself, not something earlier
+    // that would leave no file whatever the tool did.
+    assert!(
+        stderr.contains(&format!("writing {}", out.display())),
+        "{stderr}"
+    );
+    assert!(!out.exists(), "a file cut short was left behind");
+    assert!(!dir.join("audit.ndjson.header.json").exists());
+
+    // The same database projects in full once the limit is gone.
+    let run = bin()
+        .arg("project")
+        .args(source_args(&f.db))
+        .args(["--omit-names", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), golden("omit.ndjson"));
+}
+
 #[test]
 fn the_binary_projects_checks_and_raises_the_alarm() {
     let f = fixture();
@@ -842,6 +1113,11 @@ fn the_binary_projects_checks_and_raises_the_alarm() {
         "{}",
         String::from_utf8_lossy(&ok.stdout)
     );
+    let said = String::from_utf8_lossy(&ok.stdout).to_string();
+    assert!(
+        said.contains("verify pass: valid (signatures checked against the pinned device key)"),
+        "{said}"
+    );
 
     // A cursor run after everything projects nothing and keeps the heads.
     let next = dir.join("next.ndjson");
@@ -894,6 +1170,8 @@ fn the_binary_projects_checks_and_raises_the_alarm() {
         .unwrap();
     assert_eq!(run.status.code(), Some(1));
     assert_eq!(std::fs::read(&alarm).unwrap(), golden("alarm.ndjson"));
+    // The file written above is sound and the database is not: the reason
+    // is about the database, and names no difference in the file.
     let conn = open_ro(&f.db);
     let key = public_key_hex();
     assert_eq!(
@@ -905,8 +1183,191 @@ fn the_binary_projects_checks_and_raises_the_alarm() {
         )
         .unwrap(),
         CheckOutcome::Mismatch(
-            "the file does not re-derive from the database's verified receipts; first \
-             difference at line 1"
+            "the database does not verify (entry-hash-mismatch), so nothing re-derives from \
+             it; that is a finding about the database, or about the key it was checked \
+             against, and not about the file"
+                .to_string()
+        )
+    );
+    // The alarm itself re-derives, and still never matches.
+    assert_eq!(
+        check(
+            &conn,
+            &inputs(&key),
+            &std::fs::read(&alarm).unwrap(),
+            &std::fs::read(dir.join("alarm.ndjson.header.json")).unwrap()
+        )
+        .unwrap(),
+        CheckOutcome::Mismatch(
+            "the database does not verify (entry-hash-mismatch); the file is the alarm it \
+             re-derives to, which projects nothing"
+                .to_string()
+        )
+    );
+}
+
+/// What a match is allowed to say. With no pinned key the verify pass
+/// anchors on the database's own key, and its verdict is `self-consistent;
+/// identity unverified`: the binary prints that verdict and what it rests
+/// on, and does not call the receipts verified (AGENTS.md rule 4).
+#[test]
+fn a_match_says_the_verdict_of_its_own_verify_pass() {
+    let f = fixture();
+    let dir = f.db.parent().unwrap().to_path_buf();
+    let unpinned = |command: &str| {
+        let mut c = bin();
+        c.arg(command)
+            .arg("--db")
+            .arg(&f.db)
+            .args(["--db-key", &db_key()]);
+        c
+    };
+    let out = dir.join("unpinned.ndjson");
+    let run = unpinned("project")
+        .args(["--omit-names", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let ok = unpinned("check").arg("--in").arg(&out).output().unwrap();
+    let said = String::from_utf8_lossy(&ok.stdout).to_string();
+    assert!(ok.status.success(), "{said}");
+    assert!(
+        said.contains(
+            "verify pass: self-consistent; identity unverified (no device key was pinned"
+        ),
+        "{said}"
+    );
+    assert!(
+        !said.contains("verified receipts") && !said.contains(": valid"),
+        "an unpinned match must not read as a pinned one: {said}"
+    );
+
+    // The library hands the same summary to any other caller.
+    let conn = open_ro(&f.db);
+    let none = VerifyInputs {
+        public_key_hex: None,
+        high_water_mark: None,
+    };
+    let ndjson = std::fs::read(&out).unwrap();
+    let header = std::fs::read(dir.join("unpinned.ndjson.header.json")).unwrap();
+    match check(&conn, &none, &ndjson, &header).unwrap() {
+        CheckOutcome::Match(verify) => {
+            assert!(verify.chain_valid && !verify.identity_verified);
+            assert_eq!(verify.verdict, "self-consistent; identity unverified");
+        }
+        other => panic!("expected a match, got {other:?}"),
+    }
+}
+
+/// `check` says which thing a mismatch is about. The lines of a sound file
+/// re-derive whatever the verify pass was given; the header's `verify`
+/// block does not, because it records what the projecting run was given.
+#[test]
+fn check_tells_the_verify_block_from_the_rest_of_the_header() {
+    let f = fixture();
+    let device_key = public_key_hex();
+    let conn = open_ro(&f.db);
+    let pinned = inputs(&device_key);
+    let unpinned = VerifyInputs {
+        public_key_hex: None,
+        high_water_mark: None,
+    };
+    let with_key = audit_projection::run(&conn, &pinned, NamesMode::Omit, None).unwrap();
+    let without = audit_projection::run(&conn, &unpinned, NamesMode::Omit, None).unwrap();
+    assert_eq!(with_key.ndjson, without.ndjson, "the lines hold no verdict");
+    assert_ne!(with_key.header, without.header);
+
+    let valid = r#"{"chain_valid":true,"failure_kind":null,"high_water_mark_checked":false,"identity_verified":true,"verdict":"valid"}"#;
+    let self_consistent = r#"{"chain_valid":true,"failure_kind":null,"high_water_mark_checked":false,"identity_verified":false,"verdict":"self-consistent; identity unverified"}"#;
+    let reason = |header_says: &str, run_gives: &str| {
+        CheckOutcome::Mismatch(format!(
+            "the lines re-derive, and so does the header apart from its verify block: the \
+             header records {header_says}, and this run's pass gives {run_gives}. That block \
+             records what the projecting run was given, so run check with the same \
+             --public-key and --high-water-mark choice"
+        ))
+    };
+    // Written with the key pinned, checked without it, and the reverse.
+    assert_eq!(
+        check(&conn, &unpinned, &with_key.ndjson, &with_key.header).unwrap(),
+        reason(valid, self_consistent)
+    );
+    assert_eq!(
+        check(&conn, &pinned, &without.ndjson, &without.header).unwrap(),
+        reason(self_consistent, valid)
+    );
+    // Under the inputs each was written with, each matches.
+    assert!(matches!(
+        check(&conn, &pinned, &with_key.ndjson, &with_key.header).unwrap(),
+        CheckOutcome::Match(verify) if verify.identity_verified && verify.verdict == "valid"
+    ));
+    assert!(matches!(
+        check(&conn, &unpinned, &without.ndjson, &without.header).unwrap(),
+        CheckOutcome::Match(verify) if !verify.identity_verified
+    ));
+
+    // Any other member is the header not re-deriving, and is named.
+    let rewrite = |edit: &dyn Fn(&mut Value)| {
+        let mut header: Value = serde_json::from_slice(&with_key.header).unwrap();
+        edit(&mut header);
+        let mut bytes = witness_kernel::canonical_json::to_canonical_bytes(&header).unwrap();
+        bytes.push(b'\n');
+        bytes
+    };
+    let stranger = hex::encode(key("stranger").verifying_key().to_bytes());
+    let other_key = rewrite(&|h| h["lineage"][0]["public_key"] = json!(stranger));
+    assert_eq!(
+        check(&conn, &pinned, &with_key.ndjson, &other_key).unwrap(),
+        CheckOutcome::Mismatch(
+            "the lines re-derive, but the header does not: its `lineage` member is not what \
+             the database gives"
+                .to_string()
+        )
+    );
+    let two = rewrite(&|h| {
+        h["lines"] = json!(h["lines"].as_u64().unwrap() + 1);
+        h["time_rule"] = json!("bucket-end");
+    });
+    assert_eq!(
+        check(&conn, &pinned, &with_key.ndjson, &two).unwrap(),
+        CheckOutcome::Mismatch(
+            "the lines re-derive, but the header does not: its members `lines`, `time_rule` \
+             are not what the database gives"
+                .to_string()
+        )
+    );
+    // The same members in other bytes is not the file the tool wrote.
+    let header: Value = serde_json::from_slice(&with_key.header).unwrap();
+    let pretty = serde_json::to_vec_pretty(&header).unwrap();
+    assert_eq!(
+        check(&conn, &pinned, &with_key.ndjson, &pretty).unwrap(),
+        CheckOutcome::Mismatch(
+            "the lines re-derive, and the header says what the database gives, but not in \
+             the canonical bytes the tool writes"
+                .to_string()
+        )
+    );
+
+    // An alarm never matches, and against a database that verifies the
+    // reason says what the file is instead of counting lines.
+    let failed = VerifySummary {
+        chain_valid: false,
+        verdict: "verification failed".to_string(),
+        identity_verified: true,
+        high_water_mark_checked: false,
+        failure_kind: Some("entry-hash-mismatch"),
+    };
+    let alarm = audit_projection::project_alarm(&failed, NamesMode::Omit, None).unwrap();
+    assert_eq!(
+        check(&conn, &pinned, &alarm.ndjson, &alarm.header).unwrap(),
+        CheckOutcome::Mismatch(
+            "the header records a failed verify pass: the file is an alarm, which projects \
+             nothing to check (this run's pass succeeds)"
                 .to_string()
         )
     );
@@ -959,10 +1420,10 @@ fn check_holds_an_earlier_file_after_later_receipts_land() {
         earlier.lines < full.lines,
         "the earlier file must cover fewer rows"
     );
-    assert_eq!(
+    assert!(matches!(
         check(&conn, &inputs(&key), &earlier.ndjson, &earlier.header).unwrap(),
-        CheckOutcome::Match
-    );
+        CheckOutcome::Match(_)
+    ));
     // A recorded head the database never held is refused, not matched.
     let mut forged = earlier_heads.clone();
     if let Some(Some(h)) = forged.get_mut(&Ledger::Export) {

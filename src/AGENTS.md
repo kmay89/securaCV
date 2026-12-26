@@ -22,9 +22,11 @@ proof. In `witnessd`, `detect()` runs in a forked, seccomp-restricted child
 (`module_runtime::execute_sandboxed`, `src/module_runtime/sandbox.rs`) that
 denies the filesystem, the network, `execve`, `ptrace`, `process_vm_*`,
 signals, SysV IPC and process creation, runs under a CPU limit and a reply
-deadline, and whose only output — the candidate list — is rebuilt by the
+deadline, and whose answer — the candidate list — is rebuilt by the
 parent from what it already knows (`admit_candidates`: declared zone ids,
-allowed types, the frame's bucket, a parent-minted token). The child is a
+allowed types, the frame's bucket, a parent-minted token). An error comes
+back as the child's own words, which callers log: one line of at most 1024
+bytes, bounded and not a closed code (sweep A153). The child is a
 fork of a parent that holds the signing key; a module declares its zone ids
 (`Module::declared_zone_ids`) or emits nothing. The sandbox is a denylist and
 assumes an uncompromised host (`docs/root_paradox.md`): write "must be
@@ -41,6 +43,10 @@ audited", never "cryptographically enforces".
   network, disk or telemetry, computes nothing identity-linked, and its
   dependencies were read for the same. `detect` takes `&mut self` (internal
   buffers), not `&self`.
+- Inside the child, `detect()` starts no Rust thread, logs and prints
+  nothing, and puts nothing about the frame in an error. A fork inherits
+  whatever lock another thread held; `run_in_sandbox`'s doc comment has the
+  three known to hang (sweep A154).
 - Cross-frame state crosses the sandbox only through `export_state` /
   `import_state`.
 

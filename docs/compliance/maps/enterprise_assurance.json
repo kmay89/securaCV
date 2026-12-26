@@ -115,7 +115,7 @@
         }
       ],
       "operator_action": "Build with the audit-projection feature, choose --include-names or --omit-names on every run, and ship the files with your own forwarder.",
-      "limits": "Built only with the off-by-default audit-projection feature. FHIR R4-shaped, not a validated FHIR profile; no SIEM product has ingested a file in this tree. A line proves the device signed its entry hash; only check against the database proves the rest of the line."
+      "limits": "Built only with the off-by-default audit-projection feature. FHIR R4-shaped, not a validated FHIR profile; no SIEM product has ingested a file in this tree. Without the database a line's signature checks only against the key the file's own unsigned header names: it is the device's only if that key is the one pinned out of band. Only check against the database covers the rest of the line."
     },
     {
       "id": "siem-push-or-listener",
