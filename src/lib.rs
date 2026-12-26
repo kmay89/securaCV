@@ -54,7 +54,6 @@ pub mod break_glass;
 pub mod bridge;
 #[cfg(feature = "c2pa-export")]
 pub mod c2pa_export;
-/// The C2PA witness-manifest profile v1 checker.
 #[cfg(feature = "c2pa-export")]
 pub mod c2pa_profile;
 pub mod canonical_json;

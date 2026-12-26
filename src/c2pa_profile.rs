@@ -1211,7 +1211,7 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
 /// [`ProfileView`]) and `report.json` (the anchored checker report).
 ///
 /// The manifest bytes are not reproducible: the `c2pa` crate salts every
-/// assertion box with random bytes. So [`check_fixture`] does not
+/// assertion box with random bytes. So [`check_fixture`](fixture::check_fixture) does not
 /// regenerate them; it checks that a freshly signed manifest has exactly the
 /// committed view, and that the committed manifest still reads to that view
 /// and that report.
