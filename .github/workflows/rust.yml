@@ -46,6 +46,8 @@ on:
       # src/config.rs's tests read the fetch script's MODEL_SHA256, the pin
       # witnessd holds the default tract model to (sweep A102).
       - 'scripts/fetch_detection_model.sh'
+      # Every step that selects tests by name pipes its run through this.
+      - '.github/scripts/require_tests_ran.py'
       - '.github/workflows/rust.yml'
   pull_request:
     branches: [ "main" ]
@@ -89,6 +91,8 @@ on:
       # src/config.rs's tests read the fetch script's MODEL_SHA256, the pin
       # witnessd holds the default tract model to (sweep A102).
       - 'scripts/fetch_detection_model.sh'
+      # Every step that selects tests by name pipes its run through this.
+      - '.github/scripts/require_tests_ran.py'
       - '.github/workflows/rust.yml'
 
 env:
@@ -193,9 +197,14 @@ jobs:
     - name: Test with the audit-projection feature
       run: cargo test --features audit-projection --test audit_projection
     - name: Test with the audit-projection feature (unit)
-      # Quoted: the trailing `::` in the test filter would otherwise read as
-      # a YAML mapping value and make this workflow unparseable.
-      run: "cargo test --features audit-projection --lib audit_projection::"
+      # A filter that matches no test still exits 0. The helper fails the
+      # step when nothing ran, so a renamed module cannot leave this green
+      # and empty; test_require_tests_ran.py holds every filtered step in
+      # the workflows to it.
+      run: |
+        set -o pipefail
+        cargo test --features audit-projection --lib audit_projection:: \
+          | python3 .github/scripts/require_tests_ran.py
 
   # Every benchmark in tests/bench_harness.rs is #[ignore], so build's "Run
   # tests" only compiles them. This job runs them once, in release, and keeps
@@ -362,6 +371,12 @@ jobs:
     # because the v4l crate builds and links without any system library.
     steps:
     - uses: actions/checkout@v7
+    # .github/scripts/require_tests_ran.py (standard library only, so nothing
+    # to pip install) reads the filtered test steps' output on the repo's
+    # pinned Python, not the image's.
+    - uses: actions/setup-python@v7
+      with:
+        python-version-file: pyproject.toml
     # Cache cargo registry + target dir, keyed per job. Cuts re-runs (e.g.
     # after a review-fix push) from full rebuilds to incremental ones.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -392,9 +407,10 @@ jobs:
     - name: Test (backend-tract)
       run: cargo test --verbose --features backend-tract --test tract_backend
     - name: Test (backend-tract unit)
-      # Quoted: the trailing `::` in the test filter would otherwise read as
-      # a YAML mapping value and make this workflow unparseable.
-      run: "cargo test --verbose --features backend-tract --lib detect::"
+      run: |
+        set -o pipefail
+        cargo test --verbose --features backend-tract --lib detect:: \
+          | python3 .github/scripts/require_tests_ran.py
     # witnessd's own tract wiring: the default model is installed from the
     # bytes its pin was checked against, and a configured one as given
     # (sweep A102). Compiled by the clippy step above, run only here.
@@ -412,9 +428,10 @@ jobs:
     # reasoning as the adapters job above: a clippy-only gate would compile
     # those tests and never run them, so the properties would rot silently.
     - name: Test (bridge-homekit)
-      # Quoted: the trailing `::` in the test filter would otherwise read as
-      # a YAML mapping value and make this workflow unparseable.
-      run: "cargo test --verbose --features bridge-homekit bridge::"
+      run: |
+        set -o pipefail
+        cargo test --verbose --features bridge-homekit bridge:: \
+          | python3 .github/scripts/require_tests_ran.py
     - name: Clippy (bridge-homekit-server)
       run: cargo clippy --all-targets --features bridge-homekit-server -- -D warnings
     # The server lane carries the pairing crypto and the encrypted session, so
@@ -423,11 +440,33 @@ jobs:
     # independently written controller, which is what makes it worth running
     # rather than merely building.
     - name: Test (bridge-homekit-server)
-      run: "cargo test --verbose --features bridge-homekit-server bridge::"
+      run: |
+        set -o pipefail
+        cargo test --verbose --features bridge-homekit-server bridge:: \
+          | python3 .github/scripts/require_tests_ran.py
     - name: Clippy (alert-relay)
       run: cargo clippy --all-targets --features alert-relay -- -D warnings
     - name: Test (alert-relay)
-      run: "cargo test --verbose --features alert-relay relay::"
+      run: |
+        set -o pipefail
+        cargo test --verbose --features alert-relay relay:: \
+          | python3 .github/scripts/require_tests_ran.py
+    # One rustls crypto provider per build. alert-relay is one of the five
+    # features that link ureq, and ureq 3.5 asked rustls for ring beside the
+    # kernel's aws-lc-rs: rustls then cannot name a default provider, rumqttc
+    # asks for one inside its own crate, and every TLS broker connection
+    # panics. The default build never held the pair, so "Run tests" cannot
+    # see it, and the relay:: filter above does not reach transport::. This
+    # test hands the client the kernel's own default TLS transport and has
+    # to get as far as a failed handshake. deny.toml bans the feature that
+    # brings the pair; this is the same rule at run time. The helper fails
+    # the step if the name below ever matches no test.
+    - name: Test (alert-relay, a TLS broker connection has one crypto provider)
+      run: |
+        set -o pipefail
+        cargo test --features alert-relay --lib -- --exact \
+          transport::tls::tests::a_tls_broker_connection_reaches_the_handshake \
+          | python3 .github/scripts/require_tests_ran.py
     # The tsa feature swaps in the online request loop of log_anchor (`request`,
     # `anchor-all`); nothing else in the default build compiles it, so without
     # this step a ureq bump or a signature change in that loop would only fail
@@ -453,7 +492,10 @@ jobs:
     # every drawing expires on the device. Same reasoning as the bridge job
     # above — a clippy-only gate would compile those and never run them.
     - name: Test (surface-busybar)
-      run: "cargo test --verbose --features surface-busybar surface::"
+      run: |
+        set -o pipefail
+        cargo test --verbose --features surface-busybar surface:: \
+          | python3 .github/scripts/require_tests_ran.py
     # The source-level invariants live in an integration test, so they need
     # their own filter: they assert the code AROUND the pure core has not grown
     # a publish path, a kernel write, or a way to build a public word from wire

@@ -102,8 +102,11 @@ The SIEM projection's goldens are the second CI-checked pair:
 `python3 -I spec/fixtures/gen_audit_projection_v1.py` (standard library only)
 reads `spec/fixtures/audit_projection_v1/rows.json` and writes the eight
 golden files beside it, checking the rows' chains and Ed25519 signatures and
-every code against `spec/fhir/CodeSystem-*.json`; `--check` runs in
-`rust.yml`. `rows.json` itself is written by
+every code against `spec/fhir/CodeSystem-*.json`, and a ninth file,
+`corners.json`: records at the edge of the time rule, each a fixture row with
+one bucket rewritten, with the answer both implementations must give (the
+generator is held to it as it writes, the Rust by a unit test). `--check`
+runs in `rust.yml`. `rows.json` itself is written by
 `AUDIT_PROJECTION_WRITE_ROWS=1 cargo test --features audit-projection --test audit_projection`
 from the test's deterministic fixture database, and that test holds the
 database to the committed rows and the Rust projection to the goldens. A

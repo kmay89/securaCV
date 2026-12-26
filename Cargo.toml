@@ -15,7 +15,7 @@ anyhow = "1.0"
 # they sit in Cargo.lock regardless (`bundled-sqlcipher` names the optional
 # `sqlite-wasm-rs?/sqlcipher`), but no target compiles them here:
 # `cargo tree --target all -i sqlite-wasm-rs` prints nothing.
-rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher", "cache"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher", "cache"] }
 hkdf = "0.13"
 # Memory-hard KDF for the optional `seed-argon2id:v1:` device-seed format
 # (a passphrase seed must not be brute-forceable through the fast SHA-256
@@ -94,7 +94,7 @@ srp = { version = "0.7.0-rc.3", optional = true }
 # key come from the repo's fallible OS RNG rather than dalek's infallible
 # `CryptoRng`; it also carries `was_contributory()`, the low-order-point check.
 x25519-dalek = { version = "3.0", optional = true, features = ["static_secrets"] }
-mdns-sd = { version = "0.22", optional = true }
+mdns-sd = { version = "0.23", optional = true }
 # The setup QR. Zero dependencies of its own (Nayuki's reference generator),
 # which is why it clears the FR-14 gate without argument.
 qrcodegen = { version = "1.8", optional = true }

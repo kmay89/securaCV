@@ -5,7 +5,8 @@
 and independently by the standard-library Python reference model
 `spec/fixtures/gen_audit_projection_v1.py`, which writes the goldens in
 `spec/fixtures/audit_projection_v1/` that `tests/audit_projection.rs` compares
-the Rust output with, byte for byte. The operator guide, with the reasons
+the Rust output with, byte for byte, and the table of corner records
+(`corners.json`, §5) that both implementations are held to. The operator guide, with the reasons
 behind each rule, is
 [`docs/compliance/SIEM_PROJECTION.md`](../docs/compliance/SIEM_PROJECTION.md).
 
@@ -135,11 +136,33 @@ outcome variant's body, the export `window`, `context` and
 `vault`'s. A key outside the set this build knows, a clock record whose
 `schema` is not `securacv/clock_provenance/v1`, a payload that does not parse
 as this build's type (an unknown outcome variant or `auth_mode` value), and a
-bucket of size 0 all make the line `unrecognized-record`:
+`time_bucket` this format does not place in time all make the line
+`unrecognized-record`:
 
 - `type` 110100, `subtype` `[securacv-receipt-kind#unrecognized-record]`,
   `agent` the device only, `entity[0]` with the five handles; no `recorded`,
   `period` or `outcome`.
+
+A `time_bucket` is placed in time only when its `size_s` is at least the
+kernel's minimum bucket (`MIN_BUCKET_SIZE_S`, 300 seconds) and it ends no
+later than `9999-12-31T23:59:59Z`, the last instant an RFC 3339 time can
+name. So no line carries a time finer than the kernel itself would sign. The
+break-glass `request_bucket` is read and never written to a line: its key set
+is checked, and its extent decides nothing.
+
+A full run reaches this section only for a record the verify pass accepted.
+That pass reads break-glass receipts and policy-change records as this
+build's own types, so one of those it cannot read (an outcome variant this
+build does not know) stops the run at the alarm (§7, kind `unclassified`)
+before any line is written. A key this build does not know is not such a
+case: the kernel's types pass over it, and the key-set check here is what
+catches it. Export receipts are read by that pass without their type, so an
+`auth_mode` value this build does not know reaches this section too.
+
+`spec/fixtures/audit_projection_v1/corners.json` holds a record on each side
+of each edge of the time rule, with the answer. The reference model writes it
+and is held to it; a unit test in `src/audit_projection.rs` holds the Rust to
+the same file.
 
 The outcome matches in the implementation are exhaustive with no wildcard
 arm, so a new outcome variant in the kernel fails to compile the projection
@@ -157,12 +180,23 @@ rather than defaulting.
 | `verify` | `chain_valid`, `verdict`, `identity_verified`, `high_water_mark_checked`, `failure_kind` (null when the pass succeeded) |
 | `after` | the cursor the run started after (same shape as `heads`), or null |
 | `heads` | per ledger, `{seq, entry_hash}` of its last row, or null for an empty ledger; the next run's cursor |
-| `lineage` | the device-key lineage, `[{index, epoch, public_key}]`; empty on the alarm |
+| `lineage` | the device-key lineage, `[{index, epoch, public_key}]`; empty on the alarm. The keys only: the signed handoffs between them stay in the database |
 | `lines` | the number of lines |
 | `ndjson_sha256` | sha256 of the NDJSON file, lowercase hex |
 
 The verify pass's own time reading and its timeline warnings are not in the
 header: they are not facts about the receipts.
+
+The header is not signed. Its `verify` block records what the projecting
+run's pass was given and found (`verdict` is `valid` only when that run pinned
+the device key out of band, and `self-consistent; identity unverified` when
+it anchored on the database's own key), and its `lineage` is what that run
+read from the database. A reader who has only the two files can check a
+line's signature against the key the header names, which shows that the files
+agree with each other; it shows who signed only when that key is compared
+with the device key pinned out of band, and only for a line under the first
+key (`lineage-index` 0), because the handoffs to later keys are not in the
+header.
 
 ## 7. The alarm
 

@@ -11,6 +11,56 @@ enum SandboxResponse<T> {
     Err(String),
 }
 
+/// Run `f` in a forked child behind the syscall filter and return its answer.
+///
+/// # What `f` can rely on
+///
+/// The child is a copy of the calling thread alone, taken while the process's
+/// other threads were wherever they were. A lock one of them held at that
+/// instant stays held in the child, with no thread left to release it, and
+/// code in the child that asks for it waits until the reply deadline kills
+/// the child. glibc takes care of its own locks across a fork (the
+/// allocator's, for one), which is why allocating in the child works. Rust's
+/// standard library does not, and three of its locks are known to matter
+/// here:
+///
+/// - **Starting or ending a Rust thread takes a process-wide lock** (the
+///   table behind the stack-overflow handler). `std::thread::spawn`, a
+///   scoped thread, or a pool built on either can therefore block for good
+///   in the child. A test in this file did, when it ran beside threads that
+///   were starting and ending.
+/// - **`println!` and `eprintln!` take the stream's lock**, and so does the
+///   logger, whose sink is one of the two. The `log` macros are switched off
+///   in the child for that reason; its std streams are `/dev/null` anyway.
+/// - **A panic runs the panic hook before anything can catch it**, and the
+///   default hook prints under a lock of its own. A child forked while
+///   another thread was inside the hook waits there when it panics itself
+///   (shown by an experiment on this toolchain, not met by a test here).
+///
+/// The list is what has been found, not a closed one. A lock in any library
+/// `f` calls, or a static that another thread is in the middle of building,
+/// is the same hazard when the fork lands on it.
+///
+/// So `f` starts no Rust thread, prints nothing, and takes no lock of the
+/// caller's that another thread also takes (the adapters snapshot what such
+/// a lock guards before they call this). The filter still lets a thread be
+/// created, which is what a native library's own pool needs; the rule above
+/// is about what a fork inherits, and a filter cannot change that.
+///
+/// A panic in `f` ends in the child and comes back as an error, unless it
+/// meets the hook's lock above: then the reply deadline ends it. The release
+/// profile aborts on panic instead, which the parent sees as a child that
+/// died before replying.
+///
+/// # What comes back
+///
+/// The value `f` returned, which the caller must treat as the child's claim
+/// (the module runtime rebuilds its candidates from what the parent already
+/// knows), or `f`'s error as text. That text is the child's own wording and
+/// callers log it, so the parent hands on one line of at most 1024 bytes,
+/// with any character that would end the line or reorder it written as its
+/// escape. Bounded is not the same as closed: what the text says is still
+/// the child's to choose.
 pub fn run_in_sandbox<T, F>(f: F) -> Result<T>
 where
     T: Serialize + DeserializeOwned,
@@ -98,7 +148,7 @@ mod linux {
         // signing-key material in memory; without these denials a malicious or buggy backend
         // could read the parent's live memory (process_vm_readv / ptrace) and exfiltrate it out
         // the result pipe, or shell out (execve). None are needed by detection/module compute.
-        // (clone/mmap/futex are deliberately left allowed so tract's threaded inference works.)
+        // (mmap and futex stay allowed; `clone` is filtered by its flags further down.)
         "ptrace",
         "process_vm_readv",
         "process_vm_writev",
@@ -179,7 +229,7 @@ mod linux {
         "move_mount",
         // A grandchild could hold the result pipe open forever (a hung
         // ingest) or outlive the reaper. `clone` is filtered by flags below
-        // (threads stay allowed for tract); these have no thread form.
+        // (a thread may still be created); these have no thread form.
         "fork",
         "vfork",
         "pidfd_send_signal",
@@ -238,11 +288,13 @@ mod linux {
             }
         }
         // Processes, not threads: `clone` without CLONE_THREAD is a fork by
-        // another name, so it is refused by flag; a thread (what tract's
-        // inference pool creates) keeps working. `clone3` takes its flags
-        // through a struct the filter cannot inspect, so it answers ENOSYS —
-        // glibc then falls back to `clone`, which the flag rule sees. (EPERM
-        // would not trigger that fallback and would break thread creation.)
+        // another name, so it is refused by flag; a thread can still be
+        // created, which is what a native library's own pool is made of.
+        // (What a thread started in here can rely on is a separate matter,
+        // stated on `run_in_sandbox`.) `clone3` takes its flags through a
+        // struct the filter cannot inspect, so it answers ENOSYS: glibc then
+        // falls back to `clone`, which the flag rule sees. (EPERM would not
+        // trigger that fallback and would break thread creation.)
         let clone = ScmpSyscall::from_name("clone").context("sandbox: unknown syscall clone")?;
         ctx.add_rule_conditional(
             ScmpAction::Errno(libc::EPERM),
@@ -374,6 +426,65 @@ mod linux {
         }
     }
 
+    /// What a panic said, when it said it in words.
+    fn panic_text(panic: &(dyn std::any::Any + Send)) -> &str {
+        panic
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("(no message)")
+    }
+
+    /// The most of a child's error text the parent hands on, in bytes.
+    pub(super) const CHILD_ERROR_TEXT_MAX: usize = 1024;
+
+    /// A character that would end a line of a log or reorder what a terminal
+    /// shows of it: every control character, the two Unicode line breaks,
+    /// and the bidirectional marks, embeddings, overrides and isolates.
+    fn breaks_or_reorders_a_line(c: char) -> bool {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{061C}'
+                    | '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+    }
+
+    /// A child's error text as the parent hands it on: one line of at most
+    /// [`CHILD_ERROR_TEXT_MAX`] bytes, then a count of what was left out.
+    ///
+    /// The text is the one part of a reply the child words freely, and every
+    /// caller logs it. As the child sent it, it could be the whole reply
+    /// (16 MiB) for every frame, and a line break in it would begin a line
+    /// of the daemon's log that the daemon never wrote. Bounding it and
+    /// writing those characters as their escapes ends both. It does not
+    /// turn the text into a closed code: within the bound, what it says is
+    /// still the child's to choose.
+    pub(super) fn child_error_text(message: &str) -> String {
+        let mut out = String::with_capacity(message.len().min(CHILD_ERROR_TEXT_MAX));
+        let mut rest = message.chars();
+        while let Some(c) = rest.next() {
+            let kept = out.len();
+            if breaks_or_reorders_a_line(c) {
+                out.extend(c.escape_default());
+            } else {
+                out.push(c);
+            }
+            if out.len() > CHILD_ERROR_TEXT_MAX {
+                out.truncate(kept);
+                let left_out = 1 + rest.by_ref().count();
+                out.push_str(&format!(" [{left_out} more characters left out]"));
+                break;
+            }
+        }
+        out
+    }
+
     pub(super) fn run_in_sandbox<T, F>(f: F) -> Result<T>
     where
         T: Serialize + DeserializeOwned,
@@ -457,9 +568,27 @@ mod linux {
                     }
                 }
             }
-            let response = match install_filter().and_then(|_| f()) {
-                Ok(value) => SandboxResponse::Ok(value),
-                Err(err) => SandboxResponse::Err(format!("{err:#}")),
+            // Nothing in this child logs. The logger's sink is a std stream,
+            // and a std stream's lock is one a fork can inherit held (see
+            // `super::run_in_sandbox`): one `log::debug!` in a parser was
+            // enough to ask for it. What it wrote went to /dev/null already.
+            log::set_max_level(log::LevelFilter::Off);
+            // A panic in here ends in here. Unwinding further would run the
+            // caller's frames in this child: its destructors and, under a
+            // test harness, the harness's own handling of a failed test, in
+            // a second process. (The release profile aborts on panic: there
+            // this catches nothing, and the parent sees a child that died
+            // before replying.)
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                install_filter().and_then(|_| f())
+            }));
+            let response = match outcome {
+                Ok(Ok(value)) => SandboxResponse::Ok(value),
+                Ok(Err(err)) => SandboxResponse::Err(format!("{err:#}")),
+                Err(panic) => SandboxResponse::Err(format!(
+                    "sandbox: the sandboxed call panicked: {}",
+                    panic_text(panic.as_ref())
+                )),
             };
             let payload = serde_json::to_vec(&response).unwrap_or_else(|err| {
                 serde_json::to_vec(&SandboxResponse::<()>::Err(format!(
@@ -515,7 +644,7 @@ mod linux {
             serde_json::from_slice(&payload).context("sandbox: response decode failed")?;
         match response {
             SandboxResponse::Ok(value) => Ok(value),
-            SandboxResponse::Err(message) => Err(anyhow!(message)),
+            SandboxResponse::Err(message) => Err(anyhow!(child_error_text(&message))),
         }
     }
 }
@@ -675,9 +804,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn sandbox_blocks_process_exec() {
-        // A backend that shells out (execve) must be denied with EPERM *specifically* — asserting
-        // the errno rather than just "errored" avoids a false pass if the binary were missing.
-        // clone/fork stay allowed so tract's threaded inference is unaffected.
+        // A backend that shells out must be denied with EPERM *specifically* — asserting the
+        // errno rather than just "errored" avoids a false pass if the binary were missing.
+        // What refuses it here is the first thing a spawn does, creating the process; the
+        // test below asks for `execve` itself, which this one never reaches.
         let exec_errno = run_in_sandbox(|| {
             let err = std::process::Command::new("/bin/true")
                 .output()
@@ -688,7 +818,292 @@ mod tests {
         assert_eq!(
             exec_errno,
             Some(libc::EPERM),
-            "execve should be denied with EPERM inside the sandbox"
+            "spawning a program should be denied with EPERM inside the sandbox"
+        );
+    }
+
+    /// The errno of an exec or a fork the filter refused; `None` is one that
+    /// was let through. A fork that is let through answers in the new
+    /// process too, with 0: that process leaves at once, so that no second
+    /// copy of the test goes on running, and its maker collects it.
+    #[cfg(target_os = "linux")]
+    fn errno_if_no_process_came_of_it(rc: libc::c_long) -> Option<i32> {
+        match rc {
+            -1 => std::io::Error::last_os_error().raw_os_error(),
+            // SAFETY: `_exit` is async-signal-safe and returns nowhere.
+            0 => unsafe { libc::_exit(0) },
+            made => {
+                // SAFETY: a blocking wait for the process just made.
+                unsafe { libc::waitpid(made as libc::pid_t, std::ptr::null_mut(), 0) };
+                None
+            }
+        }
+    }
+
+    /// `execve` and process creation, each asked for directly and one at a
+    /// time. `Command` above stops at the first refusal, so on its own it
+    /// cannot tell a filter that denies `execve` from one that only denies
+    /// the fork in front of it: with `execve` and `execveat` taken off the
+    /// denylist it still passes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sandbox_blocks_exec_and_process_creation_asked_for_directly() {
+        let attempts = run_in_sandbox(|| {
+            let program = c"/bin/true";
+            let argv = [program.as_ptr(), std::ptr::null()];
+            let envp = [std::ptr::null::<libc::c_char>()];
+            let mut attempts: Vec<(String, Option<i32>)> = Vec::new();
+            let mut tried = |name: &str, rc: libc::c_long| {
+                attempts.push((name.to_string(), errno_if_no_process_came_of_it(rc)));
+            };
+            // SAFETY: NUL-terminated strings and NULL-terminated vectors that
+            // outlive the calls. An exec that is let through replaces this
+            // child with a program that exits without replying, which the
+            // parent reports as a failed run; one that is refused returns -1.
+            unsafe {
+                tried(
+                    "execve",
+                    libc::execve(program.as_ptr(), argv.as_ptr(), envp.as_ptr()) as libc::c_long,
+                );
+                tried(
+                    "execveat",
+                    libc::syscall(
+                        libc::SYS_execveat,
+                        libc::AT_FDCWD,
+                        program.as_ptr(),
+                        argv.as_ptr(),
+                        envp.as_ptr(),
+                        0,
+                    ),
+                );
+                // glibc's fork(), which is `clone` with no CLONE_THREAD.
+                tried("fork()", libc::fork() as libc::c_long);
+                // The same request made of the kernel directly.
+                tried(
+                    "clone without CLONE_THREAD",
+                    libc::syscall(
+                        libc::SYS_clone,
+                        libc::SIGCHLD as libc::c_ulong,
+                        0usize,
+                        0usize,
+                        0usize,
+                        0usize,
+                    ),
+                );
+                // The legacy syscall (best-effort list; not one on aarch64).
+                #[cfg(target_arch = "x86_64")]
+                tried("the fork syscall", libc::syscall(libc::SYS_fork));
+            }
+            Ok(attempts)
+        })
+        .expect("sandbox run should succeed");
+
+        for (name, errno) in &attempts {
+            assert_eq!(
+                *errno,
+                Some(libc::EPERM),
+                "{name} should be denied with EPERM inside the sandbox"
+            );
+        }
+        assert!(attempts.len() >= 4, "every call was tried: {attempts:?}");
+    }
+
+    /// `clone3` hides its flags in a struct the filter cannot read, so the
+    /// filter answers ENOSYS, the one answer glibc takes as "use `clone`".
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sandbox_answers_clone3_as_a_syscall_that_does_not_exist() {
+        /// `struct clone_args`, as far as its first eight fields.
+        #[repr(C)]
+        #[derive(Default)]
+        struct CloneArgs {
+            flags: u64,
+            pidfd: u64,
+            child_tid: u64,
+            parent_tid: u64,
+            exit_signal: u64,
+            stack: u64,
+            stack_size: u64,
+            tls: u64,
+        }
+        let errno = run_in_sandbox(|| {
+            let args = CloneArgs {
+                exit_signal: libc::SIGCHLD as u64,
+                ..CloneArgs::default()
+            };
+            // SAFETY: a valid `clone_args` of the size passed. Let through,
+            // this is a fork, which the helper cleans up after.
+            let rc = unsafe {
+                libc::syscall(
+                    libc::SYS_clone3,
+                    &args as *const CloneArgs,
+                    std::mem::size_of::<CloneArgs>(),
+                )
+            };
+            Ok(errno_if_no_process_came_of_it(rc))
+        })
+        .expect("sandbox run should succeed");
+        assert_eq!(
+            errno,
+            Some(libc::ENOSYS),
+            "clone3 must answer ENOSYS (EPERM would stop glibc falling back to clone)"
+        );
+    }
+
+    /// Start a thread and wait for it, through pthread itself: what the
+    /// filter's `clone` rule has to let through. Not `std::thread`. A Rust
+    /// thread takes a lock of the standard library's on its way in and on
+    /// its way out, and a forked child can have inherited that lock held
+    /// (see [`run_in_sandbox`]): while the test below used
+    /// `std::thread::spawn` it lost its child to the reply deadline now and
+    /// then, each time on that lock. That is a fact about the fork, not
+    /// about the filter this test is for.
+    #[cfg(target_os = "linux")]
+    fn a_plain_thread_runs() -> bool {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        extern "C" fn mark(ran: *mut libc::c_void) -> *mut libc::c_void {
+            // SAFETY: `ran` is the flag below, which outlives the join.
+            unsafe { &*(ran as *const AtomicBool) }.store(true, Ordering::SeqCst);
+            std::ptr::null_mut()
+        }
+
+        let ran = AtomicBool::new(false);
+        // SAFETY: a zeroed `pthread_t` is a valid place for the new thread's
+        // id, and `mark` touches only the flag, which is alive until the
+        // join has returned.
+        unsafe {
+            let mut thread: libc::pthread_t = std::mem::zeroed();
+            let started = libc::pthread_create(
+                &mut thread,
+                std::ptr::null(),
+                mark,
+                &ran as *const AtomicBool as *mut libc::c_void,
+            ) == 0;
+            started
+                && libc::pthread_join(thread, std::ptr::null_mut()) == 0
+                && ran.load(Ordering::SeqCst)
+        }
+    }
+
+    /// The `log` macros are off inside the child and untouched outside it.
+    /// The logger writes to a std stream under that stream's lock, a lock
+    /// the fork can have inherited held, and the Frigate adapter's parse
+    /// closure has a `log::debug!` in it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_log_macros_are_off_inside_the_sandbox() {
+        /// Puts the process's level back however the test ends.
+        struct Restore(log::LevelFilter);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                log::set_max_level(self.0);
+            }
+        }
+
+        // A test binary installs no logger, which leaves the level at Off:
+        // raise it, or "off inside" would be true of an unchanged child too.
+        let _restore = Restore(log::max_level());
+        log::set_max_level(log::LevelFilter::Trace);
+
+        let inside = run_in_sandbox(|| Ok(log::max_level() == log::LevelFilter::Off))
+            .expect("sandbox run should succeed");
+        assert!(inside, "a log macro in the child would reach the logger");
+        assert_eq!(
+            log::max_level(),
+            log::LevelFilter::Trace,
+            "the caller's own level is not the child's to change"
+        );
+    }
+
+    /// A panic inside the sandboxed call is an error in the caller, with what
+    /// the panic said, and the child ends where it was made. The payloads
+    /// are raised with `resume_unwind`, which unwinds exactly as `panic!`
+    /// does and skips the panic hook: the hook takes a process-wide lock of
+    /// its own to print, which is not what is under test.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_panic_inside_the_sandbox_comes_back_as_an_error() {
+        fn failure(payload: Box<dyn std::any::Any + Send>) -> String {
+            let result: Result<u8> = run_in_sandbox(move || std::panic::resume_unwind(payload));
+            format!(
+                "{:#}",
+                result.expect_err("a call that panicked did not succeed")
+            )
+        }
+
+        let said = failure(Box::new("the module fell over"));
+        assert!(
+            said.contains("panicked") && said.contains("the module fell over"),
+            "a &str payload: {said}"
+        );
+        let said = failure(Box::new(String::from("frame 7 was too much")));
+        assert!(
+            said.contains("panicked") && said.contains("frame 7 was too much"),
+            "a String payload: {said}"
+        );
+        let said = failure(Box::new(7u8));
+        assert!(
+            said.contains("panicked") && said.contains("(no message)"),
+            "a payload with no words: {said}"
+        );
+    }
+
+    /// The child's error text reaches the caller as one bounded line.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_childs_error_text_comes_back_as_one_bounded_line() {
+        use super::linux::{child_error_text, CHILD_ERROR_TEXT_MAX};
+
+        // Ordinary text is handed on as it is: quotes, a backslash, letters
+        // outside ASCII, a combining mark.
+        let plain = "parse failed: expected \"zone\" in C:\\cfg, got \u{e9}te\u{301} \u{4e2d}";
+        assert_eq!(child_error_text(plain), plain);
+
+        // What would end a log line or reorder it is written as its escape.
+        let said = child_error_text("one\ntwo\r\u{1b}[2Jthree\u{2028}four\u{202e}five\u{85}");
+        assert_eq!(
+            said,
+            "one\\ntwo\\r\\u{1b}[2Jthree\\u{2028}four\\u{202e}five\\u{85}"
+        );
+
+        // The bound is on what is handed on, counted after the escapes, and
+        // what was left out is counted in characters.
+        let long = "\n".repeat(CHILD_ERROR_TEXT_MAX);
+        let said = child_error_text(&long);
+        let (kept, note) = said.split_once(' ').expect("a note follows the text");
+        assert_eq!(kept, "\\n".repeat(CHILD_ERROR_TEXT_MAX / 2));
+        assert_eq!(
+            note,
+            format!("[{} more characters left out]", CHILD_ERROR_TEXT_MAX / 2)
+        );
+        // A character is never cut in half: three-byte letters, 1024 bytes.
+        let wide = "\u{4e2d}".repeat(400);
+        let said = child_error_text(&wide);
+        assert!(said.starts_with(&"\u{4e2d}".repeat(341)), "{said}");
+        assert!(said.ends_with(" [59 more characters left out]"), "{said}");
+        // Exactly at the bound nothing is left out.
+        let exact = "x".repeat(CHILD_ERROR_TEXT_MAX);
+        assert_eq!(child_error_text(&exact), exact);
+
+        // And the parent applies it to what a child really sent.
+        let result: Result<u8> = run_in_sandbox(|| {
+            Err(anyhow::anyhow!(
+                "first line\n2026-01-01 [INFO] a line the daemon never wrote{}",
+                "!".repeat(4096)
+            ))
+        });
+        let said = format!("{:#}", result.expect_err("the call failed"));
+        assert!(
+            said.starts_with("first line\\n2026-01-01 [INFO] a line the daemon never wrote!!!"),
+            "{said}"
+        );
+        assert!(!said.contains('\n'), "one line: {said}");
+        assert!(said.ends_with(" more characters left out]"), "{said}");
+        assert!(
+            said.len() < CHILD_ERROR_TEXT_MAX + 64,
+            "bounded: {}",
+            said.len()
         );
     }
 
@@ -803,8 +1218,9 @@ mod tests {
                     libc::syscall(libc::SYS_setrlimit, libc::RLIMIT_NOFILE, &lowered),
                 );
             }
-            // Threads — what tract's inference pool needs — still start.
-            let thread_ran = std::thread::spawn(|| true).join().unwrap_or(false);
+            // A thread still starts: the half of the `clone` rule that lets
+            // something through.
+            let thread_ran = a_plain_thread_runs();
             Ok((attempts, thread_ran))
         })
         .expect("sandbox run should succeed");

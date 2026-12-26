@@ -4273,6 +4273,121 @@ so — see D2 below.)
   coarsen the `why`, or make `/api/audit` owner-only. From code. Found by
   #2016's backoffice review.
 
+- [ ] **A153 [code+decision] A sandboxed child's error text is its own
+  wording, and every caller logs it.** `run_in_sandbox`
+  (`src/module_runtime/sandbox.rs`) hands back the child's error as text,
+  and a panic's message with it; `witnessd` logs it (`module inference
+  failed: …`, `src/bin/witnessd.rs`), and so do the adapters' callers. The
+  candidates are rebuilt by the parent from what it already knows
+  (`admit_candidates`) and the exported state stays opaque in the parent's
+  memory; the error text is the one thing the child words freely that leaves
+  the process. The parent now hands on one line of at most 1024 bytes, with
+  every character that would end the line or reorder it escaped
+  (`child_error_text`): that ends a reply-sized log entry per frame (the
+  reply may be 16 MiB) and a forged log line. Within the bound the text can
+  still say anything, about the frame included. Decide: a closed set of
+  codes with the text kept for a debug build, the text logged at debug
+  level only, or the bound as it is with "an error message is output" in
+  the backend checklist (`src/AGENTS.md` says it now). From the code. Found
+  fixing the sandbox child (2026-12-26).
+
+- [ ] **A154 [decision] The sandbox lets its child start threads, and no
+  backend starts one.** The filter refuses a new process (`fork`, `vfork`,
+  `clone` without `CLONE_THREAD`, `clone3`) and lets a thread through, a
+  choice made for an inference pool: no backend in `src/detect/backends/`
+  starts a thread, and `tract` runs on the calling thread. A thread in the
+  child is where a fork's inherited locks bite. The child is a copy of one
+  thread of a process that has others; glibc resets its own locks across a
+  fork, and Rust's standard library does not reset the lock it takes when a
+  thread starts or ends, the locks on stdout and stderr, or the one its
+  panic hook prints under. A test that called `std::thread::spawn` in the
+  child lost it to the 45-second reply deadline 6 times in 4,641 parallel
+  runs; after the fix (pthread in that test, the `log` macros off in the
+  child, a panic caught in the child) 18,000 runs lost none. The rule that
+  keeps a backend clear is prose on `run_in_sandbox` and one line of
+  `src/AGENTS.md`, and the list of locks there is what has been found, not
+  a closed one. Decide: refuse thread
+  creation too until a backend needs it (the hazard is then one the filter
+  ends, and a native pool such as onnxruntime's would need the rule
+  reopened), keep it and hold backends to the prose, or stop forking
+  without exec (a helper binary inherits no lock, and needs the frame and
+  the module's state handed to it). From the repeat-run logs and the code.
+  Found fixing the sandbox child (2026-12-26).
+
+- [ ] **A155 [decision] `audit_projection`: a cursor the database does not
+  hold is a usage error, and a mistyped key is an alarm.** Two edges of one
+  question, which failures reach the SIEM. (1) `--after` with a head that is
+  not in the database's history (`head_index`, `src/audit_projection.rs`)
+  exits 2 with a sentence on stderr and writes nothing. That is the right
+  answer to the wrong header file, and it is also what a database rolled back
+  behind an earlier projection looks like when no `--high-water-mark` is
+  given: the receiver that already holds those lines hears nothing. (2) A
+  `--public-key` that is not the device's fails the verify pass, so `project`
+  writes the `source-verification-failed` line and exits 1: a swapped
+  database and a typing slip read the same downstream, under whichever kind
+  the first failing check has (A157 is the one with none). Decide whether a
+  cursor outside the history writes an alarm line of its own kind (a new code
+  in `spec/fhir/CodeSystem-securacv-verify-failure.json`, so a format
+  change), and whether a run should state the pinned key's fingerprint on
+  stderr before it writes. The header is not signed, so neither is a proof:
+  both are about what an operator sees. From the code and
+  `tests/audit_projection.rs`. Found by the review of #2080 (2026-12-26).
+
+- [ ] **A156 [decision] `audit_projection check` under a stronger verify
+  pass than the file's still reports a mismatch.** The header records the
+  verdict of the run that wrote it. A file projected without
+  `--public-key` and checked with one (or the reverse, or with and without
+  `--high-water-mark`) re-derives line for line and differs only in the
+  header's `verify` block; `check` exits 1, and since this change says so
+  and names the block (`header_difference`). The exit status is what a
+  script reads. Decide whether a pass that proves more than the file's did
+  should exit 0 with both verdicts printed, and what "more" is when the two
+  runs differ in both inputs. From the code and
+  `check_tells_the_verify_block_from_the_rest_of_the_header`. Found by the
+  review of #2080 (2026-12-26).
+
+- [ ] **A157 [code] The verify pass gives a bad policy-change signature no
+  failure kind.** `run_full_verify` (`src/verify_runner.rs`) records a
+  `VerifyFailure` only when the error it caught is one; the policy-change
+  walk raises a plain error ("policy-change history row 0: device signature
+  invalid"), so `failure` is absent from `log_verify --json` and the SIEM
+  projection's alarm says `unclassified`. On a database with receipts and
+  no sealed event, row 0 of that history is the first signature a run
+  under the wrong `--public-key` checks, so a mistyped key reads
+  `unclassified` there; with a sealed event in the log the pass fails
+  earlier, as `signature_mismatch`. Raise it as
+  `SignatureMismatch` with the ledger named (`FailedLedger` has no
+  policy-change member, and whatever reads `log_verify --json` would meet
+  the new one), then move the expected kind in
+  `a_run_pinned_to_another_key_raises_the_alarm_and_check_says_what_that_can_mean`
+  and the guide's sentence. From that test and a read of the report. Found
+  by the review of #2080 (2026-12-26).
+
+- [ ] **A158 [code] No `audit_projection` fixture rotates the device key.**
+  Every golden line says `lineage-index` 0 and every golden header holds one
+  key (`spec/fixtures/audit_projection_v1/`), and no unit or integration
+  test builds a lineage of two: a receipt signed after a rotation, the
+  header's second lineage entry and the lineage prefix `check` re-derives
+  against (`lineage_len`) are run by no test. Add a rotation to the fixture
+  rows: the reference model
+  (`spec/fixtures/gen_audit_projection_v1.py`) has to learn the signed
+  handoff the kernel checks, and `tests/audit_projection.rs` to perform one
+  through the kernel's own writer. The same model is laxer than the Rust on
+  a malformed payload in one more place (it does not require `ruleset_hash`
+  or `artifact_hash` on an export receipt): `corners.json` holds the time
+  bucket cases only. From the goldens. Found by the review of #2080
+  (2026-12-26).
+
+- [ ] **A159 [code+decision] `audit_projection` always verifies in Compat
+  mode.** `run_in_snapshot` passes `SignatureMode::Compat`, so a deployment
+  that runs `log_verify --sig-mode strict` (the post-quantum signature
+  required, not only checked when present) cannot ask the projection for
+  the same pass, and the header's `verify` block does not say which mode
+  ran. Add the flag and record the mode in the block; the block is part of
+  the header's bytes, so that is a format change for
+  `spec/audit_projection_v1.md` and its goldens. From the code. Found by
+  the review of #2080 (2026-12-26).
+
 ---
 
 ## 3. Home Assistant (monorepo `custom_components/` + HACS mirror)
@@ -5543,29 +5658,6 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   the ring-named `hub-io` was built here. Found reading #2062 and #2063
   (2026-12-12).
 
-- [ ] **CI39 [code] Nothing checks that a kernel build holds one rustls
-  crypto provider, and on main's lockfile five features bring a second.**
-  `ureq` 3.5 asks rustls for ring beside the aws-lc-rs the kernel's default
-  build already has, in every build with `ingest-esp32`, `tsa`, `ots`,
-  `alert-relay` or `surface-busybar` (`cargo tree -e features -i rustls
-  --features api-tls,tsa` lists both). rustls then cannot choose a
-  process-wide provider, and whatever asks it for one panics. The kernel's
-  own TLS listeners name aws-lc-rs (`transport::tls_crypto_provider`), but
-  `rumqttc` asks for the default inside its own crate, for every broker
-  connection outside the `pqc-tls` backend: a scratch test that hands the
-  client `Transport::tls_with_default_config()` under `--features
-  alert-relay` panics on main's lockfile, so a kernel binary built with one
-  of those features cannot connect to a TLS broker. On #2087's lockfile the
-  same test reaches the handshake and the same `cargo tree` lists aws-lc-rs
-  alone, because `ureq` 3.6 asks for it too. Merging #2087 therefore ends
-  it. After that merge: (1) deny rustls's `ring` feature in `deny.toml`
-  (`[[bans.features]]`; that graph is read with all features), so a
-  dependency bump cannot bring the pair back unseen; (2) promote the scratch
-  test into the tree and run it under a `ureq` feature in `rust.yml`'s
-  optional-feature job, whose `relay::` and `surface::` filters do not reach
-  `transport::`. Neither can precede #2087, since both fail on the current
-  lockfile. From two test runs and two `cargo tree` reads. Found verifying
-  the listener fix (2026-12-19).
 - [ ] **CI40 [code] The nightly fuzz hunt fuzzes one target at a time, and
   three more targets fill its job.** `fuzz.yml`'s hunt takes about a
   quarter of an hour to build fourteen targets and five minutes to fuzz

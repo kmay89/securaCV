@@ -43,6 +43,110 @@
   `x509-parser` is named directly under the feature (already compiled
   through `c2pa`; no new package).
 
+### A sandboxed child no longer waits on a lock its fork inherited and hands its error back as one bounded line, the SIEM projection's `check` says which side failed and what a match rests on, a kernel build is held to one TLS crypto provider, and a test step whose filter matches nothing fails
+
+- **A sandboxed child could wait until its deadline on a lock nobody held.**
+  `run_in_sandbox` forks the calling thread of a process that has others,
+  and the child keeps every lock another thread held at that instant, with
+  no thread left to release it. glibc resets its own across a fork; Rust's
+  standard library does not reset the lock a thread takes as it starts and
+  ends, nor the locks on stdout and stderr. A test in
+  `src/module_runtime/sandbox.rs` started a `std::thread` inside the child,
+  and under parallel load the child was killed at its 45-second reply
+  deadline 6 times in 4,641 runs of that test binary. The test now starts
+  its thread through pthread, which is what the filter's `clone` rule has
+  to let through and takes none of those locks. In the child the `log`
+  macros are switched off (the logger writes to a std stream under its
+  lock, and the Frigate adapter's parse closure logs at debug), and a panic
+  is caught there and returned as an error, instead of unwinding into the
+  caller's frames in a second process. 18,000 runs after the change lost
+  none. Only the thread lock was caught by a run of the tests: all six
+  dumps show the child's new thread waiting on it. That the stream lock
+  can stop a child is read from the code, and that the panic hook's lock
+  can was shown by an experiment outside the tree. `run_in_sandbox`'s doc
+  comment lists the three and says the list is not closed.
+- **The filter is asked directly.** `sandbox_blocks_process_exec` spawns a
+  program, and a spawn stops at its first refusal, the fork: the test
+  passed with `execve` and `execveat` taken off the denylist. New tests
+  call `execve`, `execveat`, `fork`, `clone` without `CLONE_THREAD` and the
+  legacy `fork` syscall one at a time and expect `EPERM` from each, and
+  `clone3` and expect `ENOSYS` (the answer that makes glibc fall back to
+  the `clone` the filter can read). Thirteen single edits to the file, one
+  at a time, each fail a test.
+- **A child's error text reaches the log as one bounded line.** The text of
+  an error is the one thing a child words freely that leaves the process:
+  `witnessd` and the adapters log it. The parent now hands on at most 1024
+  bytes of it on one line, with every control character, Unicode line
+  break and bidirectional control written as its escape, and a count of
+  what was left out. As sent it could be the whole 16 MiB reply for every
+  frame, and a line break in it began a log line the daemon never wrote.
+  Bounded is not closed: what the text says is still the child's choice
+  (A153). Whether the child should be able to start a thread at all is
+  A154. `src/AGENTS.md` carries both rules for a backend.
+- **`audit_projection check` judges the database before the file.** A
+  database that no longer verified was reported as a file that "does not
+  re-derive". `check` now says the database does not verify, with the
+  failure kind, and that this is a finding about the database or the key
+  it was checked against; it says when the file is itself an alarm; and
+  when the lines re-derive and only the header's `verify` block differs it
+  says the two runs were given different `--public-key` or
+  `--high-water-mark` choices, and prints both blocks. A header that
+  differs elsewhere is named by member. The exit status is unchanged: any
+  difference is still 1 (A156).
+- **A match says what it rests on.** The binary printed "re-derives byte
+  for byte from the database's verified receipts" whatever the run had
+  been given. It now prints the verify pass's own verdict: `valid` with
+  the signatures checked against the pinned device key, or
+  `self-consistent; identity unverified` with the sentence that no key was
+  pinned and the database was checked against itself. The heading of the
+  projection's own section below, the guide and the methodology no longer
+  call the ledgers verified where no key is pinned.
+- **The offline signature check no longer takes its key from the header.**
+  The header is not signed, so a line's signature checked against the key
+  the header names shows only that the file agrees with itself.
+  `VERIFICATION_METHODOLOGY.md` §10, the guide, the spec and the two
+  compliance rows now say to check against the genesis key pinned out of
+  band, that this reaches `lineage-index` 0 only, and that the handoffs
+  between later keys stay in the database.
+- **A time bucket the kernel would not write is not placed in time.** A
+  receipt whose `time_bucket` is shorter than the kernel's 300-second
+  minimum, or ends after 9999-12-31T23:59:59Z, becomes
+  `unrecognized-record` in both implementations. The reference model had
+  also held a break-glass `request_bucket` to the timed rule, where the
+  Rust checks its shape only; the two agree now, and
+  `spec/fixtures/audit_projection_v1/corners.json` holds 22 hand-answered
+  cases that the model and a Rust unit test each have to match.
+- **Exit status 2 leaves nothing written.** The guide said so, while a
+  header that could not be written left its file behind and a write that
+  failed part-way left the part. A write that fails now takes back what
+  that run made; the header is written last and holds the file's sha256,
+  so what a killed run leaves does not pass `check`. Two tests make each
+  write fail (a link to nowhere at the header's name; a file-size limit
+  smaller than the file).
+- **A run pinned to another key is pinned down by a test.** It raises the
+  alarm, whose kind is the first failing check's: `signature-mismatch`
+  once the database holds a sealed event, and `unclassified` on a database
+  with only receipts, because the verify pass gives a bad policy-change
+  signature no kind (A157). The guide says to compare the key first. What a cursor outside the database's history should do,
+  the projection's fixed Compat mode and its missing rotation fixture are
+  A155, A159 and A158.
+- **One rustls crypto provider in a kernel build (closes CI39).**
+  `deny.toml` bans rustls's `ring` feature across the all-features graph,
+  and `a_tls_broker_connection_reaches_the_handshake`
+  (`src/transport/tls.rs`) hands rumqttc the kernel's default TLS
+  transport and has to get as far as a failed handshake; `rust.yml` runs
+  it under `alert-relay`. With the feature put back by hand, `cargo deny`
+  refuses the graph and the test stops at rustls's own panic.
+- **A test step whose filter matches nothing fails.** `cargo test
+  <filter>` exits 0 when no test's name contains the filter. Eight steps
+  in `rust.yml` and `detect-eval.yml` select tests by name; each now pipes
+  its run through `.github/scripts/require_tests_ran.py`, which fails the
+  step when no test ran, and `test_require_tests_ran.py` reads every
+  workflow and fails on a filtered step that does not.
+- **What was not run here.** `actionlint` and `shellcheck` are not
+  installed in the container that wrote this; the new workflow steps first
+  run on the pull request's runner.
+
 ### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, Dependabot moves the two desktop apps' mdns-sd together and stops proposing an Alpine the app cannot move to, and the Home Assistant test lane installs under its core's own pins
 
 - **A Digi-Key listing by another manufacturer is not a match (C40).** The
@@ -171,7 +275,7 @@
   plugin pins a core past 2026.10, so "current" in this lane is the newest
   core the plugin wraps, not the newest Home Assistant (HA70).
 
-### The SIEM projection is built: `audit_projection` writes the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON for the operator to ship, behind the off-by-default `audit-projection` feature
+### The SIEM projection is built: `audit_projection` writes the receipt ledgers as FHIR R4-shaped AuditEvent NDJSON after the verify pass, for the operator to ship, behind the off-by-default `audit-projection` feature
 
 - **What it does (item 7 CP2).** `audit_projection project` opens the
   database read-only, runs the full verify pass, and writes every

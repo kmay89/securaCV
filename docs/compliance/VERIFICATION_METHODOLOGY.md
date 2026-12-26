@@ -146,15 +146,27 @@ operator shipped:
 
 1. `audit_projection check --db witness.db --public-key <pinned genesis key>
    --in FILE.ndjson`. It checks the file's sha256 against
-   `FILE.ndjson.header.json`, runs the full verify pass, re-derives every line
-   byte for byte from the verified receipts and compares the header. Exit 0
-   is a match; exit 1 names the first difference.
-2. Without the database, a line shows only that the device signed its entry
-   hash: compute `sha256(u32le(len(domain)) || domain || entry_hash)` from
-   the line's `signing-domain` detail and its `receipt-entry-hash`
-   identifier, and verify the `ed25519-signature` detail over it with the
-   header's `lineage[lineage-index].public_key`. The line's other fields are
-   not covered by that signature; step 1 is the only check of them.
+   `FILE.ndjson.header.json`, runs the full verify pass against the key you
+   pinned, re-derives every line byte for byte from the receipts that pass
+   read and compares the header. Exit 0 is a match, and prints the pass's
+   verdict: `valid` here, and `self-consistent; identity unverified` for a
+   run with no `--public-key`, which is not this step. Exit 1 says whether
+   the database, the lines or the header is what differs. The header records
+   the verdict of the run that wrote the file, so a file written without a
+   pinned key differs from this step's run in its `verify` block alone, and
+   the reason says exactly that.
+2. Without the database, compute `sha256(u32le(len(domain)) || domain ||
+   entry_hash)` from the line's `signing-domain` detail and its
+   `receipt-entry-hash` identifier, and check the `ed25519-signature` detail
+   over it against **the genesis key you pinned out of band**, for a line
+   whose `lineage-index` is 0. That shows the device signed that entry hash.
+   Do not take the key from the header for this: the header is not signed and
+   travels with the file, so a signature that checks against
+   `lineage[lineage-index].public_key` shows only that the two files agree
+   with each other. A line under a later key (`lineage-index` 1 or more)
+   cannot be tied to your pinned key without the database, which holds the
+   signed handoffs between keys. The line's other fields are not covered by
+   the signature in any case; step 1 is the only check of them.
 
 ## 11. What no step can show
 

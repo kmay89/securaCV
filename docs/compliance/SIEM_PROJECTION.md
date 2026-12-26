@@ -51,7 +51,16 @@ audit_projection check --db witness.db --public-key <genesis key hex> \
   only ever supplies the database key.
 - `--public-key` / `--public-key-file` pins the genesis key out of band.
   Without it the run anchors on the database's own key and the header's
-  `verify.verdict` says `self-consistent; identity unverified`.
+  `verify.verdict` says `self-consistent; identity unverified`: the database
+  agrees with itself, and nothing was checked about whose it is. `check`
+  prints the same verdict when it matches. A pinned key that is not the
+  database's fails the pass at the first check that needs it, and the run
+  writes the alarm with that failure's kind. Which kind depends on what the
+  database holds: a sealed event's signature gives `signature-mismatch`,
+  and a policy-change row's, which is what a database with only receipts
+  reaches first, has no kind of its own yet and gives `unclassified` (sweep
+  A157). A swapped database and a mistyped key read the same from the
+  receiving end, whatever the kind: compare the key first.
 - `--high-water-mark` (or `SECURACV_HWM_PATH`) makes the verify pass fail
   closed against the signed external high-water-mark, as in `log_verify`.
 - `--include-names` or `--omit-names` is required on every run; there is no
@@ -60,7 +69,12 @@ audit_projection check --db witness.db --public-key <genesis key hex> \
 
 Exit status: `0` written (or `check` matched); `1` the ledgers did not
 verify and the alarm was written (or `check` found a difference); `2` a usage
-or I/O error, with nothing written.
+or I/O error, with nothing written. A write that fails takes back what that
+run had made: a file cut short, or a file whose header could not be written.
+A run that is killed, or loses power, cannot do that. The header is written
+last and holds the file's sha256, so what such a run leaves does not pass
+`check`: there is no header, or it does not parse, or its digest is not the
+file's. Delete what it left and run again.
 
 ## The decisions
 
@@ -100,9 +114,12 @@ value set, and the second means an override stopped, which is not a veto.
 
 ## Time
 
-Every time in a line is the start of the receipt's own signed 10-minute
-bucket. `period.end` is the bucket start plus its size minus one second,
-because FHIR's `Period.end` is inclusive. The database's insertion-time
+Every time in a line is the start of the receipt's own signed bucket: 10
+minutes as the kernel writes them, and never finer than the kernel's
+5-minute minimum, because a record with a smaller bucket gets an
+`unrecognized-record` line, which carries no time. `period.end` is the bucket
+start plus its size minus one second, because FHIR's `Period.end` is
+inclusive. The database's insertion-time
 column is never read: a source test in `tests/audit_projection.rs` asserts
 that the projection module and its binary name neither that column nor a
 clock call. No anchor's genTime is projected; the clock-provenance offset is
@@ -136,20 +153,44 @@ tag and on the exit status both.
 ## `check`
 
 `audit_projection check --db … --in FILE.ndjson` checks the file's sha256
-against its header, then re-derives every line byte for byte from the
-database's verified receipts (re-running the verify pass, and refusing a
-broken `prev_hash` sequence), and compares the header too. It reads the names
-mode, the cursor, the heads and the key lineage from the header, and
-re-derives only that interval: receipts the device appended after the file
-was written, and a later key rotation, do not fail it, while a recorded head
-the verified database does not hold is a mismatch. A file that is an alarm never matches:
-an alarm projects nothing to check.
+against its header, re-runs the verify pass, then re-derives every line byte
+for byte from the database's receipts (refusing a broken `prev_hash`
+sequence), and compares the header too. It reads the names mode, the cursor,
+the heads and the key lineage from the header, and re-derives only that
+interval: receipts the device appended after the file was written, and a
+later key rotation, do not fail it, while a recorded head this database does
+not hold is a mismatch. A file that is an alarm never matches: an alarm
+projects nothing to check.
 
-Each line also carries the receipt's entry hash, the device's Ed25519
-signature over it, its signing domain and an index into the header's key
-lineage, so a reader without the database can check that the device signed
-that entry hash (a fabricated handle fails), but not that the line's other
-fields match the receipt. Only `check` against the database shows that.
+A match prints the verdict of its own verify pass, and that verdict is all
+the match rests on. With `--public-key` it is `valid`: the receipts' Ed25519
+signatures were checked against the key you pinned. Without it, it is
+`self-consistent; identity unverified`: the file agrees with a database that
+agrees with itself.
+
+A mismatch says which of three things it is about:
+
+- **The database.** When this run's verify pass fails, nothing re-derives,
+  and the reason says so with the failure kind. That is a finding about the
+  database, or about the key it was checked against, and not about the file.
+- **The lines.** The reason names the first line that differs.
+- **The header.** The reason names the members that differ. The `verify`
+  block is told apart from the rest, because it records what the projecting
+  run was given: run `check` with the `--public-key` and `--high-water-mark`
+  choice that run had, or the block cannot re-derive even though every line
+  does. The reason then gives both blocks.
+
+Each line also carries the receipt's entry hash, an Ed25519 signature over
+it, its signing domain and an index into the header's key lineage. A reader
+without the database can check that signature against the key the header
+names. The header is not signed and travels with the file, so on its own
+that shows only that the two files agree with each other. It shows that the
+device signed the entry hash when the key is compared with the device key
+you pinned out of band, and only for a line under the lineage's first key:
+the signed handoffs to later keys are in the database, not in the header.
+Either way the signature covers the entry hash and nothing else on the line.
+Only `check` against the database shows that the line's other fields match
+the receipt.
 
 ## How it is tested
 
@@ -161,10 +202,14 @@ with the goldens written by
 [`spec/fixtures/gen_audit_projection_v1.py`](../../spec/fixtures/gen_audit_projection_v1.py),
 an independent standard-library Python implementation that also re-checks the
 rows' chains and Ed25519 signatures. The same file drives the binary
-(`project`, `check`, the forced names choice, the alarm's exit status) and
-holds the never-projected fields out of every golden. The unit tests in
-`src/audit_projection.rs` cover the denial prefixes, the time rule, the key-set
-check, trustee numbering and the alarm.
+(`project`, `check`, the forced names choice, the alarm's exit status, what a
+match prints with and without a pinned key) and holds the never-projected
+fields out of every golden, and it pins each reason `check` can give. The
+unit tests in `src/audit_projection.rs` cover the denial prefixes, the time
+rule, the key-set check, trustee numbering and the alarm, and hold the Rust
+to `corners.json`: records on each side of each edge of the time rule, which
+the fixture database has no way to hold, with the answer both
+implementations must give.
 
 ## What stays unverified
 

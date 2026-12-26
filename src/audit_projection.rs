@@ -228,9 +228,10 @@ pub struct LineageKey {
 /// The part of the verify pass the header carries. The pass's own time
 /// reading and its timeline warnings are left out: they are not facts about
 /// the receipts.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifySummary {
-    /// Whether every chain and signature verified.
+    /// Whether every chain link and signature passed, under the anchor the
+    /// pass was given: a pinned key, or else the database's own.
     pub chain_valid: bool,
     /// The verifier's honest verdict label.
     pub verdict: String,
@@ -315,15 +316,22 @@ pub fn instant(epoch_s: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
 }
 
-/// The `(start, inclusive end)` of a bucket, or `None` for a bucket with no
-/// extent (a record this build does not know how to place in time).
+/// The last second an RFC 3339 instant can name: 9999-12-31T23:59:59Z.
+pub const LAST_INSTANT_S: u64 = 253_402_300_799;
+
+/// The `(start, inclusive end)` of a bucket, or `None` for a bucket this
+/// projection does not place in time: one smaller than the kernel's own
+/// minimum ([`crate::MIN_BUCKET_SIZE_S`]), so that no line carries a time
+/// finer than the kernel would sign, or one that ends after the last
+/// instant there is a four-digit year for ([`LAST_INSTANT_S`]).
 pub fn bucket_period(bucket: TimeBucket) -> Option<(String, String)> {
-    if bucket.size_s == 0 {
+    if bucket.size_s < crate::MIN_BUCKET_SIZE_S {
         return None;
     }
     let end = bucket
         .start_epoch_s
-        .checked_add(u64::from(bucket.size_s) - 1)?;
+        .checked_add(u64::from(bucket.size_s) - 1)
+        .filter(|end| *end <= LAST_INSTANT_S)?;
     Some((instant(bucket.start_epoch_s), instant(end)))
 }
 
@@ -409,6 +417,9 @@ pub struct Header {
     /// written; `check` re-derives against that prefix, so a later rotation
     /// does not fail an earlier file.
     pub lineage_len: usize,
+    /// Whether the header records a failed verify pass: the file is then
+    /// the alarm, which projects nothing.
+    pub alarm: bool,
 }
 
 fn parse_heads(value: &Value) -> Result<Cursor> {
@@ -481,12 +492,18 @@ pub fn parse_header(bytes: &[u8]) -> Result<Header> {
         .and_then(Value::as_array)
         .ok_or_else(|| anyhow!("header has no lineage"))?
         .len();
+    let alarm = !value
+        .get("verify")
+        .and_then(|v| v.get("chain_valid"))
+        .and_then(Value::as_bool)
+        .ok_or_else(|| anyhow!("header has no verify.chain_valid"))?;
     Ok(Header {
         names,
         after,
         heads,
         ndjson_sha256,
         lineage_len,
+        alarm,
     })
 }
 
@@ -1051,7 +1068,8 @@ pub fn project_alarm(
     })
 }
 
-/// Project verified ledgers. Pure: the same rows, lineage, summary, names
+/// Project ledgers the verify pass has passed; `verify` is that pass's
+/// summary, taken as given. Pure: the same rows, lineage, summary, names
 /// mode and cursor always give the same bytes. Refuses a broken chain link,
 /// a cursor head that is not in its ledger, and a signature no lineage key
 /// verifies (the verify pass should have stopped all three).
@@ -1176,7 +1194,7 @@ pub struct VerifyInputs<'a> {
 }
 
 /// Run the verify pass, then project, inside one read transaction so the
-/// rows projected are the rows verified. A failed pass gives the alarm.
+/// rows projected are the rows the pass read. A failed pass gives the alarm.
 pub fn run(
     conn: &Connection,
     inputs: &VerifyInputs<'_>,
@@ -1186,16 +1204,17 @@ pub fn run(
     conn.execute_batch("BEGIN DEFERRED;")?;
     let result = run_in_snapshot(conn, inputs, names, after, None);
     let _ = conn.execute_batch("ROLLBACK;");
-    result
+    result.map(|(projection, _)| projection)
 }
 
+/// The projection and the summary of the verify pass it was made under.
 fn run_in_snapshot(
     conn: &Connection,
     inputs: &VerifyInputs<'_>,
     names: NamesMode,
     after: Option<&Cursor>,
     bound: Option<(&Cursor, usize)>,
-) -> Result<Projection> {
+) -> Result<(Projection, VerifySummary)> {
     let report = run_full_verify_with_high_water_mark(
         conn,
         inputs.public_key_hex,
@@ -1206,7 +1225,7 @@ fn run_in_snapshot(
     )?;
     let verify = VerifySummary::from_report(&report);
     if !verify.chain_valid {
-        return project_alarm(&verify, names, after);
+        return Ok((project_alarm(&verify, names, after)?, verify));
     }
     let genesis = crate::verify_helpers::load_verifying_key(conn, inputs.public_key_hex, None)?;
     let lineage: Vec<LineageKey> =
@@ -1224,28 +1243,91 @@ fn run_in_snapshot(
             .ok_or_else(|| anyhow!("the header's lineage is longer than the database's"))?,
     };
     let ledgers = read_ledgers(conn)?;
-    project_rows_through(
+    let projection = project_rows_through(
         &ledgers,
         lineage,
         &verify,
         names,
         after,
         bound.map(|(c, _)| c),
-    )
+    )?;
+    Ok((projection, verify))
 }
 
 /// What `check` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckOutcome {
-    /// The file and its header re-derive byte for byte.
-    Match,
-    /// They do not; the reason names the first difference.
+    /// The file and its header re-derive byte for byte. The summary is this
+    /// run's verify pass, which the match makes equal to the header's
+    /// `verify` block. Report it as it is: a pass that was given no
+    /// out-of-band key says `self-consistent; identity unverified`, and so
+    /// must whoever prints the match.
+    Match(VerifySummary),
+    /// They do not. The reason says which of three things it is about: the
+    /// database (its verify pass failed), the lines, or the header.
     Mismatch(String),
+}
+
+/// Why a header that parsed is not the header re-derived, as the reason of
+/// a mismatch: which top-level members differ. The `verify` block is told
+/// apart from the rest because it alone depends on what the pass was given
+/// (a pinned key or none, a high-water-mark or none) and not only on the
+/// database. Called once the lines are known to re-derive.
+fn header_difference(derived: &[u8], given: &[u8]) -> String {
+    let members = |bytes: &[u8]| {
+        serde_json::from_slice::<Value>(bytes)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+    };
+    let (Some(derived), Some(given)) = (members(derived), members(given)) else {
+        return "the lines re-derive, but the header does not".to_string();
+    };
+    let differing: std::collections::BTreeSet<&str> = derived
+        .keys()
+        .chain(given.keys())
+        .filter(|key| derived.get(*key) != given.get(*key))
+        .map(String::as_str)
+        .collect();
+    let differing: Vec<&str> = differing.into_iter().collect();
+    let block = |header: &Map<String, Value>| match header.get("verify") {
+        None => "no verify block".to_string(),
+        Some(v) => canonical(v)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or_else(|| v.to_string()),
+    };
+    match differing.as_slice() {
+        [] => "the lines re-derive, and the header says what the database gives, but not \
+               in the canonical bytes the tool writes"
+            .to_string(),
+        ["verify"] => format!(
+            "the lines re-derive, and so does the header apart from its verify block: the \
+             header records {}, and this run's pass gives {}. That block records what the \
+             projecting run was given, so run check with the same --public-key and \
+             --high-water-mark choice",
+            block(&given),
+            block(&derived)
+        ),
+        names => format!(
+            "the lines re-derive, but the header does not: {} not what the database gives",
+            match names {
+                [one] => format!("its `{one}` member is"),
+                many => format!("its members `{}` are", many.join("`, `")),
+            }
+        ),
+    }
 }
 
 /// Re-derive a projection from the database and compare it with a file and
 /// its header byte for byte, after checking the file's digest against the
 /// header. The names mode and the cursor are read from the header.
+///
+/// The database is judged before the file: when this run's verify pass
+/// fails, nothing re-derives, and the reason says that instead of naming a
+/// difference in a file that may be sound. The header's `verify` block
+/// records the pass the projecting run made, so it re-derives only under
+/// the inputs that run had; a difference there alone is reported as that,
+/// with both blocks, and not as a header that does not re-derive.
 pub fn check(
     conn: &Connection,
     inputs: &VerifyInputs<'_>,
@@ -1263,7 +1345,7 @@ pub fn check(
     // Re-derive only the interval the file covered: from its cursor through
     // its recorded heads, against the lineage prefix it recorded. Receipts
     // appended since must not fail an earlier file; a recorded head that is
-    // not in the verified history is refused.
+    // not in this database's history is refused.
     conn.execute_batch("BEGIN DEFERRED;")?;
     let derived = run_in_snapshot(
         conn,
@@ -1273,7 +1355,7 @@ pub fn check(
         Some((&header.heads, header.lineage_len)),
     );
     let _ = conn.execute_batch("ROLLBACK;");
-    let derived = match derived {
+    let (derived, verify) = match derived {
         Ok(d) => d,
         Err(e) => {
             return Ok(CheckOutcome::Mismatch(format!(
@@ -1281,6 +1363,30 @@ pub fn check(
             )))
         }
     };
+    if derived.alarm {
+        let kind = verify.failure_kind.unwrap_or("unclassified");
+        return Ok(CheckOutcome::Mismatch(
+            if derived.ndjson == ndjson && derived.header == header_bytes {
+                format!(
+                    "the database does not verify ({kind}); the file is the alarm it \
+                     re-derives to, which projects nothing"
+                )
+            } else {
+                format!(
+                    "the database does not verify ({kind}), so nothing re-derives from it; \
+                     that is a finding about the database, or about the key it was checked \
+                     against, and not about the file"
+                )
+            },
+        ));
+    }
+    if header.alarm {
+        return Ok(CheckOutcome::Mismatch(
+            "the header records a failed verify pass: the file is an alarm, which projects \
+             nothing to check (this run's pass succeeds)"
+                .to_string(),
+        ));
+    }
     if derived.ndjson != ndjson {
         let first = derived
             .ndjson
@@ -1290,23 +1396,17 @@ pub fn check(
             .map(|i| format!("line {}", i + 1))
             .unwrap_or_else(|| "the line count".to_string());
         return Ok(CheckOutcome::Mismatch(format!(
-            "the file does not re-derive from the database's verified receipts; first \
-             difference at {first}"
+            "the file does not re-derive from the database's receipts; first difference at \
+             {first}"
         )));
     }
     if derived.header != header_bytes {
-        return Ok(CheckOutcome::Mismatch(
-            "the header does not re-derive from the database".to_string(),
-        ));
+        return Ok(CheckOutcome::Mismatch(header_difference(
+            &derived.header,
+            header_bytes,
+        )));
     }
-    if derived.alarm {
-        return Ok(CheckOutcome::Mismatch(
-            "the database does not verify; the file is the alarm it re-derives to, which \
-             projects nothing"
-                .to_string(),
-        ));
-    }
-    Ok(CheckOutcome::Match)
+    Ok(CheckOutcome::Match(verify))
 }
 
 #[cfg(test)]
@@ -1351,13 +1451,84 @@ mod tests {
                 "2026-01-01T00:09:59Z".to_string()
             ))
         );
+        // No line carries a time finer than the kernel's own minimum
+        // bucket: a smaller one gives no period, and the record's line is
+        // then `unrecognized-record`, which has no time on it at all.
+        for size_s in [0, 1, 60, crate::MIN_BUCKET_SIZE_S - 1] {
+            assert_eq!(
+                bucket_period(TimeBucket {
+                    start_epoch_s: 0,
+                    size_s
+                }),
+                None,
+                "a {size_s} s bucket"
+            );
+        }
         assert_eq!(
             bucket_period(TimeBucket {
                 start_epoch_s: 0,
-                size_s: 0
+                size_s: crate::MIN_BUCKET_SIZE_S
             }),
-            None
+            Some((
+                "1970-01-01T00:00:00Z".to_string(),
+                "1970-01-01T00:04:59Z".to_string()
+            ))
         );
+        // Nor does a bucket that ends after the last instant with a
+        // four-digit year, or past what a u64 holds.
+        assert_eq!(
+            bucket_period(TimeBucket {
+                start_epoch_s: LAST_INSTANT_S - 599,
+                size_s: 600
+            }),
+            Some((
+                "9999-12-31T23:50:00Z".to_string(),
+                "9999-12-31T23:59:59Z".to_string()
+            ))
+        );
+        for start_epoch_s in [LAST_INSTANT_S - 598, u64::MAX - 10] {
+            assert_eq!(
+                bucket_period(TimeBucket {
+                    start_epoch_s,
+                    size_s: 600
+                }),
+                None,
+                "a bucket starting at {start_epoch_s}"
+            );
+        }
+    }
+
+    /// The corner records both implementations answer alike: the committed
+    /// table is read here and by the reference model
+    /// (`spec/fixtures/gen_audit_projection_v1.py`), and each must give
+    /// every case the answer the table records.
+    #[test]
+    fn the_corner_records_get_the_answer_the_table_records() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/spec/fixtures/audit_projection_v1/corners.json"
+        );
+        let table: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = table["cases"].as_array().unwrap();
+        assert!(cases.len() >= 10, "the table lost its cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let ledger = Ledger::ALL
+                .into_iter()
+                .find(|l| l.table() == case["table"].as_str().unwrap())
+                .unwrap_or_else(|| panic!("{name}: unknown table"));
+            let mut names = Names {
+                mode: NamesMode::Omit,
+                trustees: BTreeMap::new(),
+            };
+            let recognized = facts(
+                shape_of(ledger, case["payload"].as_str().unwrap()),
+                &mut names,
+            )
+            .and_then(|f| bucket_period(f.bucket))
+            .is_some();
+            assert_eq!(recognized, case["recognized"].as_bool().unwrap(), "{name}");
+        }
     }
 
     #[test]
