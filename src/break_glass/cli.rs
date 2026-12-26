@@ -2628,11 +2628,52 @@ fn drill_authorize(
     Ok(token)
 }
 
+/// Runs a rehearsal, and once more when it failed across a ten-minute mark.
+///
+/// A break-glass token is good only inside the ten-minute window it was
+/// minted in (`assert_token_valid`), by design. A rehearsal mints its tokens
+/// and spends them a moment later, so one that starts just before a window
+/// ends is refused with "break-glass token expired": true of those tokens,
+/// and no finding about the build. The window is read before the rehearsal
+/// and again after a failure; if it moved, `note` is told the first error and
+/// the rehearsal runs again from the start. The second result stands
+/// whatever it is, so a real fault is reported one rehearsal later at worst
+/// and is never swallowed. A failure inside one window is the rehearsal's
+/// own and is returned as it is.
+fn rehearse_within_one_window<T>(
+    mut window_now: impl FnMut() -> Result<TimeBucket>,
+    mut rehearse: impl FnMut() -> Result<T>,
+    note: impl FnOnce(&anyhow::Error),
+) -> Result<T> {
+    let started_in = window_now()?;
+    let first = match rehearse() {
+        Ok(done) => return Ok(done),
+        Err(first) => first,
+    };
+    match window_now() {
+        Ok(now) if now != started_in => {}
+        _ => return Err(first),
+    }
+    note(&first);
+    rehearse()
+}
+
 /// Rehearse the whole break-glass path in an isolated sandbox and report whether
 /// it works end to end. Everything — the kernel DB, the vault, the trustee keys —
 /// is ephemeral and discarded when the temp dir drops, so this touches nothing
 /// real. Exits non-zero (via the returned `Err`) if any step fails.
 fn cmd_drill(threshold: u8, trustees: u8) -> Result<()> {
+    cmd_drill_with(threshold, trustees, TimeBucket::now_10min, drill_rehearsal)
+}
+
+/// [`cmd_drill`] with its clock and its rehearsal passed in, so a test can
+/// walk it across a ten-minute mark without waiting for one.
+fn cmd_drill_with(
+    threshold: u8,
+    trustees: u8,
+    window_now: impl FnMut() -> Result<TimeBucket>,
+    mut rehearsal: impl FnMut(u8, u8) -> Result<()>,
+) -> Result<()> {
     if threshold == 0 || trustees == 0 || threshold > trustees {
         return Err(anyhow!(
             "drill needs 1 <= threshold <= trustees (got {}-of-{})",
@@ -2649,6 +2690,24 @@ fn cmd_drill(threshold: u8, trustees: u8) -> Result<()> {
     );
     println!();
 
+    rehearse_within_one_window(
+        window_now,
+        || rehearsal(threshold, trustees),
+        |first| {
+            println!(
+                "  {} the ten-minute window the tokens were minted in ended during the \
+                 rehearsal ({first:#}). A token is good only inside its own window, so \
+                 that is no finding about this build: rehearsing once more, from the start.",
+                DR_WARN
+            );
+            println!();
+        },
+    )
+}
+
+/// One rehearsal, in its own sandbox: the body of [`cmd_drill`], which runs
+/// it a second time only when the first crossed a ten-minute mark.
+fn drill_rehearsal(threshold: u8, trustees: u8) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let db_str = temp.path().join("witness.db").to_string_lossy().to_string();
     let vault_path = temp.path().join("vault");
@@ -4232,6 +4291,169 @@ mod tests {
         // 1-of-1 is the smallest valid quorum and must also round-trip.
         cmd_drill(1, 1)?;
         Ok(())
+    }
+
+    /// Ten-minute windows for the rehearsal wrapper's tests.
+    fn window(n: u64) -> TimeBucket {
+        TimeBucket {
+            start_epoch_s: n * 600,
+            size_s: 600,
+        }
+    }
+
+    #[test]
+    fn a_rehearsal_that_passes_runs_once() -> Result<()> {
+        let mut windows = 0u32;
+        let mut runs = 0u32;
+        let mut notes = 0u32;
+        let out = rehearse_within_one_window(
+            || {
+                windows += 1;
+                Ok(window(1))
+            },
+            || {
+                runs += 1;
+                Ok("passed")
+            },
+            |_| notes += 1,
+        )?;
+        assert_eq!(out, "passed");
+        // The window is read once, before: a pass needs no second reading.
+        assert_eq!((windows, runs, notes), (1, 1, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_rehearsal_that_fails_inside_one_window_is_not_run_again() {
+        let mut runs = 0u32;
+        let mut notes = 0u32;
+        let err = rehearse_within_one_window(
+            || Ok(window(1)),
+            || -> Result<()> {
+                runs += 1;
+                Err(anyhow!("the vault refused the envelope"))
+            },
+            |_| notes += 1,
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "the vault refused the envelope");
+        assert_eq!((runs, notes), (1, 0));
+    }
+
+    #[test]
+    fn a_rehearsal_that_fails_across_a_ten_minute_mark_runs_once_more() -> Result<()> {
+        let mut readings = [window(1), window(2)].into_iter();
+        let mut runs = 0u32;
+        let mut noted = Vec::new();
+        let out = rehearse_within_one_window(
+            || {
+                Ok(readings
+                    .next()
+                    .expect("two readings: before, and after the failure"))
+            },
+            || {
+                runs += 1;
+                if runs == 1 {
+                    Err(anyhow!("break-glass token expired"))
+                } else {
+                    Ok("passed")
+                }
+            },
+            |first| noted.push(first.to_string()),
+        )?;
+        assert_eq!(out, "passed");
+        assert_eq!(runs, 2);
+        // The first error is handed to the note, so the transcript keeps it.
+        assert_eq!(noted, ["break-glass token expired"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_second_failure_stands_and_there_is_no_third_rehearsal() {
+        let mut readings = [window(1), window(2), window(3)].into_iter();
+        let mut runs = 0u32;
+        let mut notes = 0u32;
+        let err = rehearse_within_one_window(
+            || Ok(readings.next().expect("a reading")),
+            || -> Result<()> {
+                runs += 1;
+                Err(anyhow!("failure {runs}"))
+            },
+            |_| notes += 1,
+        )
+        .unwrap_err();
+        // The second rehearsal's own error, not the first's: what is wrong
+        // now is what the operator needs.
+        assert_eq!(err.to_string(), "failure 2");
+        assert_eq!((runs, notes), (2, 1));
+        // Only two readings were taken: the third would have licensed a third run.
+        assert_eq!(readings.next(), Some(window(3)));
+    }
+
+    #[test]
+    fn a_clock_that_cannot_be_read_after_a_failure_leaves_the_failure_standing() {
+        let mut readings = 0u32;
+        let mut runs = 0u32;
+        let err = rehearse_within_one_window(
+            || {
+                readings += 1;
+                if readings == 1 {
+                    Ok(window(1))
+                } else {
+                    Err(anyhow!("clock before the epoch"))
+                }
+            },
+            || -> Result<()> {
+                runs += 1;
+                Err(anyhow!("the rehearsal's own failure"))
+            },
+            |_| panic!("no note without a window that moved"),
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "the rehearsal's own failure");
+        assert_eq!(runs, 1);
+    }
+
+    /// The drill itself across a ten-minute mark: the first rehearsal is
+    /// refused the way an expired token refuses it, the window has moved,
+    /// and the real rehearsal then runs and passes.
+    #[test]
+    fn the_drill_rehearses_again_across_a_ten_minute_mark() -> Result<()> {
+        let mut readings = [window(1), window(2)].into_iter();
+        let mut rehearsals = Vec::new();
+        cmd_drill_with(
+            2,
+            3,
+            || Ok(readings.next().expect("two readings")),
+            |threshold, trustees| {
+                rehearsals.push((threshold, trustees));
+                if rehearsals.len() == 1 {
+                    Err(anyhow!("break-glass token expired"))
+                } else {
+                    drill_rehearsal(threshold, trustees)
+                }
+            },
+        )?;
+        assert_eq!(rehearsals, [(2, 3), (2, 3)]);
+        Ok(())
+    }
+
+    /// And inside one window a failed rehearsal is the drill's result.
+    #[test]
+    fn the_drill_reports_a_failure_inside_one_window() {
+        let mut rehearsals = 0u32;
+        let err = cmd_drill_with(
+            2,
+            3,
+            || Ok(window(1)),
+            |_, _| {
+                rehearsals += 1;
+                Err(anyhow!("the vault refused the envelope"))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "the vault refused the envelope");
+        assert_eq!(rehearsals, 1);
     }
 
     #[test]
