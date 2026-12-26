@@ -1,7 +1,7 @@
 # Changelog
 
 ## [Unreleased]
-### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, Dependabot moves the two desktop apps' mdns-sd together, and the Home Assistant test lane installs under its core's own pins
+### The nightly parts snapshot matches a row to its own manufacturer's listing, the nightly fuzz hunt fits its job again, Dependabot moves the two desktop apps' mdns-sd together and stops proposing an Alpine the app cannot move to, and the Home Assistant test lane installs under its core's own pins
 
 - **A Digi-Key listing by another manufacturer is not a match (C40).** The
   nightly snapshot matched a BOM row on its part number alone. `2N7002` is a
@@ -76,6 +76,27 @@
   is the first run of the new shape.
   `scripts/tests/test_dependabot_cargo.py` holds the entry to the page test,
   and every committed `Cargo.lock` directory to exactly one cargo entry.
+- **Dependabot no longer proposes a newer Alpine for half of the app's
+  bases.** The Home Assistant app builds on plain Alpine in two stages and
+  runs on Home Assistant's two base images, and the four are one Alpine
+  release, moved in one change: its Dockerfile says so and
+  `privacy_witness_kernel/tests/test_base_image_pins.py` holds it.
+  Dependabot proposes each image by itself, and Home Assistant publishes its
+  bases for a new Alpine after Alpine does, so the proposal to move the two
+  plain stages alone comes first and cannot pass: #1979 for 3.24, closed
+  once a pull request written by hand had moved all four (#2017), and #2068
+  for 3.25, red since 2026-12-12. On 2026-12-26 the newest base Home
+  Assistant publishes for either architecture is still 3.24. The app's
+  docker entry now leaves out the change of release for `library/alpine`
+  and nothing else. A new digest of the release the stages are on is still
+  an update. The Home Assistant bases are not listed, so a proposal for
+  them is what says the next release's bases exist; it cannot pass alone
+  either, and the plain stages, the versions the Dockerfile states and the
+  two pins in `pwk-wizard-tests.yml` are moved by hand in it (HA71).
+  `scripts/tests/test_dependabot_docker.py` holds the rule to the
+  Dockerfile: this one move, in a directory whose Dockerfile has this
+  pairing, and no other docker entry leaves anything out. What Dependabot
+  does with the rule is first seen on its next run.
 - **The real-Home-Assistant lane installs under its core's own pins.**
   `requirements_test_ha.txt` pins the pytest plugin and the plugin pins one
   Home Assistant release. That fixed the core and little under it: what the

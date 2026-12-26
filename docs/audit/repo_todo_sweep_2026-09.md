@@ -4554,6 +4554,22 @@ so — see D2 below.)
   break early. From PyPI's release list and the snapshot's pull request.
   Found while repairing the lane's install (2026-12-26).
 
+- [ ] **HA71 [code] The app moves to Alpine 3.25 when Home Assistant
+  publishes base images for it.** The app's four bases are one Alpine
+  release (`privacy_witness_kernel/tests/test_base_image_pins.py`). Alpine
+  3.25 is out; on 2026-12-26 the newest base Home Assistant publishes is
+  3.24 for both architectures (the tag lists of `amd64-base` and
+  `aarch64-base` on ghcr.io). Dependabot's proposal to move the two plain
+  Alpine stages alone (#2068) cannot pass, and its docker entry for the app
+  no longer makes it. When Dependabot proposes 3.25 for a Home Assistant
+  base, the bases exist: move all four `FROM` lines in that pull request,
+  the versions the Dockerfile states for the release (GStreamer, SQLite,
+  Python, jq, and Alpine's own Rust in the builder's comment), the Python
+  and jq pins in `pwk-wizard-tests.yml`, and the end-of-support date beside
+  the pins. #2017 is the 3.22 to 3.24 move, done the same way. Alpine 3.24
+  is supported until 2028-06-01. From the two tag lists and #2068's failing
+  check (2026-12-26).
+
 - [ ] *(Mirror repo itself: no code work. It was byte-identical again as of
   securacv-homeassistant#17 (2026-09-24), which resynced the 33 carried
   files #1703, #1704 and #1718 had moved. The same PR brought the store
