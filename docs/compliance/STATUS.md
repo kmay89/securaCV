@@ -30,7 +30,7 @@ How the status words of the ceremony runbook and the Custody Practice Statement 
 |---|---|---|---|---|---|---|
 | [alcoa_plus](alcoa_plus.md) | 9 | 5 | 1 | 0 | 1 | 16 |
 | [bs10008](bs10008.md) | 3 | 8 | 0 | 0 | 0 | 11 |
-| [c2pa_conformance](c2pa_conformance.md) | 1 | 1 | 7 | 0 | 2 | 11 |
+| [c2pa_conformance](c2pa_conformance.md) | 2 | 1 | 6 | 0 | 2 | 11 |
 | [capture_provenance](capture_provenance.md) | 2 | 1 | 2 | 0 | 1 | 6 |
 | [eidas_qualified_ledger](eidas_qualified_ledger.md) | 4 | 1 | 2 | 1 | 3 | 11 |
 | [enterprise_assurance](enterprise_assurance.md) | 2 | 3 | 4 | 0 | 2 | 11 |
@@ -39,4 +39,4 @@ How the status words of the ceremony runbook and the Custody Practice Statement 
 | [hipaa_164_312](hipaa_164_312.md) | 4 | 1 | 0 | 0 | 0 | 5 |
 | [part11](part11.md) | 10 | 13 | 6 | 0 | 2 | 31 |
 | [us_evidence](us_evidence.md) | 2 | 2 | 1 | 0 | 0 | 5 |
-| **total** | 44 | 40 | 28 | 2 | 12 | 126 |
+| **total** | 45 | 40 | 27 | 2 | 12 | 126 |

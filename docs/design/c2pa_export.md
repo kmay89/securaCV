@@ -1,9 +1,12 @@
 # C2PA Content Credentials for export bundles — design
 
-Status: **Implemented (v1)** — shipped behind the `c2pa-export` cargo feature
-(`src/c2pa_export.rs`, `export_events --c2pa`, `export_verify --c2pa-manifest`).
+Status: **Implemented (v1), now written to the frozen witness-manifest
+profile v1** — shipped behind the `c2pa-export` cargo feature
+(`src/c2pa_export.rs`, `export_events --c2pa`, `export_verify --c2pa-manifest`;
+the profile checker `src/c2pa_profile.rs` and the `c2pa_profile` binary). The
+normative profile is [`spec/c2pa_witness_profile_v1.md`](../../spec/c2pa_witness_profile_v1.md).
 Intended Status: Informative (architecture decision record)
-Last Updated: 2026-07-25
+Last Updated: 2026-12-26
 
 > One sentence: when you export a witness bundle, SecuraCV can now also sign
 > an **industry-standard C2PA Content Credentials manifest** over the exact
@@ -81,13 +84,16 @@ We deliberately do **not** join a public CA hierarchy in v1:
 - A future paid attestation tier (strategy §7.1) can add a CA-issued
   credential *next to* the device chain without changing this design.
 
-### 2.5 The `org.securacv.witness` assertion — two seals, cross-bound
+### 2.5 The witness assertion — two seals, cross-bound
 
 Each manifest carries a custom assertion embedding the signed export-receipt
 entry hash, the receipt's artifact hash, the device verifying key, the
 authorization mode (`self_export` / `break_glass`), ruleset id, and kernel
-version. `export_verify --c2pa-manifest` enforces the cross-binding
-strictly:
+version. Since the profile (§2.7) it is `org.securacv.witness_v2`, which
+keeps those six fields unchanged and adds the profile id, the
+`ruleset_hash`, the derived instance id, the device CA's SHA-256 and the
+device-CA binding. `export_verify --c2pa-manifest` enforces the
+cross-binding strictly:
 
 1. The manifest must validate to **`Trusted`** against the supplied anchor —
    a well-formed manifest signed by any other credential is rejected as
@@ -99,6 +105,10 @@ strictly:
 3. Sidecar verification requires a full `ExportBundle` file; legacy bare
    artifacts (which predate C2PA and never had sidecars) are rejected with
    a clear error.
+4. A manifest carrying the v2 binding must pass every profile rule
+   (`TAMPER` otherwise); a sidecar written before the profile carries the
+   v1 `org.securacv.witness` assertion, still verifies through steps 1–3,
+   and the output says it predates the profile.
 
 A forged-but-internally-valid manifest therefore cannot be grafted onto a
 different device's export, and a replayed manifest cannot vouch for a
@@ -111,6 +121,46 @@ The `c2pa` crate is built with `default-features = false` +
 timestamp authority contacted**. Signing and verifying are pure local
 computation. (RFC-3161 timestamping of the *chain* remains the separate,
 optional `tsa` feature.)
+
+### 2.7 The witness-manifest profile v1 (item 6 CC1)
+
+Every manifest `export_events --c2pa` writes follows
+[`spec/c2pa_witness_profile_v1.md`](../../spec/c2pa_witness_profile_v1.md):
+23 numbered rules, each with a stable failure name. In short: one v2 claim,
+Ed25519 under the two-certificate device chain; a **device-CA binding**, in
+which the witness chain's own key signs the CA's SHA-256, so the chain's key
+alone recognizes the CA; exactly one whole-file `c2pa.hash.data`;
+`c2pa.created` carrying the `ruleset_hash`; typed declared redactions
+(`c2pa.redacted`, a closed reason set, a region map); at most one ingredient,
+by claim-signature hash only; a **derived instance id** (a hash of the
+receipt and the bundle bytes, so the same disclosure always gets the same
+id) and a fixed title. Nothing else: no EXIF/GPS, no thumbnails, no soft
+bindings, no time-stamp (the RFC 3161 slot stays empty until CC3), and no
+time field or date-time off a 10-minute boundary.
+
+The writer checks its own output and refuses to return a manifest that
+fails a rule. `c2pa_profile check` is the standalone checker (exit 1 on any
+failure, or on a manifest the reader cannot read; rule 6 reads "not
+anchored" without an anchor), and the committed fixture
+(`spec/fixtures/c2pa_witness_profile_v1/`) is re-checked in CI by the Rust
+writer and by a stdlib-only Python walk of the JUMBF and CBOR. The rules
+were written against the C2PA specification as the `c2pa` crate 0.92.10
+implements it (it reports 2.4.0); the specification text was not fetched,
+and no stock validator has been run on a profile manifest (CC2).
+
+Decisions recorded in the build:
+
+- The assertion label is `org.securacv.witness_v2`, not `….witness.v2`:
+  the crate reads a trailing `.vN` as the C2PA version suffix and writes the
+  box label without it.
+- The instance id has the UUID version-4 shape because the crate requires
+  it of a caller-chosen manifest label; it is derived, not random, and the
+  spec says so.
+- The manifest bytes are not reproducible (the crate salts every assertion
+  box), so the fixture pins the manifest as the rules read it, not its bytes.
+- `export_events` declares no redaction (an event export removes nothing
+  after the fact) and no ingredient (it has no sealed original); the shapes
+  are frozen and checked now, and their first writers are CC5 and CC4.
 
 ## 3. Usage
 
@@ -125,6 +175,11 @@ export_verify --db witness.db --bundle export.json \
   --c2pa-manifest export.json.c2pa            # anchor re-derived from seed
 export_verify --db witness.db --bundle export.json \
   --c2pa-manifest export.json.c2pa --c2pa-anchor device_ca.pem
+
+# The profile checker alone: every rule's verdict, exit 1 on any failure
+c2pa_profile check --manifest export.json.c2pa --bundle export.json \
+  --anchor device_ca.pem
+c2pa_profile rules                                   # the 23 rules
 
 # Third parties: any C2PA/Content Credentials verifier, given the sidecar +
 # bundle (+ device_ca.pem for full trust).
@@ -160,5 +215,8 @@ export_verify --db witness.db --bundle export.json \
   run unchanged; `--c2pa-manifest` only *adds* failure modes (invalid
   manifest, unbound receipt, mismatched artifact hash ⇒ `TAMPER`).
 - **Tests** (`cargo test --features c2pa-export`, wired into CI): credential
-  determinism + domain separation, sign→verify round-trip to `Trusted`,
-  tamper rejection, wrong-anchor rejection.
+  determinism + domain separation, the device-CA binding, the instance-id
+  derivation, sign→verify round-trip to `Trusted`, a pre-profile sidecar
+  still verifying, tamper rejection, wrong-anchor rejection; the profile
+  checker passing the writer's output and failing one negative per rule;
+  the committed fixture and the `c2pa_profile` binary (`tests/c2pa_profile.rs`).

@@ -54,6 +54,8 @@ pub mod break_glass;
 pub mod bridge;
 #[cfg(feature = "c2pa-export")]
 pub mod c2pa_export;
+#[cfg(feature = "c2pa-export")]
+pub mod c2pa_profile;
 pub mod canonical_json;
 pub mod clock_provenance;
 pub mod config;

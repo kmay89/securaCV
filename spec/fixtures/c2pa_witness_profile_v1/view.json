@@ -1,0 +1,75 @@
+{
+  "manifest_count": 1,
+  "manifest_label": "urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+  "claim_version": 2,
+  "instance_id": "xmp.iid:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+  "title": "SecuraCV witness export",
+  "claim_generator_info": {
+    "name": "securacv-witness-kernel",
+    "version": "0.0.0-fixture"
+  },
+  "assertion_refs": [
+    "c2pa.hash.data",
+    "c2pa.actions.v2",
+    "org.securacv.witness_v2"
+  ],
+  "assertion_store": {
+    "c2pa.actions.v2": {
+      "actions": [
+        {
+          "action": "c2pa.created",
+          "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/dataDrivenMedia",
+          "parameters": {
+            "org.securacv.ruleset_hash": "932b49a30d21b79b15fc1e63d5b29c9c38cdb1c394137aa39cf40a465ce7b0bb"
+          }
+        },
+        {
+          "action": "c2pa.redacted",
+          "changes": [
+            {
+              "region": [
+                {
+                  "item": {
+                    "identifier": "json-pointer",
+                    "value": "/operator_note"
+                  },
+                  "type": "identified"
+                }
+              ]
+            }
+          ],
+          "reason": "c2pa.PII.present"
+        }
+      ]
+    },
+    "c2pa.hash.data": {
+      "alg": "sha256",
+      "hash": "b64'j8llK5j4NumfZxJeJeHVyPgOrgxtsS3P9G2tjJEIaRc='",
+      "name": "org.securacv.export_bundle",
+      "pad": "b64''"
+    },
+    "org.securacv.witness_v2": {
+      "artifact_hash": "c006869b5c93576fc594e434a027f7908252ea7e20e19c7de787bc45d18d5161",
+      "auth_mode": "self_export",
+      "binding_version": 2,
+      "device_ca_binding": "863c5dd37b9608eb324e1d86c34948f1d2fc68f01058ab97ae8cde630bdf46509a4b1ff43253f5a9403b74e45ec631826423168e54f32ac0466881f46a07cb03",
+      "device_ca_sha256": "adf976019d3e1a93e0e2851fa4c34a5d3d21930f70d9477a77b24eaacfea6bad",
+      "device_public_key": "74630054c5f76dcb6cd1644071092b15acff158505e1e1d71e016a0a320deb52",
+      "instance_id": "3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "kernel_version": "0.0.0-fixture",
+      "profile": "securacv-c2pa-witness-profile:v1",
+      "receipt_entry_hash": "310b5589d860cda5c3bd3e28b3ae9de7494141a843b842748069a1e5eb04f066",
+      "ruleset_hash": "932b49a30d21b79b15fc1e63d5b29c9c38cdb1c394137aa39cf40a465ce7b0bb",
+      "ruleset_id": "ruleset:fixture-v1"
+    }
+  },
+  "redacted_assertions": [],
+  "signature_alg": "ed25519",
+  "signature_time": null,
+  "cert_chain": [
+    "308201bb3082016da00302010202101dcf03e42109947b2680f3b816c815ff300506032b6570303d3128302606035504030c1f536563757261435620446576696365204341203230356663643735376661333111300f060355040a0c0853656375726143563020170d3236303130313030303030305a180f32313236303130313030303030305a30493134303206035504030c2b5365637572614356205769746e657373204578706f7274205369676e6572203230356663643735376661333111300f060355040a0c085365637572614356302a300506032b6570032100f25e95ad4d9b0263a05e55cbe67a32a721afbbdf84db1ccc07ea7fc55efc9051a3753073301f0603551d230418301680149460981062dfecaccbce8cb9a4d3e3700aa188a9300e0603551d0f0101ff04040302078030130603551d25040c300a06082b06010505070304301d0603551d0e04160414c622a53bae5473e6ed5dbf74008e4bde8efd2a9f300c0603551d130101ff04023000300506032b6570034100ea93d9c71950bd7a31afb210a1bd280b4799b2407e0a16aa305579affc563c27c7314c808500a376c119e1dea26fbc700fa3fdc398eaa4cb789486ac3592560d",
+    "3082017f30820131a00302010202104bab5fbcd3c4b3a6a8f9ce0963729852300506032b6570303d3128302606035504030c1f536563757261435620446576696365204341203230356663643735376661333111300f060355040a0c0853656375726143563020170d3236303130313030303030305a180f32313236303130313030303030305a303d3128302606035504030c1f536563757261435620446576696365204341203230356663643735376661333111300f060355040a0c085365637572614356302a300506032b6570032100521b7866ff1470e2d5f90071c505a371e5fb9b499547ac57b9dfeaa8f35efe9ca3453043300e0603551d0f0101ff040403020106301d0603551d0e041604149460981062dfecaccbce8cb9a4d3e3700aa188a930120603551d130101ff040830060101ff020100300506032b6570034100420f1a78f9293347a870620594574806a5da17d46dabedf866c4ef3d457c6f23f1b2c4e57f37647ced637569aa96429423c02c6e26254e12b98f9eba3b73d706"
+  ],
+  "validation_state": "Trusted",
+  "failure_codes": []
+}
