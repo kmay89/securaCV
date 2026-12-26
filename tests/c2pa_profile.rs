@@ -25,13 +25,21 @@ fn committed_fixture_is_current() {
 #[test]
 fn binary_passes_the_fixture_anchored_and_unanchored() {
     let d = dir();
+    // The anchor is re-derived from the fixture's published test seed.
+    let temp = tempfile::tempdir().unwrap();
+    let anchor = temp.path().join("device_ca.pem");
+    std::fs::write(
+        &anchor,
+        witness_kernel::c2pa_export::ca_anchor_from_seed(fixture::SEED).unwrap(),
+    )
+    .unwrap();
     let out = bin()
         .args(["check", "--manifest"])
         .arg(d.join("manifest.c2pa"))
         .arg("--bundle")
         .arg(d.join("bundle.json"))
         .arg("--anchor")
-        .arg(d.join("device_ca.pem"))
+        .arg(&anchor)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);

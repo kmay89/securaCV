@@ -1207,8 +1207,9 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
 /// (`spec/fixtures/gen_c2pa_witness_profile_v1.py`), which also re-checks
 /// the committed manifest's structure on its own. This module writes the
 /// rest from it: `manifest.c2pa` (the profile writer's output under a
-/// published test seed), `device_ca.pem`, `view.json` (the manifest's
-/// [`ProfileView`]) and `report.json` (the anchored checker report).
+/// published test seed), `view.json` (the manifest's [`ProfileView`]) and
+/// `report.json` (the checker report, anchored on the seed's device CA,
+/// which is re-derived rather than committed).
 ///
 /// The manifest bytes are not reproducible: the `c2pa` crate salts every
 /// assertion box with random bytes. So [`check_fixture`](fixture::check_fixture) does not
@@ -1273,7 +1274,6 @@ pub mod fixture {
             return Err(anyhow!("fixture manifest outside the profile"));
         }
         std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
-        std::fs::write(dir.join("device_ca.pem"), ca_pem.as_bytes())?;
         std::fs::write(dir.join("view.json"), pretty(&view)?)?;
         std::fs::write(dir.join("report.json"), pretty(&report)?)?;
         Ok(())
@@ -1290,9 +1290,6 @@ pub mod fixture {
         let committed_view = read("view.json")?;
         if pretty(&view)? != committed_view {
             problems.push("view.json: a freshly signed manifest reads differently".to_string());
-        }
-        if ca_pem.as_bytes() != read("device_ca.pem")?.as_slice() {
-            problems.push("device_ca.pem: not the seed's device CA".to_string());
         }
         let manifest = read("manifest.c2pa")?;
         let committed = inspect(&manifest, &bundle, Some(&ca_pem))?;

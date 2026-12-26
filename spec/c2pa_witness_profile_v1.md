@@ -238,9 +238,8 @@ carries the v2 binding and treats a failure as `TAMPER`.
 |---|---|
 | `bundle.json` | `gen_c2pa_witness_profile_v1.py` (stdlib only) |
 | `manifest.c2pa` | `c2pa_profile fixture`: the writer's output under the published test seed in `c2pa_profile::fixture::SEED` |
-| `device_ca.pem` | the same: that seed's device CA |
 | `view.json` | the same: the manifest as the rules read it |
-| `report.json` | the same: the anchored checker report, every rule passing |
+| `report.json` | the same: the checker report anchored on that seed's device CA (re-derived from the seed, not committed), every rule passing |
 
 The `c2pa` crate salts every assertion box with random bytes, so the
 manifest bytes are not reproducible and are never byte-regenerated. The
@@ -248,8 +247,7 @@ checks are:
 
 - `c2pa_profile fixture --check` (and `tests/c2pa_profile.rs`): a freshly
   signed manifest reads to exactly `view.json`; the committed manifest
-  reads to `view.json` and checks to `report.json`; `device_ca.pem` is the
-  seed's.
+  reads to `view.json` and checks to `report.json`.
 - `gen_c2pa_witness_profile_v1.py --check`: `bundle.json` is current, and an
   independent JUMBF and CBOR walk of `manifest.c2pa` finds exactly the
   profile's three assertions, the hard binding over `bundle.json`, the
