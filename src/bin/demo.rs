@@ -125,6 +125,27 @@ fn main() -> Result<()> {
         Some(seed) => format!("devkey:demo:seed:{:032}", seed),
         None => "devkey:demo:0000000000000000000000".to_string(),
     };
+    // The kernel keys its database from the device seed, so nothing opens
+    // `demo_witness.db` without it. The seed goes in the file beside the
+    // database, where `witnessd` keeps a device's and where `log_verify` and
+    // `export_verify` look: the two commands printed under "next steps" then
+    // run as printed. (The demo's seed is in this source; the file is there
+    // for the layout, not to keep a secret.) A database made under another
+    // `--seed` is refused here, by name, and not as a key that does not fit.
+    let seed_path = witness_kernel::crypto::device_key_path_for_db(DEFAULT_DB_PATH)?;
+    witness_kernel::crypto::resolve_device_seed_persisting_env(
+        DEFAULT_DB_PATH,
+        Some(&device_key_seed),
+    )
+    .with_context(|| {
+        format!(
+            "{} holds the seed of an earlier demo run made with another --seed; pass that \
+             --seed again, or remove {} and {} to start over",
+            seed_path.display(),
+            DEFAULT_DB_PATH,
+            seed_path.display()
+        )
+    })?;
 
     stage("open kernel + vault");
     let ruleset_hash = KernelConfig::ruleset_hash_from_id(DEFAULT_RULESET_ID);
@@ -208,32 +229,12 @@ fn main() -> Result<()> {
         }
         let mut token_mgr = witness_kernel::BucketKeyManager::new();
 
-        let now_bucket = TimeBucket::now(600)?;
+        let vault_envelope_id = free_vault_envelope_id(vault.root());
         let ctx = BreakGlassContext {
             policy: &policy,
             trustee_key: &trustee_key,
             trustee_id: &trustee_id,
         };
-        let mut vault_token = issue_break_glass_token(
-            &mut kernel,
-            &ctx,
-            BreakGlassRequest {
-                envelope_id: DEFAULT_VAULT_ENVELOPE_ID,
-                ruleset_hash,
-                reason: "demo-vault-seal",
-                bucket: now_bucket,
-            },
-        )?;
-        let mut export_token = issue_break_glass_token(
-            &mut kernel,
-            &ctx,
-            BreakGlassRequest {
-                envelope_id: EXPORT_EVENTS_ENVELOPE_ID,
-                ruleset_hash,
-                reason: "demo-export",
-                bucket: now_bucket,
-            },
-        )?;
         let verifying_key = kernel.device_verifying_key();
 
         for _ in 0..total_frames {
@@ -256,20 +257,36 @@ fn main() -> Result<()> {
             }
 
             if !vault_sealed {
+                // A token is good only inside the ten-minute window it was
+                // minted in, so each of the demo's two is minted where it is
+                // spent. Both used to be minted before the first frame was
+                // asked for: a run that crossed a ten-minute mark, or a
+                // camera slow to hand over that frame, ended in "break-glass
+                // token expired".
+                let mut vault_token = issue_break_glass_token(
+                    &mut kernel,
+                    &ctx,
+                    BreakGlassRequest {
+                        envelope_id: &vault_envelope_id,
+                        ruleset_hash,
+                        reason: "demo-vault-seal",
+                        bucket: TimeBucket::now(600)?,
+                    },
+                )?;
                 let conn = &kernel.conn;
                 let pq_pk = kernel.device_pq_public_key_ref();
                 let outcome = |hash: &[u8; 32]| {
                     break_glass_receipt_outcome_for_verifier(
                         conn,
                         &verifying_key,
-                        DEFAULT_VAULT_ENVELOPE_ID,
+                        &vault_envelope_id,
                         ruleset_hash,
                         hash,
                         pq_pk,
                     )
                 };
                 let _meta = vault.seal_frame(
-                    DEFAULT_VAULT_ENVELOPE_ID,
+                    &vault_envelope_id,
                     &mut vault_token,
                     ruleset_hash,
                     frame,
@@ -283,7 +300,7 @@ fn main() -> Result<()> {
         if candidates_total == 0 {
             let fallback = CandidateEvent {
                 event_type: EventType::BoundaryCrossingObjectLarge,
-                time_bucket: now_bucket,
+                time_bucket: TimeBucket::now(600)?,
                 zone_id: DEFAULT_ZONE_ID.to_string(),
                 confidence: 0.5,
                 correlation_token: None,
@@ -303,6 +320,16 @@ fn main() -> Result<()> {
         }
 
         stage("export events");
+        let mut export_token = issue_break_glass_token(
+            &mut kernel,
+            &ctx,
+            BreakGlassRequest {
+                envelope_id: EXPORT_EVENTS_ENVELOPE_ID,
+                ruleset_hash,
+                reason: "demo-export",
+                bucket: TimeBucket::now(600)?,
+            },
+        )?;
         let options = ExportOptions::default();
         let bundle =
             kernel.export_events_bundle_authorized(ruleset_hash, options, &mut export_token)?;
@@ -318,7 +345,11 @@ fn main() -> Result<()> {
     }
 
     stage("verify log + export bundle");
-    let verify_result = verify_demo(&cfg.db_path, export_bundle_bytes.as_ref().unwrap());
+    let verify_result = verify_demo(
+        &cfg.db_path,
+        &cfg.device_key_seed,
+        export_bundle_bytes.as_ref().unwrap(),
+    );
 
     println!("demo summary:");
     println!("  input: {}", input_summary);
@@ -326,6 +357,7 @@ fn main() -> Result<()> {
     println!("  candidates produced: {}", candidates_total);
     println!("  events written: {}", event_count);
     println!("  log db: {}", cfg.db_path);
+    println!("  device seed file: {}", seed_path.display());
     println!("  vault path: {}", vault_path.display());
     println!("  export bundle: {}", export_path.display());
     println!(
@@ -407,6 +439,30 @@ fn derive_trustee_key(seed: Option<u64>) -> SigningKey {
     SigningKey::from_bytes(&digest)
 }
 
+/// The first envelope name the vault does not hold yet: `demo-vault`, then
+/// `demo-vault-2`, `demo-vault-3` and so on. Each run seals one frame, and
+/// the vault never overwrites an envelope, so under one fixed name every run
+/// after the first in a directory stopped at "vault envelope already exists"
+/// (the operator guide's tamper walk-through is such a second run), and so
+/// did the first run after the database alone was removed to start over.
+///
+/// `<id>.vault` is the name the vault gives an envelope's file. Should that
+/// change, this finds every name free and the old refusal comes back;
+/// `tests/cli_first_run.rs` runs the demo a second time over one vault,
+/// with the first run's database and without it.
+fn free_vault_envelope_id(vault_root: Option<&Path>) -> String {
+    let Some(root) = vault_root else {
+        return DEFAULT_VAULT_ENVELOPE_ID.to_string();
+    };
+    let mut id = DEFAULT_VAULT_ENVELOPE_ID.to_string();
+    let mut n = 1u64;
+    while root.join(format!("{id}.vault")).exists() {
+        n += 1;
+        id = format!("{DEFAULT_VAULT_ENVELOPE_ID}-{n}");
+    }
+    id
+}
+
 fn issue_break_glass_token(
     kernel: &mut Kernel,
     ctx: &BreakGlassContext<'_>,
@@ -436,8 +492,14 @@ fn read_export_bundle(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("reading export bundle from {}", path.display()))
 }
 
-fn verify_demo(db_path: &str, export_bundle_bytes: &[u8]) -> Result<()> {
-    let conn = rusqlite::Connection::open(db_path)?;
+/// The demo's own check of what it wrote: the sealed log, both receipt
+/// ledgers and the export bundle, read back through a second connection.
+///
+/// That connection needs the database's key (derived from `device_key_seed`)
+/// and is read-only. Opened without the key, the first read fails with "file
+/// is not a database": every demo run ended in `verify: FAIL` and exit 1.
+fn verify_demo(db_path: &str, device_key_seed: &str, export_bundle_bytes: &[u8]) -> Result<()> {
+    let conn = verify_helpers::open_db_read_only(db_path, Some(device_key_seed), None, "demo")?;
     let verifying_key = device_public_key_from_db(&conn)?;
     let checkpoint = verify::latest_checkpoint(&conn)?;
     if let (Some(head), Some(sig)) = (checkpoint.chain_head_hash, checkpoint.signatures.as_ref()) {

@@ -25,8 +25,10 @@ cargo run --bin demo
 cargo run --bin log_verify -- --db demo_witness.db
 ```
 
-The demo writes `./demo_witness.db`, `./demo_out/export_bundle.json`, and the vault directory
-at `./vault/envelopes` (override with `--out` / `--vault`).
+The demo writes `./demo_witness.db`, its device seed beside it
+(`./demo_witness.ed25519.seed`, which is what lets the verify commands open the log),
+`./demo_out/export_bundle.json`, and the vault directory at `./vault/envelopes` (override with
+`--out` / `--vault`). Running it again adds to the same log.
 
 ### Tamper demo
 
