@@ -88,6 +88,16 @@ fn run(args: Args) -> Result<ExitCode> {
                     return Ok(ExitCode::from(1));
                 }
             };
+            if let Some(newer) = &report.newer_profile {
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                }
+                eprintln!(
+                    "REFUSED: the manifest names {newer}, newer than this build; it is not \
+                     checked here"
+                );
+                return Ok(ExitCode::from(1));
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -101,7 +111,7 @@ fn run(args: Args) -> Result<ExitCode> {
                     println!("{:>2} {:<24} {:<12} {}", r.number, r.name, v, r.detail);
                 }
             }
-            if report.conformant {
+            if report.conforms {
                 // With --json, stdout is the report alone.
                 let say = |line: String| {
                     if json {
@@ -111,7 +121,7 @@ fn run(args: Args) -> Result<ExitCode> {
                     }
                 };
                 say(format!(
-                    "OK: inside the witness-manifest profile v1{}",
+                    "verdict: conforms to securacv-c2pa-witness-profile:v1{}",
                     if report.anchored {
                         ", Trusted against the supplied anchor"
                     } else {
@@ -121,7 +131,7 @@ fn run(args: Args) -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             } else {
                 eprintln!(
-                    "REFUSED: outside the witness-manifest profile v1: {}",
+                    "REFUSED: verdict: does not conform to securacv-c2pa-witness-profile:v1 — failed: {}",
                     report.failed_names().join(", ")
                 );
                 Ok(ExitCode::from(1))

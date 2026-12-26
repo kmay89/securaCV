@@ -513,7 +513,7 @@ pub fn sign_export_sidecar(
         bundle_bytes,
         Some(&credentials.ca_cert_pem),
     )?;
-    if !report.conformant {
+    if !report.conforms {
         return Err(anyhow!(
             "refusing to write a manifest outside the witness-manifest profile v1: {}",
             report.failures().join("; ")
@@ -868,7 +868,7 @@ mod tests {
         let check =
             crate::c2pa_profile::check_manifest(&manifest, bundle, Some(&creds.ca_cert_pem))
                 .unwrap();
-        assert!(!check.conformant);
+        assert!(!check.conforms);
         assert!(check.failed_names().contains(&"witness_binding_v2"));
     }
 

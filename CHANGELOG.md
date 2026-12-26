@@ -1,6 +1,48 @@
 # Changelog
 
 ## [Unreleased]
+### The C2PA witness-manifest profile v1 is frozen: export sidecars follow 23 numbered rules, `c2pa_profile` refuses anything outside them, and a committed fixture pins the shape
+
+- **What it is (item 6 CC1).** `spec/c2pa_witness_profile_v1.md` freezes
+  what an export sidecar contains: one v2 claim signed Ed25519 under the
+  seed-derived device CA, a device-CA binding (the witness chain's own key
+  signs the CA's SHA-256), exactly one `c2pa.hash.data` over the whole
+  bundle, `c2pa.created` carrying the `ruleset_hash`, typed declared
+  redactions (`c2pa.redacted` with a closed reason set and a region map), at
+  most one ingredient by claim-signature hash only, and the new
+  `org.securacv.witness_v2` assertion. Nothing else: no EXIF or GPS, no
+  thumbnail, no soft binding, no time-stamp (the RFC 3161 slot is empty
+  until CC3), no time field and no date-time off a 10-minute boundary. The
+  manifest instance id and label are derived from the receipt and the
+  bundle bytes, never random, and the title is fixed.
+- **Written and checked.** `export_events --c2pa` now writes profile
+  manifests; the writer runs the checker on its own output and refuses on
+  any miss. `c2pa_profile check` reports each rule by number and stable
+  failure name and exits 1 on any failure; `c2pa_profile rules` lists them.
+  `export_verify --c2pa-manifest` holds a v2 sidecar to every rule
+  (`TAMPER` on a miss) and says when a sidecar predates the profile; such a
+  sidecar still verifies as before, because the v2 assertion keeps the six
+  v1 fields unchanged.
+- **Tests.** The writer's output passes all 23 rules anchored, and reads
+  *not anchored* (never a failure) without an anchor; one negative test per
+  rule, several signed for real through the `c2pa` crate (an EXIF/GPS
+  assertion, a second hard binding, an extra assertion, a wrong
+  `ruleset_hash`, a precise `when`, a caller title, a wrong anchor).
+- **The fixture.** `spec/fixtures/c2pa_witness_profile_v1/`: a stdlib-only
+  generator owns `bundle.json` and walks the committed manifest's JUMBF and
+  CBOR on its own; the Rust side re-signs and compares the view and the
+  checker report. The crate salts every assertion box, so the manifest bytes
+  are re-checked, never byte-regenerated. Both checks run in `rust.yml`,
+  which also gains a clippy step for the feature.
+- **What is not verified.** No stock validator was run on a profile
+  manifest, and the C2PA text was not fetched (the crate reports
+  specification 2.4.0); a stock validator should report *Valid*, and
+  *Trusted* once the device CA is pinned, which CC2 records. The compliance
+  row `profile-shape` moves from `designed` to `structural`;
+  `typed-redactions` stays `designed` until CC5 produces redactions.
+  `x509-parser` is named directly under the feature (already compiled
+  through `c2pa`; no new package).
+
 ### The SIEM projection is built: `audit_projection` writes the verified receipt ledgers as FHIR R4-shaped AuditEvent NDJSON for the operator to ship, behind the off-by-default `audit-projection` feature
 
 - **What it does (item 7 CP2).** `audit_projection project` opens the

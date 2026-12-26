@@ -576,7 +576,7 @@ fn c2pa_anchor_alone_leaves_the_receipt_chain_self_consistent() -> Result<()> {
                 && stdout.contains(
                     "c2pa: witness binding matches this bundle's receipt in the chain checked above"
                 )
-                && stdout.contains("c2pa: inside the witness-manifest profile v1"),
+                && stdout.contains("c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1"),
             "{}: the sidecar lines\n{}",
             src.name,
             transcript("export_verify", &out)

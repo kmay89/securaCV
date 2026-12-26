@@ -1,6 +1,6 @@
 {
   "profile": "securacv-c2pa-witness-profile:v1",
-  "conformant": true,
+  "conforms": true,
   "anchored": true,
   "rules": [
     {

@@ -408,7 +408,7 @@ fn main() -> Result<()> {
                 &bundle_bytes,
                 Some(&anchor_pem),
             )?;
-            if !profile.conformant {
+            if !profile.conforms {
                 return Err(anyhow!(
                     "TAMPER: C2PA manifest carries the profile v1 binding but is outside the \
                      profile: {}",
@@ -416,7 +416,7 @@ fn main() -> Result<()> {
                 ));
             }
             println!(
-                "c2pa: inside the witness-manifest profile v1 (all {} rules)",
+                "c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1 (all {} rules)",
                 witness_kernel::c2pa_profile::RULES.len()
             );
         } else {

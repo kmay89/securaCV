@@ -14,11 +14,11 @@
 //!    for a given manifest (the per-assertion salts the crate writes are not
 //!    in it), which is what the committed fixture pins.
 //! 2. [`check_view`] applies the profile rules to the view. It is pure, so
-//!    every rule's negative test mutates a conformant view and checks one
+//!    every rule's negative test mutates a conforms view and checks one
 //!    rule fails.
 //!
 //! [`check_manifest`] runs both. The `c2pa_profile` binary refuses (exit 1)
-//! anything that is not conformant, and anything the reader cannot read.
+//! anything that is not conforms, and anything the reader cannot read.
 //!
 //! What this does not establish: that a stock C2PA validator reads the
 //! manifest the same way. No other validator was run against these rules;
@@ -172,9 +172,14 @@ pub struct ProfileReport {
     /// Always [`PROFILE_ID`].
     pub profile: String,
     /// True when no rule failed.
-    pub conformant: bool,
+    pub conforms: bool,
     /// Whether a trust anchor was supplied (rule 6).
     pub anchored: bool,
+    /// Set when the witness binding names a later profile than this build
+    /// knows (`securacv-c2pa-witness-profile:v2` or later): such a manifest
+    /// is not checked here, `rules` is empty and `conforms` is false.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub newer_profile: Option<String>,
     /// Every rule, in number order.
     pub rules: Vec<RuleOutcome>,
 }
@@ -182,6 +187,11 @@ pub struct ProfileReport {
 impl ProfileReport {
     /// `"<number> <name>: <detail>"` for every failed rule.
     pub fn failures(&self) -> Vec<String> {
+        if let Some(newer) = &self.newer_profile {
+            return vec![format!(
+                "the manifest names {newer}, newer than this build: not checked"
+            )];
+        }
         self.rules
             .iter()
             .filter(|r| r.verdict == Verdict::Fail)
@@ -634,8 +644,34 @@ fn check_chain(view: &ProfileView) -> Vec<String> {
     p
 }
 
-/// Apply every profile rule to `view`.
+/// The later profile a manifest's witness binding names, if any: the
+/// binding's `profile` is `securacv-c2pa-witness-profile:v<n>` with n > 1.
+fn newer_profile(view: &ProfileView) -> Option<String> {
+    let prefix = PROFILE_ID.trim_end_matches(char::is_numeric);
+    view.assertion_store
+        .iter()
+        .filter(|(k, _)| base_label(k) == WITNESS_ASSERTION_LABEL_V2)
+        .filter_map(|(_, v)| v.get("profile")?.as_str())
+        .find(|p| {
+            p.strip_prefix(prefix)
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some_and(|n| n > 1)
+        })
+        .map(str::to_string)
+}
+
+/// Apply every profile rule to `view`. A manifest whose binding names a
+/// later profile is not checked: the report says so and does not conform.
 pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
+    if let Some(newer) = newer_profile(view) {
+        return ProfileReport {
+            profile: PROFILE_ID.to_string(),
+            conforms: false,
+            anchored: ctx.anchored,
+            newer_profile: Some(newer),
+            rules: Vec::new(),
+        };
+    }
     let mut r = Rules { out: Vec::new() };
 
     // Labels: the store keys and the claim's references, together.
@@ -1155,11 +1191,12 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         &format!("{} ingredient(s), by hash only", ingredients.len()),
     );
 
-    let conformant = r.out.iter().all(|o| o.verdict != Verdict::Fail);
+    let conforms = r.out.iter().all(|o| o.verdict != Verdict::Fail);
     ProfileReport {
         profile: PROFILE_ID.to_string(),
-        conformant,
+        conforms,
         anchored: ctx.anchored,
+        newer_profile: None,
         rules: r.out,
     }
 }
@@ -1232,7 +1269,7 @@ pub mod fixture {
             .map_err(|e| anyhow!("read bundle.json (run the generator first): {e}"))?;
         let (manifest, ca_pem, view) = fresh_view(&bundle)?;
         let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
-        if !report.conformant {
+        if !report.conforms {
             return Err(anyhow!("fixture manifest outside the profile"));
         }
         std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
@@ -1263,7 +1300,7 @@ pub mod fixture {
             problems.push("manifest.c2pa: does not read to view.json".to_string());
         }
         let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
-        if !report.conformant {
+        if !report.conforms {
             problems.push(format!(
                 "manifest.c2pa: outside the profile: {}",
                 report.failures().join("; ")
@@ -1321,7 +1358,7 @@ mod tests {
         }
     }
 
-    /// A conformant view: the profile writer's output, read anchored.
+    /// A conforms view: the profile writer's output, read anchored.
     fn good_view() -> ProfileView {
         let c = creds();
         let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).expect("sign");
@@ -1357,7 +1394,7 @@ mod tests {
             "{:#?}",
             report.failures()
         );
-        assert!(!report.conformant);
+        assert!(!report.conforms);
     }
 
     #[track_caller]
@@ -1386,7 +1423,7 @@ mod tests {
     fn writer_output_passes_every_rule_anchored() {
         let view = good_view();
         let report = check_view(&view, &ctx());
-        assert!(report.conformant, "{:#?}", report.failures());
+        assert!(report.conforms, "{:#?}", report.failures());
         assert_eq!(report.rules.len(), RULES.len());
         for (rule, (n, name, _)) in report.rules.iter().zip(RULES) {
             assert_eq!((rule.number, rule.name.as_str()), (n, name));
@@ -1405,7 +1442,7 @@ mod tests {
         let c = creds();
         let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
         let report = check_manifest(&manifest, BUNDLE, None).unwrap();
-        assert!(report.conformant, "{:#?}", report.failures());
+        assert!(report.conforms, "{:#?}", report.failures());
         assert!(!report.anchored);
         assert_eq!(report.rules[5].verdict, Verdict::NotAnchored);
     }
@@ -1706,6 +1743,22 @@ mod tests {
             .get_mut(WITNESS_ASSERTION_LABEL_V2)
             .unwrap()["face_id"] = Value::String("x".into());
         assert!(failed(&view).contains(&"witness_binding_v2".to_string()));
+    }
+
+    #[test]
+    fn a_later_profile_is_named_and_not_checked() {
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["profile"] = Value::String("securacv-c2pa-witness-profile:v2".into());
+        let report = check_view(&view, &ctx());
+        assert!(!report.conforms);
+        assert!(report.rules.is_empty());
+        assert_eq!(
+            report.newer_profile.as_deref(),
+            Some("securacv-c2pa-witness-profile:v2")
+        );
+        assert!(report.failures()[0].contains("newer than this build"));
     }
 
     #[test]
