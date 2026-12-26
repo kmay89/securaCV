@@ -1,6 +1,99 @@
 # Changelog
 
 ## [Unreleased]
+### A stage that failed no longer closes with a check mark, the README's demo passes its own verify and can be run again, the two verifiers open what they check read-only and never create it, and a drill that crosses a ten-minute mark rehearses once more
+
+- **A failed stage closed with a check mark.** `witnessd`, `log_verify`,
+  `export_verify`, `export_events`, `court_export`, `event_mqtt_bridge` and
+  `break_glass` print `==> <stage>` as a step opens and one line as it
+  closes, from one guard in `src/ui.rs`. The guard printed
+  `✔ <stage> (<elapsed>)` when it was dropped, whatever had happened:
+  `log_verify` on a database that failed its check printed
+  `✔ Verify sealed log` one line above `Error: verification FAILED`, and two
+  suites of `break_glass` tests pinned a check mark above a refusal. The
+  guard now has to be told how the stage went (`.end(result)`, `.done()`,
+  or `.finish(ok)` where the verdict is a value and not an `Err`), and one
+  that is left by a `?` or a panic closes as `✖ <stage> failed (<elapsed>)`.
+  All 58 call sites are converted. The line for a stage that worked is
+  unchanged, and so is every exit status. Two verdicts are a choice:
+  `witnessd`'s "Verify sealed-log tail" closes as failed when the daemon
+  goes on into safe mode, and "Connect ingest source" closes as failed when
+  the camera is down at boot and the daemon goes on to retry.
+  `docs/security/CEREMONY_RUNBOOK.md` describes both closing lines.
+- **`log_verify` and `export_verify` changed what they were asked to check.**
+  Both opened the database the way SQLite opens one by default, for
+  reading and writing, creating it if it is not there. A path that names no
+  database got an empty one: `log_verify --db <typo>` left a 0-byte file
+  behind and reported a missing table. A copy taken from a running device
+  carries a write-ahead log, and a read-write connection folds the log into
+  the database file as it closes and deletes it, so verifying such a copy
+  changed the bytes of the evidence. Both now open read-only through
+  `verify_helpers::open_keyed_read_only`, as `court_export`,
+  `handoff_sidecar`, `audit_projection` and the read modes of `log_anchor`
+  and `break_glass` already did: the copy keeps every byte of both files,
+  and a path that names nothing is `Error: could not open database <path>`
+  with exit 1 in the "Open database" stage. One output changes with it:
+  `log_verify --json` on such a path used to print a report with
+  `chain_valid: false` (about the empty database it had just made) and now
+  prints that error and no report. The exit status is 1 either way.
+- **The README's demo failed its own verify (closes A142).**
+  `cargo run --bin demo` ended in `verify: FAIL` and exit 1: the kernel keys
+  its database from the device seed, and the demo's verify opened it with no
+  key. The two commands the README and the operator guide print next,
+  `log_verify --db demo_witness.db` and `export_verify`, failed the same way
+  for want of a seed file. The demo now writes its seed (a fixed one in the
+  source, nothing secret) to `demo_witness.ed25519.seed` at mode 0600, where
+  `witnessd` keeps a device's, and keys its own verify with it. A seed file
+  beside the database opens it and anchors nothing: `log_verify` still says
+  `SELF-CONSISTENT, IDENTITY UNVERIFIED`.
+- **The demo can be run again.** Every run after the first in a directory
+  stopped at "vault envelope already exists", and the operator guide's
+  tamper walk-through starts with a second run. Each run now seals its frame
+  under the first envelope name the vault does not hold (`demo-vault`,
+  `demo-vault-2`, and so on). A run under another `--seed` is refused before
+  the kernel opens, in words that name the two files to remove, and the run
+  after removing them starts a new log over the old vault.
+- **The demo minted its two tokens before it asked for the first frame.** A
+  token is good only inside the ten-minute window it was minted in, so a
+  run that crossed a ten-minute mark, or a camera slow to hand over that
+  frame, ended in `Error: break-glass token expired` (shown by a build
+  whose tokens were minted one window earlier). Each token is now minted
+  where it is spent. No test holds this: the demo has no clock a test can
+  set.
+- **`docs/demo.md` printed two commands that could not run.** The tract
+  example passed `--backend`, a flag the demo does not have
+  (`--detector-backend`), and the `export_events` example passed a seed
+  shorter than the kernel accepts and no `--ruleset-id`, without which the
+  kernel refuses to read the demo's events as reprocessing under another
+  ruleset. The export example is replaced by one that was run against a
+  demo database; the tract example has the flag's real name and was not
+  run here (it needs the model download).
+- **A drill that crossed a ten-minute mark reported a failure of the
+  build (CI29, the drill's part).** `break_glass drill` mints its tokens in
+  one ten-minute window and spends them down the real path, where a token
+  from the window before is refused as expired. On 2026-12-26 a CI run
+  crossed 14:20:00 UTC inside `tests/handoff_sidecar_cli.rs`, which runs
+  the drill, and failed there; the rerun passed. The drill now notes the
+  window it starts in. When a rehearsal fails and the window has moved
+  since, it says so and rehearses once more from the start; a failure
+  inside one window stands, and so does a second failure. The roughly 150
+  clock reads in the tests are as they were.
+- **Tests that run the built programs.** `tests/cli_first_run.rs` runs the
+  README's commands as printed (the demo, both verifiers, the newline
+  tamper, the flipped byte), a second run and a start-over, a database that
+  is not there, a copy with a pending write-ahead log, a rewritten log, a
+  pinned key that is not the device's, and scans `src/` for a stage bound
+  to an underscore name, which the compiler does not watch.
+  `tests/witnessd_boot_lines.rs` boots the daemon over a log that verifies
+  and over a rewritten one. Seven unit tests walk the drill across a
+  ten-minute mark with a clock passed in. Twenty mutations of the code
+  these rest on (the guard's default and each of its closers, the open
+  flags, each verifier's own open, the seed file, the keyed verify, the
+  envelope name, the drill's retry rule, the daemon's two verdicts) each
+  failed at least one of them. Not held by a test: where the demo mints its
+  tokens, and "Connect ingest source" closing as failed, which needs a
+  camera that is down (the stub always connects).
+
 ### The C2PA witness-manifest profile v1 is frozen: export sidecars follow 23 numbered rules, `c2pa_profile` refuses anything outside them, and a committed fixture pins the shape
 
 - **What it is (item 6 CC1).** `spec/c2pa_witness_profile_v1.md` freezes
