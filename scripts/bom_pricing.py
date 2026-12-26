@@ -196,6 +196,25 @@ def _other_maker(row_mfr, url):
     return None
 
 
+def _fetched_from(prev):
+    """The distributor a snapshot row's numbers were fetched from, or None.
+
+    A live row says so in its provenance. A "carried" row no longer does,
+    so the product link it kept is read instead, through the allowlist
+    that decided the link could be published.
+    """
+    provenance = prev.get("provenance")
+    if provenance in DISTRIBUTOR_DOMAIN:
+        return provenance
+    url = prev.get("url")
+    if (provenance == "carried" and isinstance(url, str)
+            and url.startswith("https://")):
+        for src in DISTRIBUTOR_DOMAIN:
+            if safe_product_url(url, src):
+                return src
+    return None
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -433,8 +452,19 @@ def assemble(parts, old, fetched, note, attempted=None):
             for k in ("sku_digikey", "sku_mouser"):
                 if carry.get(k):
                     entry["sku"][k.split("_")[1]] = carry[k]
-            # carried-forward previous snapshots keep their verified SKUs
-            for k, v in (prev.get("sku") or {}).items():
+            prev_sku = prev.get("sku") or {}
+            if carry is prev:
+                # The price, stock and link above are one listing's, and so
+                # is the part number they were fetched under. The CSV's is
+                # design intent and can differ from it (the same digits
+                # without the distributor's house prefix, a second number
+                # for the part), so it does not replace the one that
+                # answered.
+                src = _fetched_from(prev)
+                if src and prev_sku.get(src):
+                    entry["sku"][src] = prev_sku[src]
+            # a distributor the CSV names no number for keeps the last one
+            for k, v in prev_sku.items():
                 entry["sku"].setdefault(k, v)
         out_parts[mpn] = entry
     return {
