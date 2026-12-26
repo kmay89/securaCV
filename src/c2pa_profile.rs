@@ -1164,6 +1164,118 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     }
 }
 
+/// The committed fixture, `spec/fixtures/c2pa_witness_profile_v1/`.
+///
+/// `bundle.json` is written by the stdlib-only generator
+/// (`spec/fixtures/gen_c2pa_witness_profile_v1.py`), which also re-checks
+/// the committed manifest's structure on its own. This module writes the
+/// rest from it: `manifest.c2pa` (the profile writer's output under a
+/// published test seed), `device_ca.pem`, `view.json` (the manifest's
+/// [`ProfileView`]) and `report.json` (the anchored checker report).
+///
+/// The manifest bytes are not reproducible: the `c2pa` crate salts every
+/// assertion box with random bytes. So [`check_fixture`] does not
+/// regenerate them; it checks that a freshly signed manifest has exactly the
+/// committed view, and that the committed manifest still reads to that view
+/// and that report.
+pub mod fixture {
+    use super::*;
+    use crate::c2pa_export::{
+        credentials_from_seed, sign_export_sidecar, AuthMode, DeclaredRedaction, ProfileInputs,
+        RedactionReason,
+    };
+    use std::path::Path;
+
+    /// The fixture's device seed: a published test seed, never a device's.
+    pub const SEED: &str = "devkey:test:c2pa-witness-profile-v1-fixture-0123456789";
+    /// Ruleset identifier of the fixture.
+    pub const RULESET_ID: &str = "ruleset:fixture-v1";
+    /// Kernel version of the fixture (fixed, so a release bump does not move it).
+    pub const KERNEL_VERSION: &str = "0.0.0-fixture";
+
+    /// The profile inputs of the fixture, every hash derived from a label.
+    pub fn inputs() -> ProfileInputs {
+        let h = |tag: &str| -> [u8; 32] { Sha256::digest(tag.as_bytes()).into() };
+        ProfileInputs {
+            receipt_entry_hash: h("c2pa_witness_profile_v1 fixture receipt entry"),
+            artifact_hash: h("c2pa_witness_profile_v1 fixture artifact"),
+            auth_mode: AuthMode::SelfExport,
+            ruleset_id: RULESET_ID.to_string(),
+            ruleset_hash: h(RULESET_ID),
+            kernel_version: KERNEL_VERSION.to_string(),
+            redactions: vec![DeclaredRedaction {
+                reason: RedactionReason::PiiPresent,
+                region: vec![serde_json::json!({
+                    "type": "identified",
+                    "item": { "identifier": "json-pointer", "value": "/operator_note" }
+                })],
+            }],
+        }
+    }
+
+    fn pretty(v: &impl Serialize) -> Result<Vec<u8>> {
+        let mut out = serde_json::to_vec_pretty(v)?;
+        out.push(b'\n');
+        Ok(out)
+    }
+
+    fn fresh_view(bundle: &[u8]) -> Result<(Vec<u8>, String, ProfileView)> {
+        let creds = credentials_from_seed(SEED)?;
+        let manifest = sign_export_sidecar(bundle, &creds, &inputs())?;
+        let view = inspect(&manifest, bundle, Some(&creds.ca_cert_pem))?;
+        Ok((manifest, creds.ca_cert_pem, view))
+    }
+
+    /// Write every Rust-owned fixture file into `dir` from its `bundle.json`.
+    pub fn write_fixture(dir: &Path) -> Result<()> {
+        let bundle = std::fs::read(dir.join("bundle.json"))
+            .map_err(|e| anyhow!("read bundle.json (run the generator first): {e}"))?;
+        let (manifest, ca_pem, view) = fresh_view(&bundle)?;
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        if !report.conformant {
+            return Err(anyhow!("fixture manifest outside the profile"));
+        }
+        std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
+        std::fs::write(dir.join("device_ca.pem"), ca_pem.as_bytes())?;
+        std::fs::write(dir.join("view.json"), pretty(&view)?)?;
+        std::fs::write(dir.join("report.json"), pretty(&report)?)?;
+        Ok(())
+    }
+
+    /// Every way the committed fixture in `dir` differs from what this build
+    /// produces; empty when it is current.
+    pub fn check_fixture(dir: &Path) -> Result<Vec<String>> {
+        let read =
+            |name: &str| std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"));
+        let bundle = read("bundle.json")?;
+        let mut problems = Vec::new();
+        let (_, ca_pem, view) = fresh_view(&bundle)?;
+        let committed_view = read("view.json")?;
+        if pretty(&view)? != committed_view {
+            problems.push("view.json: a freshly signed manifest reads differently".to_string());
+        }
+        if ca_pem.as_bytes() != read("device_ca.pem")?.as_slice() {
+            problems.push("device_ca.pem: not the seed's device CA".to_string());
+        }
+        let manifest = read("manifest.c2pa")?;
+        let committed = inspect(&manifest, &bundle, Some(&ca_pem))?;
+        if pretty(&committed)? != committed_view {
+            problems.push("manifest.c2pa: does not read to view.json".to_string());
+        }
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        if !report.conformant {
+            problems.push(format!(
+                "manifest.c2pa: outside the profile: {}",
+                report.failures().join("; ")
+            ));
+        }
+        if pretty(&report)? != read("report.json")? {
+            problems.push("report.json: not the checker's report on manifest.c2pa".to_string());
+        }
+        Ok(problems)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

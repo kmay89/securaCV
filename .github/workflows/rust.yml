@@ -32,6 +32,10 @@ on:
       # Rust projection with what the stdlib-only reference model writes.
       - 'spec/fixtures/gen_audit_projection_v1.py'
       - 'spec/fixtures/audit_projection_v1/**'
+      # The C2PA witness-manifest profile fixture: tests/c2pa_profile.rs and
+      # the stdlib-only generator's --check both read it.
+      - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
+      - 'spec/fixtures/c2pa_witness_profile_v1/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -71,6 +75,10 @@ on:
       # Rust projection with what the stdlib-only reference model writes.
       - 'spec/fixtures/gen_audit_projection_v1.py'
       - 'spec/fixtures/audit_projection_v1/**'
+      # The C2PA witness-manifest profile fixture: tests/c2pa_profile.rs and
+      # the stdlib-only generator's --check both read it.
+      - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
+      - 'spec/fixtures/c2pa_witness_profile_v1/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -164,8 +172,19 @@ jobs:
     # c2pa-export tests actually execute here (not just compile-gate): the
     # sidecar sign/verify round-trip and tamper rejection are security
     # behavior, same rationale as the adapter job.
+    - name: Clippy (c2pa-export)
+      run: cargo clippy --all-targets --features c2pa-export -- -D warnings
     - name: Test with C2PA export feature
       run: cargo test --features c2pa-export
+    # The profile fixture (spec/c2pa_witness_profile_v1.md §10): the
+    # stdlib-only generator owns bundle.json and re-walks the committed
+    # manifest on its own; the Rust side re-signs and compares the view and
+    # the checker report. The manifest bytes are salted, so they are
+    # re-checked, never byte-regenerated.
+    - name: C2PA profile fixture is current (stdlib-only re-check)
+      run: python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py --check
+    - name: C2PA profile fixture is current (Rust writer and checker)
+      run: cargo run --features c2pa-export --bin c2pa_profile -- fixture --check
     # The SIEM projection: its goldens, the alarm's exit status and the
     # source test (no insertion-time column, no clock or network call) only
     # compile with the feature, so they run here.

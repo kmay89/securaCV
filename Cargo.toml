@@ -215,6 +215,11 @@ path = "src/bin/busybar_surface.rs"
 required-features = ["surface-busybar"]
 
 [[bin]]
+name = "c2pa_profile"
+path = "src/bin/c2pa_profile.rs"
+required-features = ["c2pa-export"]
+
+[[bin]]
 name = "audit_projection"
 path = "src/bin/audit_projection.rs"
 required-features = ["audit-projection"]

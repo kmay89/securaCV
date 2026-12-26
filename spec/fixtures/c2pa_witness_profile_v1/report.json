@@ -1,0 +1,145 @@
+{
+  "profile": "securacv-c2pa-witness-profile:v1",
+  "conformant": true,
+  "anchored": true,
+  "rules": [
+    {
+      "number": 1,
+      "name": "single_manifest",
+      "verdict": "pass",
+      "detail": "one manifest"
+    },
+    {
+      "number": 2,
+      "name": "claim_v2",
+      "verdict": "pass",
+      "detail": "claim v2"
+    },
+    {
+      "number": 3,
+      "name": "signature_valid",
+      "verdict": "pass",
+      "detail": "signature, hashed URIs and data hash validate"
+    },
+    {
+      "number": 4,
+      "name": "device_chain",
+      "verdict": "pass",
+      "detail": "Ed25519; leaf issued by a self-signed device CA"
+    },
+    {
+      "number": 5,
+      "name": "device_ca_binding",
+      "verdict": "pass",
+      "detail": "device key vouches for the device CA"
+    },
+    {
+      "number": 6,
+      "name": "anchor_trusted",
+      "verdict": "pass",
+      "detail": "Trusted against the supplied anchor"
+    },
+    {
+      "number": 7,
+      "name": "fixed_generator",
+      "verdict": "pass",
+      "detail": "kernel generator, bound version"
+    },
+    {
+      "number": 8,
+      "name": "fixed_title",
+      "verdict": "pass",
+      "detail": "fixed title"
+    },
+    {
+      "number": 9,
+      "name": "instance_id_derived",
+      "verdict": "pass",
+      "detail": "derived instance id"
+    },
+    {
+      "number": 10,
+      "name": "single_hard_binding",
+      "verdict": "pass",
+      "detail": "one c2pa.hash.data"
+    },
+    {
+      "number": 11,
+      "name": "whole_file_binding",
+      "verdict": "pass",
+      "detail": "SHA-256 of the whole bundle"
+    },
+    {
+      "number": 12,
+      "name": "no_metadata",
+      "verdict": "pass",
+      "detail": "no metadata"
+    },
+    {
+      "number": 13,
+      "name": "no_thumbnail",
+      "verdict": "pass",
+      "detail": "no thumbnail"
+    },
+    {
+      "number": 14,
+      "name": "no_soft_binding",
+      "verdict": "pass",
+      "detail": "no soft binding"
+    },
+    {
+      "number": 15,
+      "name": "countersignature_absent",
+      "verdict": "pass",
+      "detail": "countersignature slot empty"
+    },
+    {
+      "number": 16,
+      "name": "closed_assertion_set",
+      "verdict": "pass",
+      "detail": "closed assertion set"
+    },
+    {
+      "number": 17,
+      "name": "created_with_ruleset",
+      "verdict": "pass",
+      "detail": "c2pa.created bound to ruleset_hash"
+    },
+    {
+      "number": 18,
+      "name": "closed_actions",
+      "verdict": "pass",
+      "detail": "closed actions"
+    },
+    {
+      "number": 19,
+      "name": "redaction_typed",
+      "verdict": "pass",
+      "detail": "1 redaction(s), each typed"
+    },
+    {
+      "number": 20,
+      "name": "redaction_region_map",
+      "verdict": "pass",
+      "detail": "1 redaction(s), each with a region map"
+    },
+    {
+      "number": 21,
+      "name": "no_precise_time",
+      "verdict": "pass",
+      "detail": "no precise time"
+    },
+    {
+      "number": 22,
+      "name": "witness_binding_v2",
+      "verdict": "pass",
+      "detail": "one well-formed witness binding v2"
+    },
+    {
+      "number": 23,
+      "name": "ingredient_by_hash_only",
+      "verdict": "pass",
+      "detail": "0 ingredient(s), by hash only"
+    }
+  ]
+}
