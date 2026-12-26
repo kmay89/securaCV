@@ -125,6 +125,8 @@ vanished.
 | Digi-Key app not yet approved | Token fails → if Mouser key exists, Mouser carries the night; if not, run exits 1 (visible red), snapshot untouched | Wait for approval; re-run |
 | Both APIs down / auth broken | Zero matches + live parts in snapshot = treated as outage: run exits 1, **snapshot untouched** — an outage can never demote the catalog | Usually nothing; it self-heals next night |
 | One MPN stops matching | Entry demoted to `carried` (last-known numbers kept, no longer shown live), one `no-match` issue opens | Fix the MPN in the CSV, or treat as EOL |
+| Digi-Key's first exact part number is another manufacturer's | That listing is passed over and named in the run log; the search's other results are still read, then Mouser | Nothing, unless the row then has no match at all (next row) |
+| A row holds another manufacturer's listing (matched before the maker check existed) and its own is not found | Its numbers are not carried: the row returns to `csv-seed` at the CSV's price, and one `no-match` issue names the other manufacturer | Give the row the part number its manufacturer lists, or name the manufacturer whose part is meant |
 | Part out of stock / price jump / EOL | One deduplicated issue with the numbers and your options | Decide; the next night verifies |
 | You ignore every issue forever | Site keeps working on last-known-good data, honestly labeled | It's your company |
 | You want it OFF | Actions → BOM Pricing → disable workflow (or delete the secrets) | Everything reverts to labeled seed prices |
@@ -169,7 +171,10 @@ vanished.
   the snapshot is never corrupted. Fixing it is editing one lookup
   function with the real response in hand.
 - **Known gaps, on purpose:** LCSC has no public API — its column is a
-  static courtesy. The one-click myLists deep-link stays unshipped
+  static courtesy. A Mouser listing is matched on part number alone: the
+  manufacturer check reads a shape this pipeline has seen (the maker in a
+  Digi-Key product URL), and no committed row has come from Mouser yet.
+  The one-click myLists deep-link stays unshipped
   until its request format is verified (we don't ship guessed API
   shapes). Distributor *ordering* stays human — a machine here never
   spends money.

@@ -315,6 +315,12 @@ BANNED = re.compile(rf"\b({WORD_LIST}|{'|'.join(FAMILIES)})\b",
 # have the API. Add sparingly, and only for identifiers a vendor defines.
 API_EXEMPT = {
     ".swift": [r"\bisCancelled\b", r"\.cancelled\b", r"\bCancellationError\b"],
+    # GitHub Actions' status function, for a step that must also run on a
+    # canceled job (one that reaches its timeout is canceled, not failed).
+    # The call only, parentheses included, so the word in a comment beside
+    # it is still ours to spell.
+    ".yml": [r"\bcancelled\(\)"],
+    ".yaml": [r"\bcancelled\(\)"],
 }
 
 ALLOW = ["characteristic", "realistic", "optimistic", "optimism", "initialism",

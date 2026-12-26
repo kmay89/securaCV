@@ -55,37 +55,46 @@ updates:
   # (no [workspace]), so the root cargo entry above never updates them — and
   # audit.yml now flags advisories in exactly these lockfiles, so Dependabot is
   # the companion that opens the fixing PRs. Minor/patch grouped per crate.
+  #
+  # The Flasher and the Lab are ONE entry with two directories. The Lab's mDNS
+  # browse is a lockstep twin of the Flasher's, and
+  # canary-local/tests/desktop_parity.test.js holds the two lockfiles to one
+  # mdns-sd release. As two entries, Dependabot proposed each app's bump in a
+  # pull request of its own, and neither can pass that test alone: 0.22.0,
+  # 0.22.1 and 0.23.0 each needed a pull request written to carry both
+  # (#2017, #2079, and again for #2090). A group in an entry with
+  # `directories` is one pull request across them, as the github-actions
+  # entry below already works (#2012 moved two directories).
+  # scripts/tests/test_dependabot_cargo.py holds this entry to that test.
   - package-ecosystem: "cargo"
-    directory: "/desktop/src-tauri"
+    directories:
+      - "/desktop/src-tauri"
+      - "/desktop-lab/src-tauri"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(cargo)"
     groups:
+      # The browse twin. Listed first, because an update joins the first
+      # group it matches, and with no update-types filter, so a 0.x minor
+      # release (which the minor/patch group below leaves out as breaking)
+      # still moves both lockfiles in one pull request.
+      fleet-browse:
+        patterns: ["mdns-sd"]
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
       # The same hold as /desktop/hub-io below, for the same reason: hub-io
-      # is a path dependency of the Flasher, so its ureq is in this lockfile
-      # and Dependabot proposes it here as well (#2063).
+      # is a path dependency of the Flasher, so its ureq is in that lockfile
+      # and Dependabot proposes it there as well (#2063). The Lab has no
+      # ureq, so the hold changes nothing for it.
       - dependency-name: "ureq"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-
-  - package-ecosystem: "cargo"
-    directory: "/desktop-lab/src-tauri"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "deps(cargo)"
-    groups:
-      cargo-minor-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-    ignore:
       # libloading follows libappindicator-sys, never the newest release.
+      # It is the Lab's direct dependency (the Flasher only has it through
+      # the tray crate, which no version update proposes).
       # companion.rs probes for the tray's library with the same crate the
       # tray loads it with, so one libloading is in the graph, not two (the
       # manifest says so beside the dependency, and a test in companion.rs
@@ -317,6 +326,25 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(docker)"
+    ignore:
+      # The app's four bases are one Alpine release, moved in one change
+      # (its Dockerfile says so and its test_base_image_pins.py holds it):
+      # the two stages on plain Alpine build what the two Home Assistant
+      # bases run. Home Assistant publishes its bases for a new Alpine some
+      # time after Alpine does, and Dependabot proposes each image by
+      # itself, so a newer Alpine for the two plain stages alone is a pull
+      # request that cannot pass (#1979 for 3.24, #2068 for 3.25). Only the
+      # change of release is left out for them: a new digest of the release
+      # they are on is still an update. The Home Assistant bases are not
+      # listed here on purpose. A proposal for them says the bases for the
+      # next release exist; it cannot pass alone either, and the plain
+      # stages, the versions the Dockerfile states and the two pins in
+      # pwk-wizard-tests.yml are moved by hand in it.
+      # scripts/tests/test_dependabot_docker.py holds this to the Dockerfile.
+      - dependency-name: "library/alpine"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   - package-ecosystem: "docker"
     directory: "/backoffice/deploy"
