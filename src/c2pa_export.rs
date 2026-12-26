@@ -699,11 +699,23 @@ pub fn verify_export_sidecar(
         .iter()
         .find(|a| a.label().starts_with(WITNESS_ASSERTION_LABEL))
         .and_then(|a| a.to_assertion::<WitnessBinding>().ok());
-    let binding_v2 = manifest
+    // Whether the profile applies is decided by the label, never by whether
+    // the v2 fields happen to parse: a `witness_v2` assertion that is missing
+    // a v2 field, or carries one this build does not know, is refused rather
+    // than read as a pre-profile sidecar (which would skip every profile rule).
+    let binding_v2 = match manifest
         .assertions()
         .iter()
         .find(|a| a.label() == WITNESS_ASSERTION_LABEL_V2)
-        .and_then(|a| a.to_assertion::<WitnessBindingV2>().ok());
+    {
+        None => None,
+        Some(a) => Some(a.to_assertion::<WitnessBindingV2>().map_err(|e| {
+            anyhow!(
+                "TAMPER: C2PA manifest carries a malformed {WITNESS_ASSERTION_LABEL_V2} \
+                 assertion: {e}"
+            )
+        })?),
+    };
 
     Ok(SidecarReport {
         state,
@@ -870,6 +882,38 @@ mod tests {
                 .unwrap();
         assert!(!check.conforms);
         assert!(check.failed_names().contains(&"witness_binding_v2"));
+    }
+
+    #[test]
+    fn malformed_profile_binding_is_refused_not_read_as_v1() {
+        // The v1 fields under the profile's label: a reader that let the v2
+        // parse failure fall back to "pre-profile" would skip every rule.
+        let creds = credentials_from_seed(SEED).expect("credentials");
+        let bundle = br#"{"artifact":{"batches":[]}}"#;
+        let definition = serde_json::json!({
+            "claim_generator_info": [{"name": CLAIM_GENERATOR_NAME, "version": "0.1"}],
+            "title": PROFILE_TITLE,
+            "format": "application/json",
+            "assertions": [{"label": "c2pa.actions", "data": {"actions": [{
+                "action": "c2pa.created",
+                "digitalSourceType": DIGITAL_SOURCE_TYPE,
+            }]}}]
+        });
+        let manifest = sign_definition(
+            bundle,
+            &creds,
+            definition,
+            &[(
+                WITNESS_ASSERTION_LABEL_V2.to_string(),
+                serde_json::to_value(v1_binding()).unwrap(),
+            )],
+            1,
+        )
+        .expect("sign");
+        let err = verify_export_sidecar(&manifest, bundle, &creds.ca_cert_pem)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("malformed org.securacv.witness_v2"), "{err}");
     }
 
     #[test]
