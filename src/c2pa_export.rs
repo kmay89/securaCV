@@ -505,6 +505,31 @@ pub fn sign_export_sidecar(
     credentials: &C2paCredentials,
     inputs: &ProfileInputs,
 ) -> Result<Vec<u8>> {
+    let (definition, extra) = profile_definition(bundle_bytes, credentials, inputs)?;
+    let manifest = sign_definition(bundle_bytes, credentials, definition, &extra, 1)?;
+
+    let report = crate::c2pa_profile::check_manifest(
+        &manifest,
+        bundle_bytes,
+        Some(&credentials.ca_cert_pem),
+    )?;
+    if !report.conformant {
+        return Err(anyhow!(
+            "refusing to write a manifest outside the witness-manifest profile v1: {}",
+            report.failures().join("; ")
+        ));
+    }
+    Ok(manifest)
+}
+
+/// The profile manifest definition and the witness assertion, before
+/// signing: what [`sign_export_sidecar`] signs. Shared with the tests, which
+/// alter one part to build a manifest outside the profile.
+pub(crate) fn profile_definition(
+    bundle_bytes: &[u8],
+    credentials: &C2paCredentials,
+    inputs: &ProfileInputs,
+) -> Result<(serde_json::Value, Vec<(String, serde_json::Value)>)> {
     let bundle_sha256: [u8; 32] = Sha256::digest(bundle_bytes).into();
     let uuid = derive_instance_uuid(&inputs.receipt_entry_hash, &bundle_sha256);
     let ca_sha256 = hex::encode(Sha256::digest(pem_to_der(&credentials.ca_cert_pem)?));
@@ -550,26 +575,10 @@ pub fn sign_export_sidecar(
         }]
     });
     let binding_value = serde_json::to_value(&binding)?;
-    let manifest = sign_definition(
-        bundle_bytes,
-        credentials,
+    Ok((
         definition,
-        &[(WITNESS_ASSERTION_LABEL_V2.to_string(), binding_value)],
-        1,
-    )?;
-
-    let report = crate::c2pa_profile::check_manifest(
-        &manifest,
-        bundle_bytes,
-        Some(&credentials.ca_cert_pem),
-    )?;
-    if !report.conformant {
-        return Err(anyhow!(
-            "refusing to write a manifest outside the witness-manifest profile v1: {}",
-            report.failures().join("; ")
-        ));
-    }
-    Ok(manifest)
+        vec![(WITNESS_ASSERTION_LABEL_V2.to_string(), binding_value)],
+    ))
 }
 
 /// Sign `definition` plus `extra` assertions and `hard_bindings` copies of

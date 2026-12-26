@@ -471,8 +471,9 @@ const TIME_KEYS: [&str; 8] = [
     "sigtst",
 ];
 
-/// True for a key that names a time, or a string that reads as a date-time
-/// (`YYYY-MM-DDTHH:MM`) not on a 10-minute boundary with zero seconds.
+/// Collect every key that names a time (`when`, `dateTime`, an EXIF
+/// `DateTimeOriginal`, …) and every string holding a date-time
+/// (`YYYY-MM-DDTHH:MM`) off a 10-minute boundary or with non-zero seconds.
 fn find_precise_time(v: &Value, path: &str, out: &mut Vec<String>) {
     match v {
         Value::Object(map) => {
@@ -480,8 +481,8 @@ fn find_precise_time(v: &Value, path: &str, out: &mut Vec<String>) {
                 let lower = k.to_ascii_lowercase();
                 let p = format!("{path}/{k}");
                 if TIME_KEYS.contains(&lower.as_str())
-                    || lower.starts_with("exif:")
-                    || lower.starts_with("tiff:")
+                    || lower.contains("datetime")
+                    || lower.contains("timestamp")
                 {
                     out.push(format!("time field {p}"));
                 }
@@ -1160,5 +1161,457 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         conformant,
         anchored: ctx.anchored,
         rules: r.out,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::c2pa_export::{
+        credentials_from_seed, profile_definition, sign_definition, sign_export_sidecar, AuthMode,
+        C2paCredentials, DeclaredRedaction, ProfileInputs, RedactionReason,
+    };
+
+    const SEED: &str = "devkey:test:c2pa-0123456789abcdef0123456789abcdef";
+    const OTHER_SEED: &str = "devkey:test:c2pa-fedcba9876543210fedcba9876543210";
+    const BUNDLE: &[u8] = br#"{"artifact":{"batches":[]},"operator_note":"[redacted]"}"#;
+
+    fn h(tag: &str) -> [u8; 32] {
+        Sha256::digest(tag.as_bytes()).into()
+    }
+
+    fn inputs() -> ProfileInputs {
+        ProfileInputs {
+            receipt_entry_hash: h("receipt"),
+            artifact_hash: h("artifact"),
+            auth_mode: AuthMode::SelfExport,
+            ruleset_id: "ruleset:test".to_string(),
+            ruleset_hash: h("ruleset"),
+            kernel_version: "0.0.0-test".to_string(),
+            redactions: vec![DeclaredRedaction {
+                reason: RedactionReason::PiiPresent,
+                region: vec![serde_json::json!({
+                    "type": "identified",
+                    "item": { "identifier": "json-pointer", "value": "/operator_note" }
+                })],
+            }],
+        }
+    }
+
+    fn creds() -> C2paCredentials {
+        credentials_from_seed(SEED).expect("credentials")
+    }
+
+    fn ctx() -> CheckContext {
+        CheckContext {
+            bundle_sha256: Sha256::digest(BUNDLE).into(),
+            anchored: true,
+        }
+    }
+
+    /// A conformant view: the profile writer's output, read anchored.
+    fn good_view() -> ProfileView {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).expect("sign");
+        inspect(&manifest, BUNDLE, Some(&c.ca_cert_pem)).expect("inspect")
+    }
+
+    /// Sign the profile definition after `alter` changed it, with no
+    /// profile check, and check the result anchored.
+    fn signed_variant(
+        alter: impl FnOnce(&mut Value, &mut Vec<(String, Value)>),
+        hard_bindings: usize,
+    ) -> Result<ProfileReport> {
+        let c = creds();
+        let (mut def, mut extra) = profile_definition(BUNDLE, &c, &inputs())?;
+        alter(&mut def, &mut extra);
+        let manifest = sign_definition(BUNDLE, &c, def, &extra, hard_bindings)?;
+        check_manifest(&manifest, BUNDLE, Some(&c.ca_cert_pem))
+    }
+
+    fn failed(view: &ProfileView) -> Vec<String> {
+        check_view(view, &ctx())
+            .failed_names()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[track_caller]
+    fn assert_only(report: &ProfileReport, name: &str) {
+        assert_eq!(
+            report.failed_names(),
+            vec![name],
+            "{:#?}",
+            report.failures()
+        );
+        assert!(!report.conformant);
+    }
+
+    #[track_caller]
+    fn assert_view_only(view: &ProfileView, name: &str) {
+        assert_only(&check_view(view, &ctx()), name);
+    }
+
+    fn add_assertion(view: &mut ProfileView, label: &str, data: Value) {
+        view.assertion_store.insert(label.to_string(), data);
+        view.assertion_refs.push(label.to_string());
+    }
+
+    fn actions_mut(view: &mut ProfileView) -> &mut Vec<Value> {
+        view.assertion_store
+            .get_mut("c2pa.actions.v2")
+            .unwrap()
+            .get_mut("actions")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+    }
+
+    // ── Positive ───────────────────────────────────────────────────────────
+
+    #[test]
+    fn writer_output_passes_every_rule_anchored() {
+        let view = good_view();
+        let report = check_view(&view, &ctx());
+        assert!(report.conformant, "{:#?}", report.failures());
+        assert_eq!(report.rules.len(), RULES.len());
+        for (rule, (n, name, _)) in report.rules.iter().zip(RULES) {
+            assert_eq!((rule.number, rule.name.as_str()), (n, name));
+            assert_eq!(rule.verdict, Verdict::Pass, "{name}: {}", rule.detail);
+        }
+        assert_eq!(view.validation_state, "Trusted");
+        assert!(view
+            .assertion_store
+            .contains_key(WITNESS_ASSERTION_LABEL_V2));
+        // The declared redaction survived the crate's encoding.
+        assert_eq!(report.rules[18].detail, "1 redaction(s), each typed");
+    }
+
+    #[test]
+    fn unanchored_check_reports_not_anchored_not_failure() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, None).unwrap();
+        assert!(report.conformant, "{:#?}", report.failures());
+        assert!(!report.anchored);
+        assert_eq!(report.rules[5].verdict, Verdict::NotAnchored);
+    }
+
+    #[test]
+    fn a_hash_only_ingredient_is_inside_the_profile() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.ingredient.v3",
+            serde_json::json!({
+                "relationship": "parentOf",
+                "claimSignature": {
+                    "url": "self#jumbf=/c2pa/urn:c2pa:sealed/c2pa.signature",
+                    "hash": format!("b64'{}'", b64(&h("sealed original"))),
+                }
+            }),
+        );
+        assert!(failed(&view).is_empty(), "{:?}", failed(&view));
+    }
+
+    #[test]
+    fn bucket_aligned_date_times_pass_and_precise_ones_do_not() {
+        assert_eq!(precise_datetime("2026-12-26T13:00:00Z"), None);
+        assert_eq!(precise_datetime("2026-12-26T13:10"), None);
+        assert!(precise_datetime("2026-12-26T13:05:00Z").is_some());
+        assert!(precise_datetime("2026-12-26T13:00:07Z").is_some());
+        assert!(precise_datetime("2026-12-26T13:00:00.5Z").is_some());
+        assert_eq!(precise_datetime("no date here"), None);
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n =
+                chunk.iter().fold(0u32, |acc, &b| (acc << 8) | b as u32) << (8 * (3 - chunk.len()));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    // ── One negative per rule ─────────────────────────────────────────────
+
+    #[test]
+    fn rule_01_a_second_manifest_in_the_store() {
+        let mut view = good_view();
+        view.manifest_count = 2;
+        assert_view_only(&view, "single_manifest");
+    }
+
+    #[test]
+    fn rule_02_a_v1_claim() {
+        let mut view = good_view();
+        view.claim_version = 1;
+        assert_view_only(&view, "claim_v2");
+    }
+
+    #[test]
+    fn rule_03_a_tampered_bundle_fails_validation() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let mut tampered = BUNDLE.to_vec();
+        tampered[3] ^= 1;
+        match check_manifest(&manifest, &tampered, Some(&c.ca_cert_pem)) {
+            Ok(report) => assert!(
+                report.failed_names().contains(&"signature_valid"),
+                "{:#?}",
+                report.failures()
+            ),
+            Err(e) => assert!(e.to_string().contains("unreadable"), "{e}"),
+        }
+        let mut view = good_view();
+        view.failure_codes
+            .push("claimSignature.mismatch".to_string());
+        assert_view_only(&view, "signature_valid");
+    }
+
+    #[test]
+    fn rule_04_a_non_ed25519_signature() {
+        let mut view = good_view();
+        view.signature_alg = Some("Es256".to_string());
+        assert_view_only(&view, "device_chain");
+        let mut view = good_view();
+        view.cert_chain.reverse();
+        assert!(failed(&view).contains(&"device_chain".to_string()));
+    }
+
+    #[test]
+    fn rule_05_a_device_ca_binding_that_does_not_verify() {
+        let mut view = good_view();
+        let w = view
+            .assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap();
+        let sig = w["device_ca_binding"].as_str().unwrap().to_string();
+        let flipped = if sig.starts_with('0') { "1" } else { "0" }.to_string() + &sig[1..];
+        w["device_ca_binding"] = Value::String(flipped);
+        assert_view_only(&view, "device_ca_binding");
+    }
+
+    #[test]
+    fn rule_06_a_wrong_anchor_is_not_trusted() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let wrong = credentials_from_seed(OTHER_SEED).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, Some(&wrong.ca_cert_pem)).unwrap();
+        assert_only(&report, "anchor_trusted");
+    }
+
+    #[test]
+    fn rule_07_an_extra_generator_field() {
+        let mut view = good_view();
+        view.claim_generator_info["operator"] = Value::String("someone".into());
+        assert_view_only(&view, "fixed_generator");
+    }
+
+    #[test]
+    fn rule_08_a_caller_title() {
+        let report = signed_variant(
+            |def, _| def["title"] = Value::String("export-case-1234.json".into()),
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "fixed_title");
+    }
+
+    #[test]
+    fn rule_09_a_random_instance_id() {
+        let mut view = good_view();
+        view.instance_id = "xmp.iid:00000000-0000-4000-8000-000000000000".to_string();
+        assert_view_only(&view, "instance_id_derived");
+    }
+
+    #[test]
+    fn rule_10_a_second_hard_binding() {
+        // Signed for real: the crate writes the second as c2pa.hash.data__1.
+        let report = signed_variant(|_, _| {}, 2).unwrap();
+        assert!(report.failed_names().contains(&"single_hard_binding"));
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.hash.boxes",
+            serde_json::json!({ "boxes": [] }),
+        );
+        assert_view_only(&view, "single_hard_binding");
+    }
+
+    #[test]
+    fn rule_11_a_hard_binding_with_exclusions() {
+        let mut view = good_view();
+        view.assertion_store.get_mut("c2pa.hash.data").unwrap()["exclusions"] =
+            serde_json::json!([{ "start": 0, "length": 4 }]);
+        assert_view_only(&view, "whole_file_binding");
+    }
+
+    #[test]
+    fn rule_12_an_exif_gps_assertion() {
+        let report = signed_variant(
+            |_, extra| {
+                extra.push((
+                    "stds.exif".to_string(),
+                    serde_json::json!({ "exif:GPSLatitude": "39,21.102N" }),
+                ))
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "no_metadata");
+    }
+
+    #[test]
+    fn rule_13_a_thumbnail() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.thumbnail.claim",
+            serde_json::json!({ "format": "image/png" }),
+        );
+        assert_view_only(&view, "no_thumbnail");
+    }
+
+    #[test]
+    fn rule_14_a_soft_binding() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.soft-binding",
+            serde_json::json!({ "alg": "com.example.watermark", "blocks": [] }),
+        );
+        assert_view_only(&view, "no_soft_binding");
+    }
+
+    #[test]
+    fn rule_15_a_countersignature_time() {
+        let mut view = good_view();
+        view.signature_time = Some("2026-12-26T13:00:00+00:00".to_string());
+        assert_view_only(&view, "countersignature_absent");
+    }
+
+    #[test]
+    fn rule_16_an_assertion_outside_the_profile() {
+        let report = signed_variant(
+            |_, extra| {
+                extra.push((
+                    "org.example.extra".to_string(),
+                    serde_json::json!({ "note": "anything" }),
+                ))
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "closed_assertion_set");
+    }
+
+    #[test]
+    fn rule_17_a_wrong_ruleset_hash() {
+        let report = signed_variant(
+            |def, _| {
+                def["assertions"][0]["data"]["actions"][0]["parameters"][RULESET_HASH_PARAM] =
+                    Value::String(hex::encode(h("another ruleset")));
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "created_with_ruleset");
+    }
+
+    #[test]
+    fn rule_18_an_action_outside_the_profile() {
+        let mut view = good_view();
+        actions_mut(&mut view).push(serde_json::json!({ "action": "c2pa.edited" }));
+        assert_view_only(&view, "closed_actions");
+    }
+
+    #[test]
+    fn rule_19_a_redaction_without_a_type() {
+        let mut view = good_view();
+        actions_mut(&mut view)[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("reason");
+        assert_view_only(&view, "redaction_typed");
+        let mut view = good_view();
+        actions_mut(&mut view)[1]["reason"] = Value::String("because".into());
+        assert_view_only(&view, "redaction_typed");
+    }
+
+    #[test]
+    fn rule_20_a_redaction_without_an_admitted_region_map() {
+        let mut view = good_view();
+        actions_mut(&mut view)[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("changes");
+        assert_view_only(&view, "redaction_region_map");
+        let mut view = good_view();
+        actions_mut(&mut view)[1]["changes"][0]["region"][0]["type"] =
+            Value::String("temporal".into());
+        assert_view_only(&view, "redaction_region_map");
+    }
+
+    #[test]
+    fn rule_21_a_precise_time() {
+        let report = signed_variant(
+            |def, _| {
+                def["assertions"][0]["data"]["actions"][0]["when"] =
+                    Value::String("2026-12-26T13:05:07Z".into());
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "no_precise_time");
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["ruleset_id"] = Value::String("ruleset seen 2026-12-26T13:05:07Z".into());
+        assert_view_only(&view, "no_precise_time");
+    }
+
+    #[test]
+    fn rule_22_a_malformed_witness_binding() {
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["profile"] = Value::String("securacv-c2pa-witness-profile:v0".into());
+        assert_view_only(&view, "witness_binding_v2");
+        // An unknown field stops the strict parse; the rules that read the
+        // binding say so too.
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["face_id"] = Value::String("x".into());
+        assert!(failed(&view).contains(&"witness_binding_v2".to_string()));
+    }
+
+    #[test]
+    fn rule_23_an_ingredient_carrying_more_than_its_hash() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.ingredient.v3",
+            serde_json::json!({
+                "relationship": "parentOf",
+                "dc:title": "front door original",
+                "thumbnail": { "url": "self#jumbf=c2pa.assertions/c2pa.thumbnail.ingredient" },
+                "claimSignature": {
+                    "url": "self#jumbf=/c2pa/urn:c2pa:sealed/c2pa.signature",
+                    "hash": format!("b64'{}'", b64(&h("sealed original"))),
+                }
+            }),
+        );
+        assert_view_only(&view, "ingredient_by_hash_only");
     }
 }
