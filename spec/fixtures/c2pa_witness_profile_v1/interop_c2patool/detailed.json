@@ -100,7 +100,7 @@
       "success": [
         {
           "code": "signingCredential.trusted",
-          "explanation": "signing certificate trusted, found in [https://c2pa-rs/unknown_trust_list_7cd0fda9c6d8cec7cd0b489553ee860c2d18e489cabfbb710787b68d47945c03] trust anchors",
+          "explanation": "signing certificate trusted, found in [urn:securacv:c2pa-witness-profile-v1:fixture-device-ca] trust anchors",
           "url": "self#jumbf=/c2pa/urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d/c2pa.signature"
         },
         {
@@ -136,7 +136,7 @@
       ]
     },
     "specVersion": "2.4.0",
-    "trustListUri": "https://c2pa-rs/unknown_trust_list_7cd0fda9c6d8cec7cd0b489553ee860c2d18e489cabfbb710787b68d47945c03"
+    "trustListUri": "urn:securacv:c2pa-witness-profile-v1:fixture-device-ca"
   },
   "validation_state": "Trusted"
 }

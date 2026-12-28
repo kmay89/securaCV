@@ -57,7 +57,7 @@
           "path": "spec/c2pa_witness_profile_v1.md"
         }
       ],
-      "limits": "The profile is our own and the C2PA text was not fetched. One stock validator, c2patool, reads the fixture in a scheduled job that is never required (row stock-validator-interop); its record is unconfirmed until that job's first run. Its tests run under --features c2pa-export."
+      "limits": "The profile is our own and the C2PA text was not fetched. One stock validator, c2patool, reads the fixture in a scheduled job that is never required (row stock-validator-interop); its record is confirmed from a c2patool 0.29.1 run. Its tests run under --features c2pa-export."
     },
     {
       "id": "stock-validator-interop",
@@ -65,7 +65,7 @@
       "clause_verified": false,
       "requirement": "Manifests read correctly in other validators.",
       "mechanism": "A weekly job that is never a required check (.github/workflows/c2pa-interop.yml) builds the C2PA project's c2patool from source at a pinned release, reads the profile fixture's sidecar with and without the device CA as trust anchor, and fails when the validation state, the status codes, the generator, the title or the assertion labels it displays differ from the committed record (scripts/c2pa_interop.py).",
-      "status": "designed",
+      "status": "structural",
       "evidence": [
         {
           "kind": "design",
@@ -85,7 +85,7 @@
       "depends_on": [
         "item6:CC2"
       ],
-      "limits": "Built, not yet observed: the first record was written from the c2pa crate's own reader, not from c2patool, and says so (confirmed: false) until a run of the job replaces it. One tool only; it shows how c2patool reads the manifest, not that any other validator accepts it. The offline test pins the comparer, not the tool."
+      "limits": "Never a required check: the record is c2patool 0.29.1's own display (Trusted when anchored, Valid with signingCredential.untrusted when not). One tool only; it shows how c2patool reads the manifest, not that any other validator accepts it. The offline test pins the comparer, not the tool."
     },
     {
       "id": "time-stamp",

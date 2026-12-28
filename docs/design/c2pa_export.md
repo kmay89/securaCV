@@ -175,16 +175,17 @@ What it shows, and what it does not:
   does not show that any other validator accepts a profile manifest, and
   "Trusted" there means only that the tool chained the Ed25519 signature to
   the anchor we handed it.
-- **The first record is unconfirmed.** It was written before `c2patool` was
-  ever run here, from the `c2pa` crate's own `Reader` output for the same
-  three reads (the library `c2patool` wraps; 0.92.10 here, 0.92.8 in
-  `c2patool`'s lockfile), and says so (`"confirmed": false`). It expects
-  *Trusted* with no failure code when anchored and *Valid* with
-  `signingCredential.untrusted` when not. A run of the job either matches it
-  (then its uploaded captures are committed as the confirmed record) or
-  fails and names each difference; either way the record says what the tool
-  displayed, including a status our checker does not report or a manifest
-  the tool cannot read as a JSON asset.
+- **The record is c2patool's own display.** It was first written, before
+  `c2patool` had run here, from the `c2pa` crate's own `Reader` output for
+  the same three reads (the library `c2patool` wraps), and marked
+  unconfirmed. The job's first run, `c2patool` 0.29.1 (built on `c2pa`
+  0.92.8 and the openssl backend, reading `bundle.json` as format `json`),
+  displayed exactly that: *Trusted* with no failure code when anchored and
+  *Valid* with `signingCredential.untrusted` when not, nothing our checker
+  does not report and nothing it reports that the tool does not. Those
+  captures are now the committed record (`"confirmed": true`). The job
+  prints its captures into its log as well as uploading them, so a later
+  run's display can be read and committed without fetching the artifact.
 - In its default display, `c2patool` lists `c2pa.actions.v2` and
   `org.securacv.witness_v2` but not the hard binding `c2pa.hash.data`, which
   it reports through `assertion.dataHash.match`; the detailed display lists

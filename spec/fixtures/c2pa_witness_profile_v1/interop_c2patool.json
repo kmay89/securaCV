@@ -14,7 +14,7 @@
     ],
     "witness_v2_data_matches_view": true
   },
-  "confirmed": false,
+  "confirmed": true,
   "displays": {
     "anchored": {
       "active_manifest": "urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
@@ -130,8 +130,8 @@
       ]
     }
   },
-  "note": "UNCONFIRMED: these captures are not from a c2patool run. They are the c2pa crate's own Reader output (the library c2patool wraps) for the same three reads, written before the tool was first run in CI. The first run of .github/workflows/c2pa-interop.yml confirms or contradicts them; replace interop_c2patool/ with that run's artifact and rewrite this record.",
-  "observed_with": "stand-in: the c2pa crate 0.92.10 Reader, not c2patool",
+  "note": "Reduced from c2patool's own displays of the committed fixture by scripts/c2pa_interop.py.",
+  "observed_with": "c2patool 0.29.1",
   "pinned_version": "0.29.1",
   "schema": "securacv-c2pa-interop-record:v1",
   "tool": "c2patool",

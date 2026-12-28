@@ -389,8 +389,8 @@ carry the owner's **declared** `context.operator`.)*
    id, the `c2pa_profile` checker, the `export_events` and `export_verify`
    wiring and the fixture — CC1; a scheduled, never-required job that runs
    the stock `c2patool` over the fixture and holds its display to a
-   committed record, whose first version awaits confirmation by the job's
-   first run — CC2. The claim time stamp, disclosed frames, produced
+   committed record, confirmed from its first run (`c2patool` 0.29.1:
+   *Valid*, and *Trusted* with the device CA pinned) — CC2. The claim time stamp, disclosed frames, produced
    redactions and the court-kit section are still to come.)*
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,

@@ -22,8 +22,9 @@ bindings intact, signer not on the public trust list) and *Trusted* when the
 relying party pins the device CA; that is the expectation, not an observed
 result. Recording what stock tools display is item 6's CC2: a scheduled,
 never-required job runs `c2patool` over this profile's fixture and holds its
-display to a committed record (`docs/design/c2pa_export.md` §2.7), whose
-first version is unconfirmed until that job runs.
+display to a committed record (`docs/design/c2pa_export.md` §2.7); its
+first run (`c2patool` 0.29.1) displayed *Valid*, and *Trusted* with the
+device CA pinned.
 
 The profile is a list of what a SecuraCV export manifest contains, and a
 promise that it contains **nothing else**. A manifest outside it is refused

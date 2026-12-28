@@ -1,7 +1,7 @@
 # Changelog
 
 ## [Unreleased]
-### A stock C2PA validator reads the profile fixture every week: `c2patool`, built from source at a pinned release, and its display held to a committed record that awaits its first run
+### A stock C2PA validator reads the profile fixture every week: `c2patool`, built from source at a pinned release, and its display held to a committed record: *Valid*, and *Trusted* with the device CA pinned
 
 - **What it is (item 6 CC2).** `.github/workflows/c2pa-interop.yml` builds
   the C2PA project's own `c2patool` (0.29.1, `cargo install --locked`,
@@ -21,22 +21,24 @@
   branch), and on a pull request that touches the fixture, the script, its
   test or the workflow. An upstream release that changes a display is a red
   run to read, never a blocked merge.
-- **Not yet observed.** `c2patool` was not run while this was built. The
-  first record is the reduction of the `c2pa` crate's own `Reader` output
-  for the same three reads (the library `c2patool` wraps) and says so
-  (`"confirmed": false`): it expects *Trusted* with no failure code when
-  anchored, *Valid* with `signingCredential.untrusted` when not, and a
-  default display that lists `c2pa.actions.v2` and `org.securacv.witness_v2`
-  but not the hard binding `c2pa.hash.data`. The job's first run confirms
-  that or names each difference, and its uploaded captures become the
-  record. `scripts/tests/test_c2pa_interop.py` pins the comparer offline:
-  the record is the reduction of the committed captures, the workflow's pin
-  is the record's, a stand-in tool sees the expected command lines, a moved
+- **Observed.** `c2patool` was not run while this was built, so the first
+  record was the reduction of the `c2pa` crate's own `Reader` output for
+  the same three reads (the library `c2patool` wraps), marked unconfirmed.
+  The job's first run on this pull request, `c2patool` 0.29.1, displayed
+  exactly that: *Trusted* with no failure code when anchored, *Valid* with
+  `signingCredential.untrusted` when not, and a default display that lists
+  `c2pa.actions.v2` and `org.securacv.witness_v2` but not the hard binding
+  `c2pa.hash.data`. Its captures, read from the job log (the job prints
+  them as well as uploading them), are now the record (`"confirmed": true`).
+  `scripts/tests/test_c2pa_interop.py` pins the comparer offline: the
+  record is the reduction of the committed captures, the workflow's pin is
+  the record's, a stand-in tool sees the expected command lines, a moved
   display fails, and explanation prose and generated trust-list URIs do not.
 - **The record of truth.** The compliance row `stock-validator-interop`
-  names the job, the script and the test, and stays `designed` (CC2 is
-  built, not yet observed); the `profile-shape` row's limits and
-  `spec/quorum_unseal_v2.md` §6 item 6 say the same.
+  names the job, the script and the test, and is `structural`: one tool,
+  one version, one fixture, and never a required check, as its limits say;
+  the `profile-shape` row's limits and `spec/quorum_unseal_v2.md` §6 item 6
+  say the same.
 
 ### A stage that failed no longer closes with a check mark, the README's demo passes its own verify and can be run again, the two verifiers open what they check read-only and never create it, and a drill that crosses a ten-minute mark rehearses once more
 
