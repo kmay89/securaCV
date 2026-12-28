@@ -27,8 +27,26 @@ first run (`c2patool` 0.29.1) displayed *Valid*, and *Trusted* with the
 device CA pinned.
 
 The profile is a list of what a SecuraCV export manifest contains, and a
-promise that it contains **nothing else**. A manifest outside it is refused
-by the checker, and by the writer before it is ever written.
+promise that its signed content contains **nothing else**. A manifest
+outside it is refused by the checker, and by the writer before it is ever
+written.
+
+**What the checker does not read.** The checker judges a manifest as the
+`c2pa` reader reports it: the claim, its assertions, the signature and its
+chain. Three limits follow, and v1 closes none of them.
+
+- *Bytes the claim signature does not cover.* The claim signature's COSE
+  unprotected header carries a zero-filled `pad`. A writer-made manifest
+  with those bytes overwritten passes every rule and checks to the same
+  report (a unit test holds this sentence to the code). Nothing in such
+  bytes is signed, so the device attests none of it; but "nothing else" is
+  a statement about the signed content, not about every byte of the file.
+- *Whose device.* A manifest names its own device key. Whether that key is
+  the device's can only be said with a key from outside the manifest
+  (rule 5, §2).
+- *Time written another way.* Rule 21 is a scan of the assertions for the
+  key names and the one date-time form §8 lists. It does not show that no
+  time is encoded some other way.
 
 ## 1. Shape
 
@@ -61,10 +79,23 @@ Nothing else (rules 12–16).
 - **The device-CA binding** (rule 5). The device identity key (the key that
   signs the witness chain) signs
   `"securacv:c2pa:device-ca-binding:v1" || 0x00 || SHA-256(device CA DER)`
-  with Ed25519. The witness assertion carries the CA's SHA-256 and that
-  signature. A verifier holding only the chain's verifying key can
-  therefore recognize the device's C2PA CA without the seed and without
-  trusting the manifest's own say-so.
+  with Ed25519. The witness assertion carries the CA's SHA-256, that
+  signature, and the key it names as the device's. A verifier holding the
+  chain's verifying key can therefore recognize the device's C2PA CA
+  without the seed, **provided it checks the binding under the key it
+  holds**. The key a manifest names is whatever its signer wrote: another
+  device's manifest names another device's key, and its binding verifies
+  under that. So rule 5 has two outcomes that are not failures. Given a
+  device key from outside the manifest, the checker requires the named key
+  to be that key and the binding to verify under it (*pass*). Given none,
+  it can only say that the binding verifies under the key the manifest
+  names, and reports **not pinned**: checked, with no statement about whose
+  device it is. `export_verify` always has such a key: the lineage key this
+  bundle's own receipt verified under in the chain walk, which after a key
+  rotation is the key that was current at that export and not a retired
+  one. Verification is strict and a weak (small-order) key is refused, here
+  and for the chain's X.509 signatures (rule 4): under such a key a
+  signature shows no act of signing.
 - **Trust** (rule 6). A relying party elevates *Valid* to *Trusted* by
   pinning the device CA (`export_events --c2pa-anchor-out` writes it;
   `export_verify` re-derives it from the seed). With no anchor supplied the
@@ -191,7 +222,9 @@ ingredient has been signed and read back by a C2PA reader yet.
   `datetime` or `timestamp`) in any assertion, and no string holding a
   date-time off a 10-minute boundary or with non-zero seconds. v1 carries no
   time at all; the bundle's own times are already 10-minute buckets
-  (Invariant III).
+  (Invariant III). The rule is a scan: it knows those key names and a
+  date-time written `YYYY-MM-DD`, then `T` or a space, then `HH:MM`. A time
+  written as a number, or in another form, is not recognized by it.
 - **No other assertion**, and every assertion in the store is referenced by
   the claim and the other way round (rule 16).
 
@@ -207,7 +240,7 @@ The checker reports every rule, in this order, by number and failure name.
 | 2 | `claim_v2` | The claim is a C2PA v2 claim. |
 | 3 | `signature_valid` | The claim signature, the hashed URIs and the data hash validate (a chain not rooted in a supplied anchor is rule 6's). |
 | 4 | `device_chain` | Ed25519, signed by a two-certificate chain: a non-CA leaf issued by a self-signed device CA. |
-| 5 | `device_ca_binding` | The device identity key signed the device CA's SHA-256 (§2). |
+| 5 | `device_ca_binding` | The device identity key signed the device CA's SHA-256: held to the device key the caller supplies; with none, checked under the key the manifest names and reported *not pinned* (§2). |
 | 6 | `anchor_trusted` | With an anchor supplied, the chain validates to Trusted; with none, *not anchored*. |
 | 7 | `fixed_generator` | `claim_generator_info` is the kernel's name and the bound kernel version. |
 | 8 | `fixed_title` | The title is `SecuraCV witness export`. |
@@ -223,16 +256,24 @@ The checker reports every rule, in this order, by number and failure name.
 | 18 | `closed_actions` | One actions assertion; only `c2pa.created` (first, once) and `c2pa.redacted`, with the profile's keys. |
 | 19 | `redaction_typed` | Every declared redaction carries a reason from the closed set. |
 | 20 | `redaction_region_map` | Every declared redaction carries a region map of admitted range types. |
-| 21 | `no_precise_time` | No time field, and no date-time off a 10-minute boundary, anywhere. |
+| 21 | `no_precise_time` | No time field, and no date-time off a 10-minute boundary, in any assertion (a scan, §8). |
 | 22 | `witness_binding_v2` | Exactly one `org.securacv.witness_v2`, well-formed (§4). |
 | 23 | `ingredient_by_hash_only` | At most one ingredient: `parentOf`, by claim-signature hash only. |
 
-`c2pa_profile check --manifest M --bundle B [--anchor CA.pem] [--json]`
-exits 0 only when no rule failed, 1 when any did or when the C2PA reader
-cannot read the manifest at all, 2 on a usage or file error. The writer runs
-the same check, anchored on its own CA, and refuses to return a manifest
-that fails it. `export_verify --c2pa-manifest` runs it on any sidecar that
-carries the v2 binding and treats a failure as `TAMPER`.
+`c2pa_profile check --manifest M --bundle B [--anchor CA.pem]
+[--public-key HEX] [--json]` exits 0 only when no rule failed, 1 when any
+did or when the C2PA reader cannot read the manifest at all, 2 on a usage or
+file error. Exit 0 is not a statement of trust or of identity: without
+`--anchor` rule 6 reads *not anchored*, without `--public-key` rule 5 reads
+*not pinned*, and the verdict line says which of the two were given. The
+writer runs the same check, anchored on its own CA and held to its own
+device key, and refuses to return a manifest that fails it.
+`export_verify --c2pa-manifest` runs it on any sidecar that carries the v2
+binding, anchored and held to the key the bundle's receipt verified under,
+and treats a failure as `TAMPER`. `export_events --c2pa` also runs it once
+before it exports anything, over stand-in bytes with the run's own strings,
+so a flag the profile does not admit is refused before a receipt is
+written.
 
 ## 10. The fixture
 
@@ -243,7 +284,7 @@ carries the v2 binding and treats a failure as `TAMPER`.
 | `bundle.json` | `gen_c2pa_witness_profile_v1.py` (stdlib only) |
 | `manifest.c2pa` | `c2pa_profile fixture`: the writer's output under the published test seed in `c2pa_profile::fixture::SEED` |
 | `view.json` | the same: the manifest as the rules read it |
-| `report.json` | the same: the checker report anchored on that seed's device CA (re-derived from the seed, not committed), every rule passing |
+| `report.json` | the same: the checker report anchored on that seed's device CA and held to that seed's device key (both re-derived from the seed, not committed), every rule passing |
 
 The `c2pa` crate salts every assertion box with random bytes, so the
 manifest bytes are not reproducible and are never byte-regenerated. The
@@ -268,7 +309,12 @@ Both run in `rust.yml`. To regenerate:
 - A sidecar written before the profile carries `org.securacv.witness` (six
   fields) and a caller title. `export_verify` still verifies it exactly as
   before and says it predates the profile; the checker refuses it as
-  outside v1 (rule 22 and rule 16, among others).
+  outside v1 (rule 22 and rule 16, among others). Such a sidecar carries no
+  device-CA binding, so nothing in it ties its CA to the witness chain's
+  key: it is trusted exactly as far as the anchor it is checked against,
+  and the device-key hold of rule 5 does not reach it. A verifier who is
+  handed a sidecar and an anchor together should read "the profile is not
+  checked" as that.
 - A reader of the earlier assertion finds the v2 assertion by the same
   label prefix and reads its first six fields; the extra fields are
   ignored by such a reader and required by this one.

@@ -906,6 +906,34 @@ pub fn verify_export_receipts_with<F>(
 where
     F: FnMut(i64, [u8; 32]),
 {
+    verify_export_receipts_signed_with(
+        conn,
+        trusted_signers,
+        mode,
+        pq_public_key,
+        |id, entry_hash, _signer| on_receipt(id, entry_hash),
+    )
+}
+
+/// [`verify_export_receipts_with`], also handing the callback the one of
+/// `trusted_signers` each receipt's Ed25519 signature verified under.
+///
+/// A receipt is signed by the device key current when it was written, so
+/// after a `rotate_device_identity` the ledger mixes lineage keys. A caller
+/// that must hold something else to *that receipt's* signer, and not to any
+/// key of the lineage (a C2PA sidecar's device-CA binding, in
+/// `export_verify`), needs to know which key it was. Verification is strict
+/// and every lineage key is refused when weak, so a signature names one key.
+pub fn verify_export_receipts_signed_with<F>(
+    conn: &Connection,
+    trusted_signers: &[VerifyingKey],
+    mode: SignatureMode,
+    pq_public_key: Option<&PqPublicKey>,
+    mut on_receipt: F,
+) -> Result<u64>
+where
+    F: FnMut(i64, [u8; 32], &VerifyingKey),
+{
     let mut stmt = conn.prepare(
         "SELECT id, created_at, payload_json, prev_hash, entry_hash, signature, pq_signature, pq_scheme FROM export_receipts ORDER BY id ASC",
     )?;
@@ -978,7 +1006,7 @@ where
             ));
         }
 
-        on_receipt(id, entry_hash);
+        on_receipt(id, entry_hash, &trusted_signers[last_ok_signer]);
 
         expected_prev = entry_hash;
         count += 1;

@@ -124,7 +124,9 @@ pub struct C2paCredentials {
     /// The device-CA binding: the device identity key's Ed25519 signature
     /// over [`device_ca_binding_message`] of the CA certificate's SHA-256.
     /// It ties the C2PA credential to the key that signs the witness chain,
-    /// so a verifier holding only the chain's key can recognize the CA.
+    /// so a verifier holding the chain's key can recognize the CA, provided
+    /// it checks the binding under *that* key and not under the key a
+    /// manifest names (`crate::c2pa_profile`, rule 5).
     pub device_ca_binding: [u8; 64],
     /// PKCS#8 PEM of the leaf private key (zeroized on drop).
     key_pem: Zeroizing<String>,
@@ -498,8 +500,8 @@ pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
 /// Returns the raw JUMBF manifest store, to be written as `<bundle>.c2pa`.
 /// The manifest is checked against every rule of the profile before it is
 /// returned (`crate::c2pa_profile::check_manifest`, anchored on the
-/// credentials' own CA); a manifest that fails any rule is an error, never
-/// written.
+/// credentials' own CA and held to their own device key); a manifest that
+/// fails any rule is an error, never written.
 pub fn sign_export_sidecar(
     bundle_bytes: &[u8],
     credentials: &C2paCredentials,
@@ -512,6 +514,7 @@ pub fn sign_export_sidecar(
         &manifest,
         bundle_bytes,
         Some(&credentials.ca_cert_pem),
+        Some(&credentials.device_public_key),
     )?;
     if !report.conforms {
         return Err(anyhow!(
@@ -877,9 +880,13 @@ mod tests {
         assert_eq!(report.binding, Some(v1_binding()));
         assert!(report.binding_v2.is_none());
         // And the profile checker refuses it as outside the profile.
-        let check =
-            crate::c2pa_profile::check_manifest(&manifest, bundle, Some(&creds.ca_cert_pem))
-                .unwrap();
+        let check = crate::c2pa_profile::check_manifest(
+            &manifest,
+            bundle,
+            Some(&creds.ca_cert_pem),
+            Some(&creds.device_public_key),
+        )
+        .unwrap();
         assert!(!check.conforms);
         assert!(check.failed_names().contains(&"witness_binding_v2"));
     }

@@ -40,6 +40,58 @@
   the `profile-shape` row's limits and `spec/quorum_unseal_v2.md` §6 item 6
   say the same.
 
+### A C2PA sidecar is held to the device key its receipt verified under, the profile checker says when it had no key to hold it to, `export_events --c2pa` refuses a flag the profile does not admit before it writes a receipt, and the spec says what the checker does not read
+
+- **Whose device (rule 5).** The profile's device-CA binding was verified
+  under the key the manifest itself names. A complete manifest from another
+  device, written over this bundle and naming this bundle's receipt, agreed
+  with itself on every rule, and `export_verify` handed that device's CA as
+  the anchor printed `Trusted` and `conforms`. `export_verify` now holds
+  the binding to the lineage key the bundle's own receipt verified under in
+  the chain walk: such a sidecar is refused on rule 5, and after a key
+  rotation the successor's sidecar passes under the genesis `--public-key`
+  while one signed under the retired key is refused.
+  `c2pa_profile check` takes `--public-key`; without one rule 5 reads *not
+  pinned* (`not_pinned` in the JSON), which is neither a failure nor a
+  pass, and the verdict line says which of anchor and key it was given.
+  The writer holds its own output to its own key. In the library,
+  `check_manifest` takes the key as a fourth argument and
+  `verify::verify_export_receipts_signed_with` names each receipt's signer.
+- **Strict signatures.** Rule 5's binding and rule 4's X.509 signatures are
+  verified strictly and a weak (small-order) key is refused: under one,
+  `(R = identity, s = 0)` verifies for every message, so a binding or a
+  chain "signed" by it shows no act of signing.
+- **A bad flag costs no receipt.** `export_events --c2pa` with a ruleset id
+  the profile does not admit (one over 128 bytes, for one) opened the
+  database, appended the export receipt, wrote the bundle and only then
+  refused the sidecar. It now signs and checks a manifest over stand-in
+  bytes with the run's own strings before it opens anything: exit 1, and
+  no database, bundle or sidecar exists afterward.
+- **What the checker does not read.** The spec promised that a manifest
+  contains "nothing else". The checker reads what the `c2pa` reader
+  reports, and a writer-made manifest whose unsigned COSE `pad` bytes are
+  overwritten passes every rule with the same report. The spec, the design
+  note and the glossary now say "signed content" and list the limits (those
+  bytes, whose device, a time written another way); a unit test pins the
+  first so the sentence cannot outlive the code. A sidecar written before
+  the profile carries no binding and stays trusted only as far as its
+  anchor, and both documents say that too.
+- **Filed, not fixed.** A161 (a strict walk of the bytes the signature does
+  not cover), A162 (fields no rule reads; by reading, untried), A163 (no
+  way to demand an anchored, pinned, profile sidecar from the exit status),
+  A164 (rule branches no test would miss), A165 (`auth_mode` and
+  `ruleset_hash` are not compared with the receipt).
+- **Tests.** Six rule tests in `src/c2pa_profile.rs` (another device's
+  manifest under the pinned key, the device key named without its
+  signature, a binding for a CA that is not the chain's, a weak device key,
+  a chain under a weak CA key, the unpinned verdict) and the pinned limit;
+  two `export_verify` CLI tests (a stranger's sidecar with its own anchor,
+  a rotated device); in `tests/c2pa_profile.rs` two new (refusal under
+  another device's key, the `export_events` preflight leaving no database
+  behind) and one widened to both verdict lines.
+- **CI.** The `build` job in `rust.yml` ran `Clippy (c2pa-export)` a second
+  time; it runs once, with the other optional features'.
+
 ### A stage that failed no longer closes with a check mark, the README's demo passes its own verify and can be run again, the two verifiers open what they check read-only and never create it, and a drill that crosses a ten-minute mark rehearses once more
 
 - **A failed stage closed with a check mark.** `witnessd`, `log_verify`,

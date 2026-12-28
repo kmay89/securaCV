@@ -4374,6 +4374,88 @@ so — see D2 below.)
   `spec/audit_projection_v1.md` and its goldens. From the code. Found by
   the review of #2080 (2026-12-26).
 
+- [ ] **A161 [code+decision] The C2PA profile checker does not read bytes
+  the claim signature does not cover.** `c2pa_profile` judges a manifest as
+  the `c2pa` reader reports it. The claim signature's COSE unprotected
+  header carries a `pad` the writer fills with zeros, and a writer-made
+  manifest with those bytes overwritten passes every rule with an identical
+  report: `unsigned_pad_bytes_are_not_read_a_stated_limit`
+  (`src/c2pa_profile.rs`) pins that, and the spec says it under "What the
+  checker does not read". Nothing there is signed, so the device attests
+  none of it; the profile's "nothing else" is still narrower than the file.
+  By reading, and untried: a `sigTst` header the reader could not validate
+  leaves rule 15's slot looking empty, and a box at store level is not in
+  the view. Closing it takes a second, strict walk of the JUMBF store and
+  the COSE headers in Rust (the fixture generator has one in Python), and
+  first a decision on the byte-level layout to hold a manifest to, since
+  the `c2pa` crate chooses the padding. Then the pinned test becomes the
+  refusal and the spec's sentence goes. From an experiment on the committed
+  fixture. Found by the review of #2112 (2026-12-28).
+
+- [ ] **A162 [code] The profile's closed sets are not closed for every
+  field (by reading; none of it tried).** The review of #2112 lists
+  signer-written content that no rule reads: claim fields the view does not
+  carry (a claim `metadata` block and its `dateTime`, `alg_soft`, an unknown
+  claim field); the `c2pa` crate's own `org.contentauth.c2pa_rs` generator
+  key, admitted and set aside without a look at its value; extra keys in
+  `c2pa.actions.v2`, in `c2pa.hash.data`, in a redaction's `changes[0]` and
+  its ranges; an ingredient's `url`. Rule 21 is a scan for eight key names
+  and one date-time form (the spec now says so), so a number or another
+  form passes it. Each of these needs the signing key, so none forges
+  anything; each is a place a manifest that passes could carry what the
+  profile says it does not. Sign each variant (`signed_variant` in the
+  tests), record which pass, then close the key sets rule by rule. From a
+  read of `src/c2pa_profile.rs`.
+
+- [ ] **A163 [decision] Nothing lets a caller demand the strong reading of
+  a sidecar.** Three places, one decision. (1) `c2pa_profile check` exits 0
+  on a manifest it could neither anchor nor pin (rule 6 *not anchored*,
+  rule 5 *not pinned*; the verdict line and the JSON say which), so a
+  script that reads only the exit status takes "no rule failed" for more
+  than it is. (2) `export_verify --c2pa-manifest` applies the profile only
+  to a sidecar whose witness assertion is labeled exactly
+  `org.securacv.witness_v2`; any other sidecar is read as written before
+  the profile, with a line that says the profile was not checked, and the
+  run still ends `OK`. (3) So the hold of rule 5 to the receipt's key
+  (2026-12-28) protects profile sidecars only: a sidecar without the
+  binding is trusted as far as its anchor, and someone who supplies both a
+  sidecar and the anchor to check it against can supply that kind. Refusing
+  such sidecars would refuse every export written before the profile, hence
+  a decision: flags (`--require-anchor`, `--require-pin`,
+  `--require-profile`), a third exit status, or a date from which
+  `export_verify` refuses a pre-profile sidecar unless told otherwise. No
+  CLI test runs the pre-profile branch of `export_verify` on a manifest
+  made by old code (the one unit test signs with today's writer). From the
+  code. Found by the review of #2112 and its follow-up (2026-12-28).
+
+- [ ] **A164 [code] Profile rules with a branch no test would miss.** The
+  review of #2112 lists, from a read, branches of `check_view` it expects
+  to be deletable with every test green: rule 4's key-OID check and a
+  three-certificate chain; rule 7's name and version; rule 9's label and
+  bound id; rule 11's hash, algorithm and name; rule 15's `c2pa.time-stamp`
+  label; rule 16's unreferenced, missing and redacted cases; rule 17's
+  first action, source type and extra parameter; rule 18's count, label and
+  extra key; rule 22's hex, `auth_mode`, UUID and length checks; rule 23's
+  two ingredients, label and relationship. Rules 4 and 5 were run
+  (2026-12-28): nine changes, seven caught; each of the two that survive
+  makes one of rule 5's two strict steps lax while the other still refuses
+  the same weak key. Run the same over rules 6 to 23 and add the
+  negative each survivor asks for. Also: the fixture generator's `--check`
+  takes the receipt hash from the manifest it is checking and never reads
+  `report.json`, and no CLI test hands `export_verify` a v2 sidecar that
+  fails a rule other than rule 5. From a read, and a mutation run of two
+  rules.
+
+- [ ] **A165 [code] `export_verify` does not compare a sidecar's
+  `auth_mode` and `ruleset_hash` with the receipt.** The witness binding
+  carries both, the bundle's signed receipt carries both, and the run holds
+  the binding to the receipt's entry hash and artifact hash only; rules 7
+  and 17 compare two fields of the one manifest. A device writes them alike
+  (`export_events` derives both from one configuration), so a difference
+  needs the device's own key. Compare them where the receipt has them (an
+  older receipt has no `auth_mode`), with a test that signs the mismatch.
+  From the code. Found by the review of #2112 (2026-12-28).
+
 ---
 
 ## 3. Home Assistant (monorepo `custom_components/` + HACS mirror)

@@ -33,6 +33,11 @@ use std::io::IsTerminal;
 use witness_kernel::crypto::signatures::SignatureMode;
 use witness_kernel::{verify, verify_export_bundle, verify_helpers, ExportBundle, ExportReceipt};
 
+/// An export-receipt entry hash, with the lineage key its signature verified
+/// under in the chain walk: the device key at the time of that export, as
+/// the chain has it.
+type VerifiedEntry = ([u8; 32], ed25519_dalek::VerifyingKey);
+
 #[path = "../ui.rs"]
 mod ui;
 
@@ -218,18 +223,19 @@ fn main() -> Result<()> {
     // Entry hashes verified below against the key resolved above (out of band
     // when identity_anchored, else the database's own; never the bundle's).
     // Bundle files are later required to reference one of these entries, so a
-    // bundle re-signed under an attacker-chosen key can never pass.
-    let mut verified_entry_hashes: Vec<[u8; 32]> = Vec::new();
+    // bundle re-signed under an attacker-chosen key can never pass; a C2PA
+    // sidecar is then held to the key that entry verified under.
+    let mut verified_entries: Vec<VerifiedEntry> = Vec::new();
     {
         let stage = ui.stage("Verify export receipts");
         let lineage_keys = verify_helpers::lineage_verifying_keys(&conn, &verifying_key)?;
-        let count = verify::verify_export_receipts_with(
+        let count = verify::verify_export_receipts_signed_with(
             &conn,
             &lineage_keys,
             signature_mode,
             pq_verifying_key.as_ref(),
-            |id, entry_hash| {
-                verified_entry_hashes.push(entry_hash);
+            |id, entry_hash, signer| {
+                verified_entries.push((entry_hash, *signer));
                 if args.verbose {
                     println!(
                         "  receipt {}: hash={} OK",
@@ -261,16 +267,19 @@ fn main() -> Result<()> {
     // whole-file hash against the chain checked above, as older exports
     // produced.
     #[cfg_attr(not(feature = "c2pa-export"), allow(unused_variables))]
-    let (artifact_hash, bundle_entry_hash): ([u8; 32], Option<[u8; 32]>) =
+    let (artifact_hash, bundle_entry): ([u8; 32], Option<VerifiedEntry>) =
         match serde_json::from_slice::<ExportBundle>(&bundle_bytes) {
             Ok(bundle) => {
                 let stage = ui.stage("Verify bundle receipt + artifact binding");
                 verify_export_bundle(&bundle)?;
-                if !verified_entry_hashes.contains(&bundle.receipt_entry.entry_hash) {
+                let Some(&verified) = verified_entries
+                    .iter()
+                    .find(|(hash, _)| *hash == bundle.receipt_entry.entry_hash)
+                else {
                     return Err(anyhow!(
                         "TAMPER: bundle receipt entry not found in the verified export-receipt chain"
                     ));
-                }
+                };
                 if let Some(mode) = bundle.receipt_entry.receipt.auth_mode {
                     println!("bundle authorization: {:?}", mode);
                 }
@@ -305,10 +314,7 @@ fn main() -> Result<()> {
                     );
                 }
                 stage.done();
-                (
-                    bundle.receipt_entry.receipt.artifact_hash,
-                    Some(bundle.receipt_entry.entry_hash),
-                )
+                (bundle.receipt_entry.receipt.artifact_hash, Some(verified))
             }
             Err(_) => (Sha256::digest(&bundle_bytes).into(), None),
         };
@@ -373,7 +379,7 @@ fn main() -> Result<()> {
         // chain checked above), with the artifact hash that receipt committed
         // to. Identity, not membership: a trusted manifest naming any *other*
         // receipt in that chain is a graft and fails.
-        let expected_entry = bundle_entry_hash.ok_or_else(|| {
+        let (expected_entry, receipt_signer) = bundle_entry.ok_or_else(|| {
             anyhow!(
                 "C2PA verification requires a full export bundle (this file is a bare \
                  artifact with no embedded receipt)"
@@ -404,11 +410,20 @@ fn main() -> Result<()> {
         // every profile rule (spec/c2pa_witness_profile_v1.md); a sidecar
         // written before the profile carries the v1 binding and is read as
         // before, with that said out loud.
+        //
+        // Rule 5 is held to the key this bundle's receipt verified under in
+        // the walk above, never to the key the manifest names for itself: a
+        // stranger's manifest names a stranger's key, and its binding
+        // verifies under that. So a sidecar handed over with its own anchor
+        // passes only if the device that signed the receipt vouched for
+        // that anchor's CA. (Unanchored, that device is the database's own
+        // key, and the last line of the run says so.)
         if report.binding_v2.is_some() {
             let profile = witness_kernel::c2pa_profile::check_manifest(
                 &manifest_bytes,
                 &bundle_bytes,
                 Some(&anchor_pem),
+                Some(&receipt_signer.to_bytes()),
             )?;
             if !profile.conforms {
                 return Err(anyhow!(
@@ -418,7 +433,8 @@ fn main() -> Result<()> {
                 ));
             }
             println!(
-                "c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1 (all {} rules)",
+                "c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1 (all {} rules; \
+                 the device-CA binding held to the key this receipt was checked under)",
                 witness_kernel::c2pa_profile::RULES.len()
             );
         } else {

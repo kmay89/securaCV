@@ -128,20 +128,34 @@ Every manifest `export_events --c2pa` writes follows
 [`spec/c2pa_witness_profile_v1.md`](../../spec/c2pa_witness_profile_v1.md):
 23 numbered rules, each with a stable failure name. In short: one v2 claim,
 Ed25519 under the two-certificate device chain; a **device-CA binding**, in
-which the witness chain's own key signs the CA's SHA-256, so the chain's key
-alone recognizes the CA; exactly one whole-file `c2pa.hash.data`;
+which the witness chain's own key signs the CA's SHA-256, so a verifier
+holding the chain's key recognizes the CA (it checks the binding under the
+key it holds, never under the key a manifest names for itself); exactly one
+whole-file `c2pa.hash.data`;
 `c2pa.created` carrying the `ruleset_hash`; typed declared redactions
 (`c2pa.redacted`, a closed reason set, a region map); at most one ingredient,
 by claim-signature hash only; a **derived instance id** (a hash of the
 receipt and the bundle bytes, so the same disclosure always gets the same
-id) and a fixed title. Nothing else: no EXIF/GPS, no thumbnails, no soft
-bindings, no time-stamp (the RFC 3161 slot stays empty until CC3), and no
-time field or date-time off a 10-minute boundary.
+id) and a fixed title. Nothing else in the signed content: no EXIF/GPS, no
+thumbnails, no soft bindings, no time-stamp (the RFC 3161 slot stays empty
+until CC3), and no time field or date-time off a 10-minute boundary.
 
 The writer checks its own output and refuses to return a manifest that
 fails a rule. `c2pa_profile check` is the standalone checker (exit 1 on any
 failure, or on a manifest the reader cannot read; rule 6 reads "not
-anchored" without an anchor), and the committed fixture
+anchored" without an anchor and rule 5 "not pinned" without a device key,
+and neither is a failure). `export_verify --c2pa-manifest` holds rule 5 to
+the lineage key the bundle's own receipt verified under, so a profile
+sidecar from another device is refused even when it arrives with its own
+anchor, and so is one signed under a key the device had already retired at
+that export. A sidecar written before the profile has no such binding: it
+is read as before, the run says the profile was not checked, and it is
+trusted exactly as far as its anchor is.
+`export_events --c2pa` runs the check once before it exports, over stand-in
+bytes, so a flag the profile does not admit costs no receipt. The checker
+reads what the `c2pa` reader reports; what that leaves out (bytes the claim
+signature does not cover, a time written another way) is listed at the top
+of the spec. The committed fixture
 (`spec/fixtures/c2pa_witness_profile_v1/`) is re-checked in CI by the Rust
 writer and by a stdlib-only Python walk of the JUMBF and CBOR. The rules
 were written against the C2PA specification as the `c2pa` crate 0.92.10

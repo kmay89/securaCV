@@ -619,3 +619,174 @@ fn c2pa_anchor_alone_leaves_the_receipt_chain_self_consistent() -> Result<()> {
     );
     Ok(())
 }
+
+/// The refusal a profile sidecar gets when its device-CA binding is not the
+/// signature of the key its receipt verified under.
+#[cfg(feature = "c2pa-export")]
+#[track_caller]
+fn assert_refused_on_the_device_ca_binding(out: &Output, name: &str) {
+    assert_eq!(
+        export_verdict(out),
+        Verdict::Refused,
+        "export_verify, {name}"
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // It got as far as the profile: the anchor it came with made it Trusted,
+    // and its binding names this bundle's receipt.
+    assert!(
+        stdout.contains("c2pa: manifest valid, state Trusted")
+            && stdout.contains(
+                "c2pa: witness binding matches this bundle's receipt in the chain checked above"
+            ),
+        "{name}: refused before the profile was reached\n{}",
+        transcript("export_verify", out)
+    );
+    assert!(
+        stderr.contains("5 device_ca_binding")
+            && stderr.contains("device_public_key is not the device key this check was given"),
+        "{name}: not refused on rule 5\n{}",
+        transcript("export_verify", out)
+    );
+    assert!(
+        !stdout.contains("c2pa: verdict: conforms"),
+        "{name}: a refused sidecar printed a profile verdict\n{}",
+        transcript("export_verify", out)
+    );
+}
+
+/// Someone else's device writes a sidecar over the genuine bundle (its own
+/// key, its own CA, this disclosure's receipt named in the binding) and hands
+/// it over with its own anchor. That anchor makes the manifest Trusted, and
+/// the manifest agrees with itself on every point, so nothing in the sidecar
+/// or the anchor can refuse it. The receipt chain refuses it: the profile's
+/// device-CA binding has to be signed by the key this bundle's receipt
+/// verified under, whether that key was pinned or read from the database.
+#[cfg(feature = "c2pa-export")]
+#[test]
+fn a_strangers_sidecar_under_its_own_anchor_is_refused() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (db, bundle) = make_db_and_bundle(
+        &temp.path().join("genuine"),
+        GENUINE_SEED,
+        "zone:front",
+        None,
+    )?;
+    let (manifest, anchor) = sign_sidecar(&bundle, FORGER_SEED)?;
+    let manifest = manifest.to_string_lossy().to_string();
+    let anchor = anchor.to_string_lossy().to_string();
+    let dbk = db_key(GENUINE_SEED);
+    let key = pubkey_hex(GENUINE_SEED);
+
+    let sources = [
+        KeySource::new(
+            "a stranger's sidecar and anchor, the device key pinned",
+            &[
+                "--c2pa-manifest",
+                &manifest,
+                "--c2pa-anchor",
+                &anchor,
+                "--public-key",
+                &key,
+                "--db-key",
+                &dbk,
+            ],
+        ),
+        KeySource::new(
+            "a stranger's sidecar and anchor, the key read from the database",
+            &[
+                "--c2pa-manifest",
+                &manifest,
+                "--c2pa-anchor",
+                &anchor,
+                "--db-key",
+                &dbk,
+            ],
+        ),
+    ];
+    for src in &sources {
+        let out = run(
+            env!("CARGO_BIN_EXE_export_verify"),
+            &db,
+            Some(bundle.as_path()),
+            src,
+        );
+        assert_refused_on_the_device_ca_binding(&out, src.name);
+    }
+    Ok(())
+}
+
+/// After a rotation the receipt is signed by the successor key, and the
+/// sidecar is held to that key: not to the genesis key the verifier pinned
+/// (the exporter's own sidecar would then fail), and not to any key of the
+/// lineage (the retired key, the one a rotation is usually run to get away
+/// from, could then vouch for a CA of its own over later exports).
+#[cfg(feature = "c2pa-export")]
+#[test]
+fn after_a_rotation_a_sidecar_is_held_to_the_key_that_signed_its_receipt() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (db, bundle) = make_db_and_bundle(
+        &temp.path().join("rotated"),
+        GENUINE_SEED,
+        "zone:front",
+        Some(SUCCESSOR_SEED),
+    )?;
+    // Rotation leaves the database keyed by the genesis key.
+    let dbk = db_key(GENUINE_SEED);
+    let genesis_key = pubkey_hex(GENUINE_SEED);
+    let args = |manifest: &str, anchor: &str| -> Vec<String> {
+        [
+            "--c2pa-manifest",
+            manifest,
+            "--c2pa-anchor",
+            anchor,
+            "--public-key",
+            &genesis_key,
+            "--db-key",
+            &dbk,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+    };
+
+    // The exporter's own sidecar: the current seed derives the key that
+    // signed the receipt and the CA that key vouches for.
+    let (manifest, anchor) = sign_sidecar(&bundle, SUCCESSOR_SEED)?;
+    let mut src = KeySource::new("the successor's sidecar, the genesis key pinned", &[]);
+    src.args = args(&manifest.to_string_lossy(), &anchor.to_string_lossy());
+    let out = run(
+        env!("CARGO_BIN_EXE_export_verify"),
+        &db,
+        Some(bundle.as_path()),
+        &src,
+    );
+    assert_eq!(
+        export_verdict(&out),
+        Verdict::Anchored,
+        "export_verify, {}",
+        src.name
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1"),
+        "{}\n{}",
+        src.name,
+        transcript("export_verify", &out)
+    );
+
+    // The retired key's sidecar over the same bundle, with the retired key's
+    // CA as the anchor. The retired key is in the lineage, and it did not
+    // sign this receipt.
+    let (manifest, anchor) = sign_sidecar(&bundle, GENUINE_SEED)?;
+    let mut src = KeySource::new("the retired key's sidecar, the genesis key pinned", &[]);
+    src.args = args(&manifest.to_string_lossy(), &anchor.to_string_lossy());
+    let out = run(
+        env!("CARGO_BIN_EXE_export_verify"),
+        &db,
+        Some(bundle.as_path()),
+        &src,
+    );
+    assert_refused_on_the_device_ca_binding(&out, src.name);
+    Ok(())
+}

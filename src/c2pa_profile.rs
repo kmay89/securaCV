@@ -32,7 +32,7 @@ use crate::c2pa_export::{
 };
 use anyhow::{anyhow, Result};
 use c2pa::{settings::Settings, Context, Reader};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::Signature;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -40,7 +40,8 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 
 /// Every profile rule: number, stable failure name, one-line statement. The
-/// spec's §9 table and the checker's output use exactly these.
+/// spec's §9 table and the checker's output use exactly these numbers and
+/// names; the spec words some statements at more length.
 pub const RULES: [(u8, &str, &str); 23] = [
     (1, "single_manifest", "the store holds exactly one manifest"),
     (2, "claim_v2", "the claim is a C2PA v2 claim"),
@@ -125,7 +126,7 @@ pub const RULES: [(u8, &str, &str); 23] = [
     (
         21,
         "no_precise_time",
-        "no time field, and no date-time off a 10-minute boundary, anywhere",
+        "no time field, and no date-time off a 10-minute boundary, in any assertion",
     ),
     (
         22,
@@ -151,6 +152,11 @@ pub enum Verdict {
     /// Rule 6 only, when no anchor was supplied: not a failure, and not a
     /// claim of trust either.
     NotAnchored,
+    /// Rule 5 only, when no device key was supplied: the device-CA binding
+    /// verifies under the key the manifest itself names, which shows the
+    /// manifest agrees with itself and nothing about whose device it is.
+    /// Not a failure, and not a claim of identity.
+    NotPinned,
 }
 
 /// One rule's outcome.
@@ -253,6 +259,12 @@ pub struct CheckContext {
     pub bundle_sha256: [u8; 32],
     /// Whether a trust anchor was supplied to the reader.
     pub anchored: bool,
+    /// The witness chain's device verifying key, when the caller holds it
+    /// from somewhere other than this manifest: rule 5 is then held to it.
+    /// With `None` the binding can only be checked under the key the
+    /// manifest names for itself, and rule 5 reads
+    /// [`Verdict::NotPinned`].
+    pub device_key: Option<[u8; 32]>,
 }
 
 /// The code the reader reports for a chain not rooted in a supplied anchor;
@@ -369,10 +381,18 @@ pub fn inspect(
 }
 
 /// [`inspect`] then [`check_view`].
+///
+/// `device_key` is the witness chain's device verifying key as the caller
+/// holds it apart from the manifest (the key a receipt chain was verified
+/// under, a pinned key, the writer's own). Rule 5 is held to it. Pass
+/// `None` only when there is no such key: rule 5 then reads
+/// [`Verdict::NotPinned`], because a binding checked under the key the
+/// manifest names says nothing about whose device signed it.
 pub fn check_manifest(
     manifest_bytes: &[u8],
     bundle_bytes: &[u8],
     anchor_pem: Option<&str>,
+    device_key: Option<&[u8; 32]>,
 ) -> Result<ProfileReport> {
     let view = inspect(manifest_bytes, bundle_bytes, anchor_pem)?;
     Ok(check_view(
@@ -380,6 +400,7 @@ pub fn check_manifest(
         &CheckContext {
             bundle_sha256: Sha256::digest(bundle_bytes).into(),
             anchored: anchor_pem.is_some(),
+            device_key: device_key.copied(),
         },
     ))
 }
@@ -576,13 +597,15 @@ fn x509_ed25519_signed_by(
     let Ok(key_bytes) = <[u8; 32]>::try_from(issuer_key) else {
         return false;
     };
-    let Ok(key) = VerifyingKey::from_bytes(&key_bytes) else {
+    // Strict, as rule 5: under a weak key every certificate is "signed".
+    let Ok(key) = crate::crypto::signatures::verifying_key_strict(&key_bytes) else {
         return false;
     };
     let Ok(sig) = Signature::from_slice(&cert.signature_value.data) else {
         return false;
     };
-    key.verify(cert.tbs_certificate.as_ref(), &sig).is_ok()
+    key.verify_strict(cert.tbs_certificate.as_ref(), &sig)
+        .is_ok()
 }
 
 const ED25519_OID: &str = "1.3.101.112";
@@ -751,9 +774,12 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         check_chain(view),
         "Ed25519; leaf issued by a self-signed device CA",
     );
-    // 5
-    let p5 = match &binding {
-        None => vec![NO_BINDING.to_string()],
+    // 5. Two questions, kept apart: does the binding verify under the key
+    // the manifest names, and is that key the device's. The second can only
+    // be answered with a key from outside the manifest (`ctx.device_key`);
+    // the manifest's own `device_public_key` is whatever its signer wrote.
+    match &binding {
+        None => r.put(5, Verdict::Fail, NO_BINDING),
         Some(b) => {
             let mut p = Vec::new();
             let ca_sha = view
@@ -764,12 +790,16 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
             if ca_sha.as_deref() != Some(b.device_ca_sha256.as_str()) {
                 p.push("device_ca_sha256 is not the chain's device CA".to_string());
             }
+            let named = hex32(&b.device_public_key);
+            // Strict on both sides: a weak (small-order) key verifies
+            // `(R = identity, s = 0)` for every message, so a binding under
+            // one proves no act of signing.
             let ok = (|| {
-                let key = VerifyingKey::from_bytes(&hex32(&b.device_public_key)?).ok()?;
+                let key = crate::crypto::signatures::verifying_key_strict(&named?).ok()?;
                 let sig_bytes: [u8; 64] =
                     hex::decode(&b.device_ca_binding).ok()?.try_into().ok()?;
                 let ca = hex32(&b.device_ca_sha256)?;
-                key.verify(
+                key.verify_strict(
                     &device_ca_binding_message(&ca),
                     &Signature::from_bytes(&sig_bytes),
                 )
@@ -778,10 +808,26 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
             if ok.is_none() {
                 p.push("device_ca_binding does not verify under device_public_key".to_string());
             }
-            p
+            match ctx.device_key {
+                Some(expected) => {
+                    if named != Some(expected) {
+                        p.push(
+                            "device_public_key is not the device key this check was given"
+                                .to_string(),
+                        );
+                    }
+                    r.check(5, p, "device key vouches for the device CA");
+                }
+                None if p.is_empty() => r.put(
+                    5,
+                    Verdict::NotPinned,
+                    "no device key supplied: the binding verifies under the key the manifest \
+                     names (not a failure, not an identity claim)",
+                ),
+                None => r.put(5, Verdict::Fail, p.join("; ")),
+            }
         }
-    };
-    r.check(5, p5, "device key vouches for the device CA");
+    }
     // 6
     if ctx.anchored {
         if view.validation_state == "Trusted" {
@@ -1208,8 +1254,8 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
 /// the committed manifest's structure on its own. This module writes the
 /// rest from it: `manifest.c2pa` (the profile writer's output under a
 /// published test seed), `view.json` (the manifest's [`ProfileView`]) and
-/// `report.json` (the checker report, anchored on the seed's device CA,
-/// which is re-derived rather than committed).
+/// `report.json` (the checker report, anchored on the seed's device CA and
+/// pinned to the seed's device key, both re-derived rather than committed).
 ///
 /// The manifest bytes are not reproducible: the `c2pa` crate salts every
 /// assertion box with random bytes. So [`check_fixture`](fixture::check_fixture) does not
@@ -1257,19 +1303,22 @@ pub mod fixture {
         Ok(out)
     }
 
-    fn fresh_view(bundle: &[u8]) -> Result<(Vec<u8>, String, ProfileView)> {
+    /// A freshly signed fixture manifest, its view, and what the fixture is
+    /// checked against: the seed's device CA and the seed's device key.
+    fn fresh_view(bundle: &[u8]) -> Result<(Vec<u8>, String, [u8; 32], ProfileView)> {
         let creds = credentials_from_seed(SEED)?;
         let manifest = sign_export_sidecar(bundle, &creds, &inputs())?;
         let view = inspect(&manifest, bundle, Some(&creds.ca_cert_pem))?;
-        Ok((manifest, creds.ca_cert_pem, view))
+        let device_key = creds.device_public_key;
+        Ok((manifest, creds.ca_cert_pem, device_key, view))
     }
 
     /// Write every Rust-owned fixture file into `dir` from its `bundle.json`.
     pub fn write_fixture(dir: &Path) -> Result<()> {
         let bundle = std::fs::read(dir.join("bundle.json"))
             .map_err(|e| anyhow!("read bundle.json (run the generator first): {e}"))?;
-        let (manifest, ca_pem, view) = fresh_view(&bundle)?;
-        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        let (manifest, ca_pem, device_key, view) = fresh_view(&bundle)?;
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem), Some(&device_key))?;
         if !report.conforms {
             return Err(anyhow!("fixture manifest outside the profile"));
         }
@@ -1286,7 +1335,7 @@ pub mod fixture {
             |name: &str| std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"));
         let bundle = read("bundle.json")?;
         let mut problems = Vec::new();
-        let (_, ca_pem, view) = fresh_view(&bundle)?;
+        let (_, ca_pem, device_key, view) = fresh_view(&bundle)?;
         let committed_view = read("view.json")?;
         if pretty(&view)? != committed_view {
             problems.push("view.json: a freshly signed manifest reads differently".to_string());
@@ -1296,7 +1345,7 @@ pub mod fixture {
         if pretty(&committed)? != committed_view {
             problems.push("manifest.c2pa: does not read to view.json".to_string());
         }
-        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem), Some(&device_key))?;
         if !report.conforms {
             problems.push(format!(
                 "manifest.c2pa: outside the profile: {}",
@@ -1348,11 +1397,28 @@ mod tests {
         credentials_from_seed(SEED).expect("credentials")
     }
 
+    /// The device key `SEED` derives: what a verifier holds apart from the
+    /// manifest.
+    fn device_key() -> [u8; 32] {
+        crate::signing_key_from_seed(SEED)
+            .expect("seed")
+            .verifying_key()
+            .to_bytes()
+    }
+
+    /// Anchored, and pinned to the device key.
     fn ctx() -> CheckContext {
         CheckContext {
             bundle_sha256: Sha256::digest(BUNDLE).into(),
             anchored: true,
+            device_key: Some(device_key()),
         }
+    }
+
+    fn witness_mut(view: &mut ProfileView) -> &mut Value {
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()
     }
 
     /// A conforms view: the profile writer's output, read anchored.
@@ -1372,7 +1438,12 @@ mod tests {
         let (mut def, mut extra) = profile_definition(BUNDLE, &c, &inputs())?;
         alter(&mut def, &mut extra);
         let manifest = sign_definition(BUNDLE, &c, def, &extra, hard_bindings)?;
-        check_manifest(&manifest, BUNDLE, Some(&c.ca_cert_pem))
+        check_manifest(
+            &manifest,
+            BUNDLE,
+            Some(&c.ca_cert_pem),
+            Some(&c.device_public_key),
+        )
     }
 
     fn failed(view: &ProfileView) -> Vec<String> {
@@ -1438,10 +1509,35 @@ mod tests {
     fn unanchored_check_reports_not_anchored_not_failure() {
         let c = creds();
         let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
-        let report = check_manifest(&manifest, BUNDLE, None).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, None, Some(&c.device_public_key)).unwrap();
         assert!(report.conforms, "{:#?}", report.failures());
         assert!(!report.anchored);
         assert_eq!(report.rules[5].verdict, Verdict::NotAnchored);
+        // The pin does not depend on the anchor.
+        assert_eq!(report.rules[4].verdict, Verdict::Pass);
+    }
+
+    #[test]
+    fn unpinned_check_reports_not_pinned_not_failure() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, Some(&c.ca_cert_pem), None).unwrap();
+        assert!(report.conforms, "{:#?}", report.failures());
+        for rule in &report.rules {
+            let want = if rule.number == 5 {
+                Verdict::NotPinned
+            } else {
+                Verdict::Pass
+            };
+            assert_eq!(rule.verdict, want, "{}: {}", rule.name, rule.detail);
+        }
+        assert!(
+            report.rules[4]
+                .detail
+                .contains("the key the manifest names"),
+            "{}",
+            report.rules[4].detail
+        );
     }
 
     #[test]
@@ -1510,7 +1606,12 @@ mod tests {
         let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
         let mut tampered = BUNDLE.to_vec();
         tampered[3] ^= 1;
-        match check_manifest(&manifest, &tampered, Some(&c.ca_cert_pem)) {
+        match check_manifest(
+            &manifest,
+            &tampered,
+            Some(&c.ca_cert_pem),
+            Some(&c.device_public_key),
+        ) {
             Ok(report) => assert!(
                 report.failed_names().contains(&"signature_valid"),
                 "{:#?}",
@@ -1534,17 +1635,204 @@ mod tests {
         assert!(failed(&view).contains(&"device_chain".to_string()));
     }
 
+    /// A stated limit, pinned so that the spec's sentence about it stays
+    /// true ("What the checker does not read"). The checker judges what the
+    /// reader reports, and the reader does not report bytes the claim
+    /// signature does not cover: the `pad` of the signature's COSE
+    /// unprotected header is such bytes. The day this fails, the limit was
+    /// closed: make it the refusal and strike the sentence (backlog A161).
+    #[test]
+    fn unsigned_pad_bytes_are_not_read_a_stated_limit() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        // CBOR: the text key "pad", then a byte string. The longest one is
+        // the signature's (the hard binding carries a short, signed one).
+        let key = b"\x63pad";
+        let body = (0..manifest.len() - key.len())
+            .filter(|i| manifest[*i..].starts_with(key))
+            .filter_map(|i| {
+                let at = i + key.len();
+                let (start, len) = match manifest[at] {
+                    0x58 => (at + 2, manifest[at + 1] as usize),
+                    0x59 => (
+                        at + 3,
+                        u16::from_be_bytes([manifest[at + 1], manifest[at + 2]]) as usize,
+                    ),
+                    _ => return None,
+                };
+                Some(start..start + len)
+            })
+            .max_by_key(|r| r.len())
+            .expect("a pad header");
+        assert!(
+            body.len() >= 64 && manifest[body.clone()].iter().all(|b| *b == 0),
+            "the writer's pad is zero-filled"
+        );
+        let stowaway = b"lat=37.7749 lon=-122.4194 seen 2026-12-26T13:05:07Z ";
+        let mut altered = manifest.clone();
+        for (i, b) in altered[body].iter_mut().enumerate() {
+            *b = stowaway[i % stowaway.len()];
+        }
+        let check = |m: &[u8]| {
+            let report =
+                check_manifest(m, BUNDLE, Some(&c.ca_cert_pem), Some(&c.device_public_key))
+                    .unwrap();
+            serde_json::to_value(&report).unwrap()
+        };
+        let report = check(&altered);
+        assert_eq!(report["conforms"], true);
+        assert_eq!(report, check(&manifest));
+    }
+
+    /// A chain nobody signed. The device CA's key is replaced by a
+    /// small-order key and both X.509 signatures by `(R = identity, s = 0)`,
+    /// which that key accepts over any bytes unless verification is strict
+    /// (the premise is asserted in the rule 5 test of the same pair, below).
+    /// The device key vouches for this CA, so the chain rule alone decides.
+    #[test]
+    fn rule_04_a_chain_under_a_weak_ca_key_is_refused() {
+        use ed25519_dalek::Signer;
+        // SubjectPublicKeyInfo of an Ed25519 key, up to the key itself.
+        const SPKI: [u8; 12] = [
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ];
+        let mut weak = [0u8; 64];
+        weak[0] = 1;
+        let mut view = good_view();
+        let mut leaf = hex::decode(&view.cert_chain[0]).unwrap();
+        let mut ca = hex::decode(&view.cert_chain[1]).unwrap();
+        let key_at = ca.windows(SPKI.len()).position(|w| w == SPKI).unwrap() + SPKI.len();
+        ca[key_at..key_at + 32].copy_from_slice(&weak[..32]);
+        // A certificate ends with its signature.
+        let end = ca.len();
+        ca[end - 64..].copy_from_slice(&weak);
+        let end = leaf.len();
+        leaf[end - 64..].copy_from_slice(&weak);
+        let ca_sha: [u8; 32] = Sha256::digest(&ca).into();
+        let sig = crate::signing_key_from_seed(SEED)
+            .unwrap()
+            .sign(&device_ca_binding_message(&ca_sha));
+        view.cert_chain = vec![hex::encode(leaf), hex::encode(ca)];
+        let w = witness_mut(&mut view);
+        w["device_ca_sha256"] = Value::String(hex::encode(ca_sha));
+        w["device_ca_binding"] = Value::String(hex::encode(sig.to_bytes()));
+        let report = check_view(&view, &ctx());
+        assert_only(&report, "device_chain");
+        assert_eq!(
+            report.rules[3].detail,
+            "device CA is not self-signed; leaf is not issued by the device CA"
+        );
+    }
+
     #[test]
     fn rule_05_a_device_ca_binding_that_does_not_verify() {
         let mut view = good_view();
-        let w = view
-            .assertion_store
-            .get_mut(WITNESS_ASSERTION_LABEL_V2)
-            .unwrap();
+        let w = witness_mut(&mut view);
         let sig = w["device_ca_binding"].as_str().unwrap().to_string();
         let flipped = if sig.starts_with('0') { "1" } else { "0" }.to_string() + &sig[1..];
         w["device_ca_binding"] = Value::String(flipped);
         assert_view_only(&view, "device_ca_binding");
+    }
+
+    /// The whole point of the pin. Someone else's device writes a complete
+    /// manifest over this bundle, naming this disclosure's receipt, under its
+    /// own key and its own CA, and hands over its own anchor with it. Every
+    /// rule that reads the manifest alone passes: the manifest agrees with
+    /// itself. Only a device key from outside the manifest tells them apart.
+    #[test]
+    fn rule_05_another_devices_manifest_fails_under_the_pinned_key() {
+        let other = credentials_from_seed(OTHER_SEED).unwrap();
+        let manifest = sign_export_sidecar(BUNDLE, &other, &inputs()).unwrap();
+
+        let pinned = check_manifest(
+            &manifest,
+            BUNDLE,
+            Some(&other.ca_cert_pem),
+            Some(&device_key()),
+        )
+        .unwrap();
+        assert_only(&pinned, "device_ca_binding");
+        assert_eq!(pinned.rules[5].verdict, Verdict::Pass, "its own anchor");
+        assert!(
+            pinned.rules[4]
+                .detail
+                .contains("not the device key this check was given"),
+            "{}",
+            pinned.rules[4].detail
+        );
+
+        // Unpinned, nothing can refuse it, and the verdict says which
+        // question went unasked.
+        let unpinned = check_manifest(&manifest, BUNDLE, Some(&other.ca_cert_pem), None).unwrap();
+        assert!(unpinned.conforms, "{:#?}", unpinned.failures());
+        assert_eq!(unpinned.rules[4].verdict, Verdict::NotPinned);
+    }
+
+    /// Naming the device's key is not enough: the binding has to be that
+    /// key's signature over this chain's CA.
+    #[test]
+    fn rule_05_naming_the_device_key_without_its_signature() {
+        let other = credentials_from_seed(OTHER_SEED).unwrap();
+        let manifest = sign_export_sidecar(BUNDLE, &other, &inputs()).unwrap();
+        let mut view = inspect(&manifest, BUNDLE, Some(&other.ca_cert_pem)).unwrap();
+        witness_mut(&mut view)["device_public_key"] = Value::String(hex::encode(device_key()));
+        let report = check_view(&view, &ctx());
+        assert_only(&report, "device_ca_binding");
+        assert_eq!(
+            report.rules[4].detail,
+            "device_ca_binding does not verify under device_public_key"
+        );
+    }
+
+    /// The device key vouching for some other CA says nothing about the CA
+    /// that signed this manifest.
+    #[test]
+    fn rule_05_a_binding_for_a_ca_that_is_not_the_chains() {
+        use ed25519_dalek::Signer;
+        let mut view = good_view();
+        let other_ca = h("some other device CA");
+        let sig = crate::signing_key_from_seed(SEED)
+            .unwrap()
+            .sign(&device_ca_binding_message(&other_ca));
+        let w = witness_mut(&mut view);
+        w["device_ca_sha256"] = Value::String(hex::encode(other_ca));
+        w["device_ca_binding"] = Value::String(hex::encode(sig.to_bytes()));
+        let report = check_view(&view, &ctx());
+        assert_only(&report, "device_ca_binding");
+        assert_eq!(
+            report.rules[4].detail,
+            "device_ca_sha256 is not the chain's device CA"
+        );
+    }
+
+    /// Under a small-order key `(R = identity, s = 0)` verifies for every
+    /// message unless verification is strict. Such a binding is refused,
+    /// pinned or not.
+    #[test]
+    fn rule_05_a_weak_device_key_is_refused() {
+        let identity = format!("01{}", "00".repeat(31));
+        let binding = format!("{identity}{}", "00".repeat(32));
+        // The premise, checked here and not assumed: verification that is
+        // not strict accepts this pair over any message at all.
+        {
+            use ed25519_dalek::Verifier;
+            let key = ed25519_dalek::VerifyingKey::from_bytes(&hex32(&identity).unwrap()).unwrap();
+            let sig: [u8; 64] = hex::decode(&binding).unwrap().try_into().unwrap();
+            assert!(key
+                .verify(b"any message at all", &Signature::from_bytes(&sig))
+                .is_ok());
+        }
+        let mut view = good_view();
+        let w = witness_mut(&mut view);
+        w["device_public_key"] = Value::String(identity);
+        w["device_ca_binding"] = Value::String(binding);
+        let unpinned = CheckContext {
+            device_key: None,
+            ..ctx()
+        };
+        let report = check_view(&view, &unpinned);
+        assert_only(&report, "device_ca_binding");
+        assert_eq!(report.rules[4].verdict, Verdict::Fail);
     }
 
     #[test]
@@ -1552,7 +1840,13 @@ mod tests {
         let c = creds();
         let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
         let wrong = credentials_from_seed(OTHER_SEED).unwrap();
-        let report = check_manifest(&manifest, BUNDLE, Some(&wrong.ca_cert_pem)).unwrap();
+        let report = check_manifest(
+            &manifest,
+            BUNDLE,
+            Some(&wrong.ca_cert_pem),
+            Some(&c.device_public_key),
+        )
+        .unwrap();
         assert_only(&report, "anchor_trusted");
     }
 
