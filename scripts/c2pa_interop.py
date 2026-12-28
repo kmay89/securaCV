@@ -16,8 +16,9 @@ manifest.c2pa) three ways:
 
 and this script reduces each display to the facts worth comparing — the
 validation state, the validation status codes, the claim generator, the
-title, the instance id, the assertion labels, the signer — and compares them
-with the committed record, interop_c2patool.json in the fixture directory.
+title, the instance id, the assertion labels, the signer, and the names of
+the fields each object it reads from carries — and compares them with the
+committed record, interop_c2patool.json in the fixture directory.
 It also holds the anchored display against our own checker's reading of the
 same manifest (view.json): the failure codes the stock tool reports that our
 checker does not, and the other way round, and whether the stock tool
@@ -208,6 +209,13 @@ def brief(value) -> str:
     return text if len(text) <= 80 else text[:77] + "..."
 
 
+def fields(value) -> list[str]:
+    """The field names of an object the reduction reads from. They are
+    recorded so that a field this script does not read (a signing time, an
+    ingredient delta) is at least a difference the day a display carries it."""
+    return sorted(value) if isinstance(value, dict) else []
+
+
 def generator_info(info) -> list:
     """The claim generator entries without the signer library's version. An
     entry that is not an object is kept as its own text, as in codes()."""
@@ -277,6 +285,12 @@ def reduce_default(capture: dict) -> dict:
                              for a in m.get("assertions") or []],
         "ingredient_count": len(m.get("ingredients") or []),
         "signature_info": {k: sig.get(k) for k in ("alg", "issuer", "common_name", "cert_serial_number")},
+        "fields": {
+            "display": fields(doc),
+            "validation_results": fields(results),
+            "manifest": fields(m),
+            "signature_info": fields(sig),
+        },
     })
     return out
 
@@ -305,6 +319,13 @@ def reduce_detailed(capture: dict) -> dict:
         "gathered_assertions": [label_of(r.get("url", "")) for r in claim.get("gathered_assertions") or []],
         "assertion_store": sorted((m.get("assertion_store") or {}).keys()),
         "signature": {k: sig.get(k) for k in ("alg", "issuer", "common_name")},
+        "fields": {
+            "display": fields(doc),
+            "validation_results": fields(results),
+            "manifest": fields(m),
+            "claim": fields(claim),
+            "signature": fields(sig),
+        },
     })
     return out
 

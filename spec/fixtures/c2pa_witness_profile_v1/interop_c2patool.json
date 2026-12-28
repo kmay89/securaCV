@@ -31,6 +31,34 @@
       "claim_version": 2,
       "exit": 0,
       "failure": [],
+      "fields": {
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state"
+        ],
+        "manifest": [
+          "assertions",
+          "claim_generator_info",
+          "claim_version",
+          "instance_id",
+          "label",
+          "signature_info",
+          "title"
+        ],
+        "signature_info": [
+          "alg",
+          "cert_serial_number",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion",
+          "trustListUri"
+        ]
+      },
       "informational": [
         "signingCredential.ocsp.skipped"
       ],
@@ -77,6 +105,39 @@
       ],
       "exit": 0,
       "failure": [],
+      "fields": {
+        "claim": [
+          "alg",
+          "claim_generator_info",
+          "claim_version",
+          "created_assertions",
+          "dc:title",
+          "gathered_assertions",
+          "instanceID",
+          "signature"
+        ],
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state"
+        ],
+        "manifest": [
+          "assertion_store",
+          "claim",
+          "signature"
+        ],
+        "signature": [
+          "alg",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion",
+          "trustListUri"
+        ]
+      },
       "gathered_assertions": [
         "org.securacv.witness_v2"
       ],
@@ -119,6 +180,34 @@
       "failure": [
         "signingCredential.untrusted"
       ],
+      "fields": {
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state",
+          "validation_status"
+        ],
+        "manifest": [
+          "assertions",
+          "claim_generator_info",
+          "claim_version",
+          "instance_id",
+          "label",
+          "signature_info",
+          "title"
+        ],
+        "signature_info": [
+          "alg",
+          "cert_serial_number",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion"
+        ]
+      },
       "informational": [
         "signingCredential.ocsp.skipped"
       ],

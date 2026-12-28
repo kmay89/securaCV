@@ -164,6 +164,20 @@ class TheCommittedRecord(unittest.TestCase):
                      ".github/workflows/c2pa-interop.yml", "scripts/tests/test_c2pa_interop.py"):
             self.assertIn(f"'{path}'", text)
 
+    def test_no_other_workflow_waits_on_the_interop_job(self):
+        # "Never required" is a repository setting (branch protection), which
+        # the tree cannot show. What the tree can show: the job cannot be
+        # called by another workflow, and none names it.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("workflow_call", text)
+        name = re.search(r"^name:\s*(.+)$", text, re.MULTILINE).group(1).strip()
+        for other in sorted(WORKFLOW.parent.glob("*.yml")):
+            if other == WORKFLOW:
+                continue
+            body = other.read_text(encoding="utf-8")
+            self.assertNotIn(WORKFLOW.name, body, other.name)
+            self.assertNotIn(name, body, other.name)
+
     def test_confirmed_only_when_the_captures_came_from_the_pinned_tool(self):
         rec = record()
         self.assertEqual(rec["confirmed"], rec["observed_with"].split() == ["c2patool", rec["pinned_version"]])
@@ -308,6 +322,23 @@ class WhatFailsAndWhatDoesNot(unittest.TestCase):
         self.assertTrue(any(x.startswith("displays.detailed.claim_generator_info") for x in found), found)
         self.assertEqual(interop.generator_info(None), [])
         self.assertEqual(interop.generator_info({"name": "n", interop.SIGNER_LIB_KEY: "1"}), [{"name": "n"}])
+
+    def test_a_field_the_reduction_does_not_read_is_still_a_difference(self):
+        # The profile signs no time and carries no ingredient today, and the
+        # reduction reads neither: the day a display shows one, the record
+        # must not go on matching.
+        for run, change, where in (
+                ("anchored", lambda d: active(d)["signature_info"].update(time="2026-12-28T16:00:00+00:00"),
+                 "fields.signature_info"),
+                ("unanchored", lambda d: active(d).update(ingredients=[]), "fields.manifest"),
+                ("anchored", lambda d: d.update(ingredientDeltas=[]), "fields.display"),
+                ("anchored", lambda d: d["validation_results"].pop("trustListUri"), "fields.validation_results"),
+                ("detailed", lambda d: active(d)["claim"].update(redacted_assertions=[]), "fields.claim"),
+                ("detailed", lambda d: active(d)["signature"].update(time="2026-12-28T16:00:00+00:00"),
+                 "fields.signature"),
+                ("detailed", lambda d: active(d).update(ingredients=[]), "fields.manifest")):
+            found = diffs(edit(captures(), run, change))
+            self.assertTrue(any(x.startswith(f"displays.{run}.{where}:") for x in found), (run, where, found))
 
     def test_a_display_of_another_shape_is_recorded_not_crashed_on(self):
         for run, change in (
