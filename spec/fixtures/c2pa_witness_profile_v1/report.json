@@ -1,6 +1,7 @@
 {
   "profile": "securacv-c2pa-witness-profile:v1",
   "conforms": true,
+  "revision": 1,
   "anchored": true,
   "rules": [
     {
@@ -91,7 +92,7 @@
       "number": 15,
       "name": "countersignature_absent",
       "verdict": "pass",
-      "detail": "countersignature slot empty"
+      "detail": "no time stamp"
     },
     {
       "number": 16,
@@ -140,6 +141,12 @@
       "name": "ingredient_by_hash_only",
       "verdict": "pass",
       "detail": "0 ingredient(s), by hash only"
+    },
+    {
+      "number": 24,
+      "name": "time_stamp_checked",
+      "verdict": "pass",
+      "detail": "no time stamp (optional; nothing to check)"
     }
   ]
 }

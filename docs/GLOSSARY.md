@@ -357,8 +357,11 @@ binding over the whole bundle, `c2pa.created` bound to the `ruleset_hash`,
 typed declared redactions, the `org.securacv.witness_v2` assertion, a
 derived (never random) instance id, and a device CA the witness chain's own
 key vouches for; no EXIF or GPS, no thumbnails, no soft bindings, no
-precise times. Profile v1 has 23 numbered rules, checked by `c2pa_profile`
-behind the off-by-default `c2pa-export` feature. The checker reads what a
+precise times. Profile v1 has 24 numbered rules, checked by `c2pa_profile`
+behind the off-by-default `c2pa-export` feature; revision 1 admits one
+optional RFC 3161 time stamp beside the signed content (on the claim
+signature, or detached over the sidecar bytes), checked by rule 24 against
+a pinned TSA certificate. The checker reads what a
 C2PA reader reports, not bytes the signature does not cover, and it can say
 whose device a sidecar is from only when given that device's key
 (`export_verify` gives it the key the bundle's receipt verified under). One

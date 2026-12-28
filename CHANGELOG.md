@@ -1,6 +1,68 @@
 # Changelog
 
 ## [Unreleased]
+### A C2PA sidecar can carry an RFC 3161 time stamp on its claim signature, asked through the kernel's own TSA client, or a detached one for an offline export; profile rule 24 checks it against a pinned TSA certificate, and both checkers end with a time-stamp line
+
+- **What it is (item 6 CC3; profile v1 revision 1).** `export_events --c2pa
+  --c2pa-tsa NAME --c2pa-tsa-policy anchor-policy.json` time-stamps the
+  manifest's claim signature: the token is the C2PA v2 countersignature
+  (`sigTst2` in the COSE unprotected header), requested through the
+  kernel's RFC 3161 client (features `c2pa-export,tsa`) from the anchor
+  policy entry `NAME` (its URL, `allow_http`, CA and `cert_sha256` pins),
+  with a fresh nonce. The reply is held to the digest, the nonce and the
+  pins, and the finished manifest is checked against the entry's CA before
+  it is written. A TSA that fails costs the token, never the sidecar: the
+  run writes it without one and says how to get a detached one. A wrong
+  TSA name or an unreadable CA is refused before anything is exported.
+- **Offline stays offline.** Without `--c2pa-tsa` nothing leaves the hub and
+  the sidecar carries no token, inside the profile as before. To
+  time-stamp it later, from any machine: `c2pa_profile time-stamp-query
+  --manifest export.json.c2pa` writes the request over SHA-256 of the
+  sidecar file (the same bytes `log_anchor query --file` and `openssl ts
+  -query -data … -sha256 -cert -no_nonce` write), and the reply, kept as
+  `export.json.c2pa.tsr`, is checked beside it with `c2pa_profile check
+  --time-stamp` or `export_verify --c2pa-time-stamp`.
+- **The profile revision.** The identifier stays
+  `securacv-c2pa-witness-profile:v1`: a token changes no signed content,
+  every manifest that conformed still conforms, an older checker fails
+  closed on a stamped one, and `v2` is reserved for CAWG. The report
+  carries `"revision": 1`. Rule 15 keeps its number and failure name and
+  widens to at most one time stamp, only the token on the claim signature
+  or detached, never a `c2pa.time-stamp` assertion. Rule 24,
+  `time_stamp_checked`, is appended: a present token covers its bytes, its
+  TSA signature checks, its `genTime` is between 2026-01-01 and the
+  checker's clock plus 600 s, and with `--tsa-anchor` (`--c2pa-tsa-anchor`)
+  its TSA chains to that certificate; without one it reads *time stamp
+  present, TSA not anchored*, which is not a failure. Rule numbers never
+  move. Spec §12; design `docs/design/c2pa_export.md` §2.8.
+- **The time-stamp line.** `c2pa_profile check` and `export_verify
+  --c2pa-manifest` print one line: none, or the `genTime`, the TSA, where
+  the token sits, and *checked against the pinned TSA certificate* or *TSA
+  not anchored*. A TSA signs with RSA or ECDSA, so the line never says
+  "verified".
+- **Fixtures.** A new fixture,
+  `spec/fixtures/c2pa_witness_profile_v1_time_stamp/`, holds a stamped
+  manifest over the CC1 bundle, a detached token over the CC1 manifest, the
+  test TSA's root certificate and the checker's readings; `c2pa_profile
+  fixture --check` checks it without `openssl`. The CC1 manifest, view and
+  interop record are byte-identical; its `report.json` gained rule 24 and
+  `revision`.
+- **Tests** (no network beyond loopback; a local TSA under `openssl`):
+  `tests/c2pa_time_stamp.rs` (no token, anchored, unanchored, a wrong TSA
+  anchor, a reply over other bytes, `genTime` out of bound, the detached
+  flow, two time stamps, the request bytes, the binary, and `export_events
+  --c2pa-tsa` against a loopback TSA, in a new `rust.yml` step under
+  `c2pa-export,tsa`), rule 15 and 24 unit tests in `src/c2pa_profile.rs`,
+  and the `export_verify` line in `tests/export_verify_cli.rs`. The
+  compliance row `time-stamp` is now `structural`; `spec/quorum_unseal_v2.md`
+  §5 and §6 item 6 and `docs/timestamping.md` say so.
+- **What it does not show.** A token shows a TSA saw the claim signature,
+  or the sidecar, no later than its `genTime` by the TSA's clock; not when
+  any event happened, and not whether that TSA deserves trust. `genTime`
+  is the disclosure time to the second, and an export-time request tells
+  the TSA an export happened then; hence opt-in, and the detached flow. No
+  stock validator has read a time-stamped profile manifest yet.
+
 ### The stock-validator record stops matching what it cannot read, two test suites stop writing made-up reports onto a run's page, and the profile's documents say what one tool on one manifest shows
 
 - **A failure code written another way read as no failure.**
