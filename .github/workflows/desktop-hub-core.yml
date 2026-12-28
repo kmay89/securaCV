@@ -30,6 +30,9 @@ on:
       - 'desktop/src-tauri/**'
       - '.github/workflows/desktop-hub-core.yml'
       - '.github/scripts/touch-own-crates.sh'
+      # The compile job asks cargo whether the Flasher builds the one zbus
+      # copy the dependency audit ignores; the script names that copy.
+      - 'scripts/check_advisory_ignores.py'
       # hub-io embeds these provisioning-bundle files (include_str!) and
       # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
       # change to any of them must re-run this workflow or the check goes stale.
@@ -53,6 +56,9 @@ on:
       - 'desktop/src-tauri/**'
       - '.github/workflows/desktop-hub-core.yml'
       - '.github/scripts/touch-own-crates.sh'
+      # The compile job asks cargo whether the Flasher builds the one zbus
+      # copy the dependency audit ignores; the script names that copy.
+      - 'scripts/check_advisory_ignores.py'
       # hub-io embeds these provisioning-bundle files (include_str!) and
       # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
       # change to any of them must re-run this workflow or the check goes stale.
@@ -255,6 +261,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # For the one python3 step below (the audit-exception question): the
+      # image's interpreter moves with the image (CI.md R9). Standard library
+      # only, so nothing to install.
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: pyproject.toml
       - name: Install Linux build dependencies
         # Same set the desktop release workflow installs; gdk-sys and friends
         # cannot configure without them.
@@ -297,6 +309,17 @@ jobs:
         # not (RELEASE_LESSONS 2026-12-04; CI.md R13). The same race can pass
         # a hub-io that does not compile.
         run: bash .github/scripts/touch-own-crates.sh
+      - name: Nothing compiles the zbus copy the dependency audit ignores
+        # .cargo/audit.toml ignores RUSTSEC-2026-0724 for one copy: zbus 4.4.0
+        # in this crate's lockfile, which keyring 3 lists through a weak
+        # feature and no target builds (SECURITY.md, Group 11). An ignore
+        # entry silences the advisory whether or not that stays true, so the
+        # claim is asked of cargo here, on every change to the crate: every
+        # target, every kind of edge, every feature. Turning on keyring's
+        # async backend fails this step, and so does a lockfile that no longer
+        # holds the copy (the entry then has no reason left). Before the
+        # compile, so the answer does not wait for it.
+        run: python3 scripts/check_advisory_ignores.py --built desktop/src-tauri
       - name: Stub the bundled sidecars
         # tauri-build refuses to run until every externalBin/resource named in
         # tauri.conf.json exists on disk — it is checking the BUNDLE, which is

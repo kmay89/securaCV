@@ -85,12 +85,15 @@ mdns-sd = "0.23"
 # writes the lock from the feature's weak `secret-service?/crypto-rust` half
 # too, so the lock also lists the async backend's zbus 4 tree; none of it is
 # built on any target (`cargo tree -e normal --target all -i zbus@4.4.0`
-# prints nothing). A desktop without a Secret Service still gets a build
-# that runs: secret_store.rs PROBES the bus once and answers "none" when
-# nothing serves it, and the frontend falls back to its local settings,
-# saying so out loud. Kept on keyring 3 on purpose: the macOS/Windows
-# branches have no CI, and a 4.x migration should be its own PR compiled on
-# a Mac.
+# prints nothing). The dependency audit's one zbus exception rests on that
+# sentence (RUSTSEC-2026-0724; SECURITY.md, Group 11), so desktop-hub-core.yml
+# asks cargo the same question on every change to this crate: turning on
+# keyring's async backend fails that job. A desktop without a Secret Service
+# still gets a build that runs: secret_store.rs PROBES the bus once and
+# answers "none" when nothing serves it, and the frontend falls back to its
+# local settings, saying so out loud. Kept on keyring 3 on purpose: the
+# macOS/Windows branches have no CI, and a 4.x migration should be its own
+# PR compiled on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 [target.'cfg(target_os = "windows")'.dependencies]

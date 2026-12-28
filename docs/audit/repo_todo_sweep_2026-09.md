@@ -5795,6 +5795,45 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   the time. From the job's logs (2026-12-16 and 2026-12-19) and the step's
   arithmetic. Found when four nightly hunts of eight were cut off (2026-12-19).
 
+- [ ] **CI41 [decision] The dependency audit ignores one advisory for a
+  `zbus` the Flasher's lockfile lists and nothing compiles, until the
+  Flasher moves to `keyring` 4.** RUSTSEC-2026-0724 (2026-12-26, medium)
+  has no fix on the `zbus` 4 line, and `keyring` 3 writes `zbus` 4.4.0 into
+  `desktop/src-tauri/Cargo.lock` through a weak feature reference to its
+  async backend, which the Flasher does not use. The copies the apps do
+  compile went to 5.19.1. The entry is in `.cargo/audit.toml` and
+  `deny.toml`, the analysis in `SECURITY.md` (Group 11), and two checks keep
+  it to that copy: `scripts/check_advisory_ignores.py` in `audit.yml`
+  (every other `zbus` in every lockfile is patched; the copy is still
+  there) and its `--built` question in `desktop-hub-core.yml` (cargo
+  compiles the copy on no target). To decide: move the Flasher's secret
+  store (`desktop/src-tauri/src/secret_store.rs`) to `keyring` 4, which
+  splits into `keyring-core` and one store crate per platform, or keep the
+  entry. The move changes the macOS and Windows branches, which no CI job
+  compiles, so it wants a Mac and a Windows machine; whether `keyring` 4's
+  Linux stores leave an unpatched `zbus` in the lockfile was not read.
+  When the copy goes, the first check fails until the entry is dropped
+  from both lists and from the script's `SCOPED` table. Dismissing the
+  matching Dependabot alert, if GitHub raises one, is the owner's. From the
+  crates.io index and `cargo tree` (2026-12-28). Found when the weekly
+  audit failed on main (2026-12-28).
+- [ ] **CI42 [code] A lockfile edge that `cargo update` re-chose reaches a
+  pull request unnoticed unless its author runs the tool that puts it
+  back.** When a crate accepts two releases a lockfile holds (`syn = ">=2,
+  <4"`, a `windows-sys` range), `cargo update -p <one crate>` may point
+  that crate's edge at the other one, in a change that says it bumped
+  something else (`.github/RELEASE_LESSONS.md`, 2026-12-12). Seen on
+  2026-11-24 (#1994), three times on 2026-12-12 and twice on 2026-12-28: in
+  the `zbus` fix, and in #2125, whose first `zbus` bump kept the edges.
+  `scripts/lock_put_back.py` puts such edges back and `--check` lists them
+  without writing. To do: a report-only step on a pull request's lockfile
+  diff that runs `--check` against the base and annotates what it lists.
+  Not a failing gate yet: why cargo chooses a locked edge again was not
+  traced, the tool cannot tell a re-chosen edge from one moved on purpose,
+  and Dependabot's bumps would have to pass it (the four read on
+  2026-12-12 moved no such edge; that is four). Found while fixing the
+  dependency audit (2026-12-28).
+
 ---
 
 ## Canonical ledgers (do not duplicate — point here)
