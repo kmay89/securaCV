@@ -364,8 +364,10 @@ carry the owner's **declared** `context.operator`.)*
   `export_verify`, pinned by a committed fixture. Its RFC 3161 slot is empty
   until the countersignature lands, typed redactions are written when
   declared but no privacy filter produces them yet, the ingredient rule is
-  checked but no writer emits one yet, and no stock validator has been run,
-  so "report *Valid*" is the expectation, not an observation.)*
+  checked but no writer emits one yet, and "report *Valid*" has been
+  observed for one stock validator on one manifest: `c2patool` 0.29.1 on
+  the fixture, *Trusted* when handed the device CA (§6, CC2). For any other
+  validator it is still the expectation.)*
 - Machine **claims** ("person detected") are packaged separately from
   machine **recordings**, with per-ruleset validation sheets keyed to
   `ruleset_hash` (the durable answer to expert-reliability scrutiny of

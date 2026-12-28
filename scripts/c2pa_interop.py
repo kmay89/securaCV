@@ -16,8 +16,9 @@ manifest.c2pa) three ways:
 
 and this script reduces each display to the facts worth comparing — the
 validation state, the validation status codes, the claim generator, the
-title, the instance id, the assertion labels, the signer — and compares them
-with the committed record, interop_c2patool.json in the fixture directory.
+title, the instance id, the assertion labels, the signer, and the names of
+the fields each object it reads from carries — and compares them with the
+committed record, interop_c2patool.json in the fixture directory.
 It also holds the anchored display against our own checker's reading of the
 same manifest (view.json): the failure codes the stock tool reports that our
 checker does not, and the other way round, and whether the stock tool
@@ -37,9 +38,16 @@ SHA-256 against the device_ca_sha256 the signed witness assertion carries.
 unanchored.json: c2patool's stdout; version.txt: `c2patool --version`), so
 the comparison is testable without the tool. The committed captures sit in
 the fixture's interop_c2patool/ directory; the record is their reduction.
-A record whose captures did not come from c2patool says so
-("confirmed": false), and a run against it warns until a real run's
-captures replace them.
+"confirmed" says one thing: version.txt names the pinned tool. This script
+cannot tell where a capture came from. What stands behind the committed
+ones is the job, which runs the tool and fails on any difference from them.
+A record whose captures name anything else says so ("confirmed": false),
+and a run against it warns until the captures of a run at the pin replace
+them.
+
+A display this script cannot reduce (not JSON, or JSON of another shape) is
+recorded as unreadable, which differs from the record; --save writes the raw
+captures before anything reads them, so that run can still be looked at.
 
 Exit 0 when the display matches the record, 1 when it diverges or the tool
 is not the pinned version, 2 on a usage or file error. Stdlib only.
@@ -184,12 +192,39 @@ def save_captures(captures: dict, d: Path) -> None:
 
 
 def codes(items) -> list[str]:
-    return sorted(i.get("code", "?") for i in (items or []) if isinstance(i, dict))
+    """The codes of a list of status objects. Anything else is kept as its own
+    text: where the record expects no failure code, an entry this function
+    skipped would read as a match."""
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        return [f"not a list of status objects: {brief(items)}"]
+    return sorted(
+        i["code"] if isinstance(i, dict) and isinstance(i.get("code"), str)
+        else f"not a status object: {brief(i)}"
+        for i in items)
+
+
+def brief(value) -> str:
+    text = json.dumps(value, sort_keys=True)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def fields(value) -> list[str]:
+    """The field names of an object the reduction reads from. They are
+    recorded so that a field this script does not read (a signing time, an
+    ingredient delta) is at least a difference the day a display carries it."""
+    return sorted(value) if isinstance(value, dict) else []
 
 
 def generator_info(info) -> list:
-    items = info if isinstance(info, list) else [info] if isinstance(info, dict) else []
-    return [{k: v for k, v in i.items() if k != SIGNER_LIB_KEY} for i in items if isinstance(i, dict)]
+    """The claim generator entries without the signer library's version. An
+    entry that is not an object is kept as its own text, as in codes()."""
+    if info is None:
+        return []
+    items = info if isinstance(info, list) else [info]
+    return [{k: v for k, v in i.items() if k != SIGNER_LIB_KEY} if isinstance(i, dict)
+            else f"not a generator object: {brief(i)}" for i in items]
 
 
 def label_of(url: str) -> str:
@@ -209,6 +244,18 @@ def parsed(capture: dict) -> tuple[dict | None, dict]:
         head["unreadable"] = "stdout is JSON but not an object"
         return None, head
     return doc, head
+
+
+def reduced(reduce, capture: dict) -> dict:
+    """One display through its reducer. JSON of a shape the reducer does not
+    read (a list where it expects an object, say) is recorded as unreadable,
+    like a display that is not JSON, so the run ends with a difference from
+    the record and not with a traceback."""
+    try:
+        return reduce(capture)
+    except (AttributeError, KeyError, TypeError) as e:
+        return {"exit": capture["exit"],
+                "unreadable": f"JSON of a shape this script does not read ({type(e).__name__}: {e})"}
 
 
 def reduce_default(capture: dict) -> dict:
@@ -235,9 +282,16 @@ def reduce_default(capture: dict) -> dict:
         "instance_id": m.get("instance_id"),
         "title": m.get("title"),
         "claim_generator_info": generator_info(m.get("claim_generator_info")),
-        "assertion_labels": [a.get("label") for a in m.get("assertions") or [] if isinstance(a, dict)],
+        "assertion_labels": [a.get("label") if isinstance(a, dict) else f"not an assertion object: {brief(a)}"
+                             for a in m.get("assertions") or []],
         "ingredient_count": len(m.get("ingredients") or []),
         "signature_info": {k: sig.get(k) for k in ("alg", "issuer", "common_name", "cert_serial_number")},
+        "fields": {
+            "display": fields(doc),
+            "validation_results": fields(results),
+            "manifest": fields(m),
+            "signature_info": fields(sig),
+        },
     })
     return out
 
@@ -246,11 +300,18 @@ def reduce_detailed(capture: dict) -> dict:
     doc, out = parsed(capture)
     if doc is None:
         return out
+    results = doc.get("validation_results") or {}
+    active_results = results.get("activeManifest") or {}
     manifests = doc.get("manifests") or {}
     m = manifests.get(doc.get("active_manifest")) or {}
     claim = m.get("claim") or {}
+    sig = m.get("signature") or {}
     out.update({
         "validation_state": doc.get("validation_state"),
+        "validation_status": codes(doc.get("validation_status")),
+        "success": codes(active_results.get("success")),
+        "informational": codes(active_results.get("informational")),
+        "failure": codes(active_results.get("failure")),
         "claim_version": claim.get("claim_version"),
         "title": claim.get("dc:title"),
         "instance_id": claim.get("instanceID"),
@@ -258,19 +319,31 @@ def reduce_detailed(capture: dict) -> dict:
         "created_assertions": [label_of(r.get("url", "")) for r in claim.get("created_assertions") or []],
         "gathered_assertions": [label_of(r.get("url", "")) for r in claim.get("gathered_assertions") or []],
         "assertion_store": sorted((m.get("assertion_store") or {}).keys()),
-        "signature_alg": (m.get("signature") or {}).get("alg"),
+        "signature": {k: sig.get(k) for k in ("alg", "issuer", "common_name")},
+        "fields": {
+            "display": fields(doc),
+            "validation_results": fields(results),
+            "manifest": fields(m),
+            "claim": fields(claim),
+            "signature": fields(sig),
+        },
     })
     return out
 
 
 def assertion_data(capture: dict, label: str):
+    """The decoded data of one assertion in a default display, or None: for a
+    display that is unreadable, of another shape, or without that label."""
     doc, _ = parsed(capture)
     if doc is None:
         return None
-    m = (doc.get("manifests") or {}).get(doc.get("active_manifest")) or {}
-    for a in m.get("assertions") or []:
-        if isinstance(a, dict) and a.get("label") == label:
-            return a.get("data")
+    try:
+        m = (doc.get("manifests") or {}).get(doc.get("active_manifest")) or {}
+        for a in m.get("assertions") or []:
+            if isinstance(a, dict) and a.get("label") == label:
+                return a.get("data")
+    except (AttributeError, TypeError):
+        pass
     return None
 
 
@@ -301,9 +374,9 @@ def against_checker(captures: dict, displays: dict, view: dict) -> dict:
 
 def build_record(captures: dict, view: dict, pinned: str) -> dict:
     displays = {
-        "anchored": reduce_default(captures["anchored"]),
-        "detailed": reduce_detailed(captures["detailed"]),
-        "unanchored": reduce_default(captures["unanchored"]),
+        "anchored": reduced(reduce_default, captures["anchored"]),
+        "detailed": reduced(reduce_detailed, captures["detailed"]),
+        "unanchored": reduced(reduce_default, captures["unanchored"]),
     }
     observed = captures["version"]
     confirmed = observed.split() == ["c2patool", pinned]
@@ -316,10 +389,9 @@ def build_record(captures: dict, view: dict, pinned: str) -> dict:
         "note": (
             "Reduced from c2patool's own displays of the committed fixture by scripts/c2pa_interop.py."
             if confirmed else
-            "UNCONFIRMED: these captures are not from a c2patool run. They are the c2pa crate's own "
-            "Reader output (the library c2patool wraps) for the same three reads, written before the "
-            "tool was first run in CI. The first run of .github/workflows/c2pa-interop.yml confirms or "
-            "contradicts them; replace interop_c2patool/ with that run's artifact and rewrite this record."
+            f"UNCONFIRMED: version.txt names {observed!r}, not c2patool {pinned}, so these captures "
+            "are not a display of the pinned tool. Replace interop_c2patool/ with the captures of a "
+            "run of .github/workflows/c2pa-interop.yml at the pin and rewrite this record."
         ),
         "trust_list_uri": TRUST_LIST_URI,
         "displays": displays,
@@ -410,6 +482,11 @@ def main(argv=None) -> int:
             captures = run_tool(args.c2patool, view)
         else:
             captures = load_captures(args.from_dir or CAPTURES)
+        if args.save and not (args.write or args.check):
+            try:
+                save_captures(captures, args.save)
+            except OSError as e:
+                raise Refusal(f"--save {args.save}: {e}") from e
         if args.write:
             new = build_record(captures, view, pinned)
             args.record.write_text(pretty(new), encoding="utf-8")
@@ -430,7 +507,6 @@ def main(argv=None) -> int:
         return 2
 
     if args.save:
-        save_captures(captures, args.save)
         (args.save / RECORD.name).write_text(pretty(observed), encoding="utf-8")
     diffs = compare(record, observed)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

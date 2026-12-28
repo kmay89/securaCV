@@ -493,6 +493,9 @@ class NightlyRun(unittest.TestCase):
         self.assertEqual(e["provenance"], "digikey")
         self.assertEqual(e["unit_usd"], 0.16)
         self.assertEqual(e["url"], dk_url("diotec-semiconductor"))
+        # Nothing includes the part number: the row still names the
+        # listing its price, stock and link are that of.
+        self.assertEqual(e["sku"], old["parts"]["2N7002"]["sku"])
 
     def test_a_fresh_hit_replaces_the_namesake_quietly(self):
         old = held("diotec-semiconductor")
@@ -585,6 +588,130 @@ class NightlyRun(unittest.TestCase):
                          ("digikey", 0.21))
         self.assertEqual(q1["url"], dk_url("onsemi"))
         self.assertEqual(exceptions, [])
+
+
+class CarriedPartNumbers(unittest.TestCase):
+    """A row carried from the previous snapshot keeps the part number its
+    numbers were fetched under.
+
+    The CSV's distributor number is design intent; a hit records the number
+    of the listing that answered, and the two can differ (the same digits
+    under the distributor's house prefix, a second number for the part,
+    another maker's part). A row that is carried used to take the CSV's
+    number back while keeping the listing's price, stock and link, so a
+    `--seed` run rewrote those rows and a missed fetch left a last-known
+    price under a number it was never fetched under."""
+
+    MPN = "102010469"
+    DK = "https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/102010469/13168642"
+    MO = "https://www.mouser.com/ProductDetail/Seeed-Studio/102010469"
+
+    def row(self, **sku):
+        base = {"digikey": "102010469-ND", "mouser": "713-102010469",
+                "lcsc": "C2000"}
+        base.update(sku)
+        return {self.MPN: {
+            "mfr": "Seeed Studio", "desc": "module", "sourcing": "orderable",
+            "seed_usd": 5.0, "sku": base, "boms": ["bom_canary_wap.csv"]}}
+
+    def old(self, provenance="digikey", url=None, **sku):
+        held_sku = {"digikey": "1597-102010469-ND", "mouser": "713-102010469",
+                    "lcsc": "C1000"}
+        held_sku.update(sku)
+        return {"parts": {self.MPN: {
+            "provenance": provenance, "unit_usd": 4.2, "stock": 31,
+            "lifecycle": "Active", "sku": held_sku,
+            "breaks": [{"qty": 1, "usd": 4.2}],
+            "url": self.DK if url is None else url}}}
+
+    def sku(self, old, fetched=None, attempted=None):
+        new = bp.assemble(self.row(), old, fetched or {}, "n",
+                          attempted=attempted)
+        return new["parts"][self.MPN]
+
+    def test_a_seed_run_keeps_the_number_of_the_listing_that_answered(self):
+        e = self.sku(self.old())
+        self.assertEqual(e["provenance"], "digikey")
+        self.assertEqual(e["sku"]["digikey"], "1597-102010469-ND")
+        self.assertEqual((e["unit_usd"], e["stock"], e["url"]),
+                         (4.2, 31, self.DK))
+
+    def test_a_missed_fetch_that_carries_keeps_it_too(self):
+        e = self.sku(self.old(), attempted={self.MPN})
+        self.assertEqual(e["provenance"], "carried")
+        self.assertEqual(e["sku"]["digikey"], "1597-102010469-ND")
+
+    def test_the_csv_still_decides_the_distributors_nobody_fetched(self):
+        # The numbers came from Digi-Key. Mouser's and LCSC's part numbers
+        # in the snapshot are the CSV's own, so an edit to the CSV shows.
+        e = self.sku(self.old())
+        self.assertEqual(e["sku"]["lcsc"], "C2000")
+        e = bp.assemble(self.row(mouser="713-NEW"), self.old(), {}, "n",
+                        attempted=None)["parts"][self.MPN]
+        self.assertEqual(e["sku"]["mouser"], "713-NEW")
+        self.assertEqual(e["sku"]["digikey"], "1597-102010469-ND")
+
+    def test_a_row_fetched_from_mouser_keeps_mousers_number(self):
+        old = self.old("mouser", url=self.MO, mouser="713-102010469-R",
+                       digikey="OLD-ND")
+        e = self.sku(old)
+        self.assertEqual(e["sku"]["mouser"], "713-102010469-R")
+        # ...and Digi-Key's, which answered nothing, is the CSV's.
+        self.assertEqual(e["sku"]["digikey"], "102010469-ND")
+
+    def test_a_carried_row_is_read_by_the_link_it_kept(self):
+        # "carried" does not say which distributor the numbers came from;
+        # the product link does.
+        for url, kept, value in ((self.DK, "digikey", "1597-102010469-ND"),
+                                 (self.MO, "mouser", "713-102010469-R")):
+            old = self.old("carried", url=url, mouser="713-102010469-R")
+            for attempted in (None, {self.MPN}):
+                e = self.sku(old, attempted=attempted)
+                self.assertEqual(e["provenance"], "carried")
+                self.assertEqual(e["sku"][kept], value, (url, attempted))
+
+    def test_a_carried_row_with_no_link_it_can_read_follows_the_csv(self):
+        for url in (None, "", "https://example.com/x",
+                    "/en/products/detail/seeed/102010469/1",
+                    "http://www.digikey.com/en/products/detail/x/y/1",
+                    "https://evil.example\\@digikey.com/x"):
+            old = self.old("carried")
+            old["parts"][self.MPN]["url"] = url
+            e = self.sku(old)
+            self.assertEqual(e["sku"]["digikey"], "102010469-ND", url)
+
+    def test_a_number_the_snapshot_lacks_is_not_invented(self):
+        old = self.old()
+        del old["parts"][self.MPN]["sku"]["digikey"]
+        e = self.sku(old)
+        self.assertEqual(e["sku"]["digikey"], "102010469-ND")
+
+    def test_a_hit_names_its_own_listing_as_before(self):
+        hit = {"provenance": "digikey", "unit_usd": 4.4, "stock": 9,
+               "lifecycle": "Active", "sku_digikey": "1597-NEW-ND",
+               "breaks": [], "url": self.DK}
+        e = self.sku(self.old(), fetched={self.MPN: hit},
+                     attempted={self.MPN})
+        self.assertEqual(e["sku"]["digikey"], "1597-NEW-ND")
+        self.assertEqual(e["sku"]["mouser"], "713-102010469")
+
+    def test_a_row_with_nothing_fetched_is_the_csvs(self):
+        old = self.old("csv-seed")
+        e = self.sku(old)
+        self.assertEqual(e["provenance"], "csv-seed")
+        self.assertEqual(e["sku"]["digikey"], "102010469-ND")
+
+    def test_a_seed_run_over_the_committed_files_keeps_every_fetched_number(self):
+        # The committed CSVs and snapshot, as `--seed` reads them. A row a
+        # distributor answered keeps that distributor's part number.
+        old = json.loads(bp.OUT.read_text(encoding="utf-8"))
+        new = bp.assemble(bp.read_boms(), old, {}, "n", attempted=None)
+        for mpn, e in new["parts"].items():
+            prev = old["parts"].get(mpn) or {}
+            src = prev.get("provenance")
+            held_number = (prev.get("sku") or {}).get(src)
+            if src in ("digikey", "mouser") and held_number:
+                self.assertEqual(e["sku"][src], held_number, mpn)
 
 
 class SnapshotSchema(unittest.TestCase):

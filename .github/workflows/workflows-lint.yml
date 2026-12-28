@@ -149,5 +149,14 @@ jobs:
       # names exists, every version file it points at is readable, and the
       # site's watch list still matches what pages.yml actually deploys. That
       # is what stops the button rotting into a wrong answer.
+      # The last line holds a rule this suite broke until 2026-12-28: a script
+      # that appends to $GITHUB_STEP_SUMMARY, called by a test that leaves
+      # the variable set, writes its stand-in report onto this run's page
+      # (test_dev_channel.py: ten "Dev channel" reports a run, of releases
+      # that do not exist). The file is this step's own and nothing here
+      # writes one on purpose, so step_summary_untouched.py fails on any
+      # byte in it. A Python line, so scripts/gates.py still runs the step.
       - name: Unit-test the release-plan engine (and its catalog)
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+          python3 .github/scripts/step_summary_untouched.py

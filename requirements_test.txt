@@ -11,6 +11,6 @@
 # user's install.
 cryptography==51.0.1   # tests/test_signature.py + signature.py Ed25519 verify
 pytest==9.2.0
-PyYAML==6.0.5          # tests/test_quality_scale.py reads quality_scale.yaml (the HA lane pins the same)
+PyYAML==6.0.5          # tests/test_quality_scale.py reads quality_scale.yaml (the HA lane runs its core's own pin, not this one)
 ruff==0.17.8
 mypy==2.5.0

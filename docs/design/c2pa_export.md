@@ -171,10 +171,16 @@ the device CA as its only trust anchor (`trust --trust_anchors`), the same
 with `-d` (the claim as stored), and with no trust material at all.
 `scripts/c2pa_interop.py` reduces each display to the validation state, the
 `validation_status` codes, the claim generator, the title, the instance id,
-the assertion labels and the signer, and fails when any of them differs from
-the committed record (`spec/fixtures/c2pa_witness_profile_v1/interop_c2patool.json`,
+the assertion labels, the signer, and the names of the fields each object it
+reads from carries (so a field it does not read, a signing time for one, is
+a difference the day a display shows it), and fails when any of them differs
+from the committed record (`spec/fixtures/c2pa_witness_profile_v1/interop_c2patool.json`,
 the reduction of the raw displays committed beside it in
-`interop_c2patool/`). It also sets the anchored display beside our own
+`interop_c2patool/`). What it cannot read does not pass as a match: a
+status, assertion or generator entry that is not an object is kept as text,
+and a display of another shape is recorded as unreadable, so each differs
+from the record; and a run's raw captures are saved before anything reads
+them. It also sets the anchored display beside our own
 checker's reading of the same manifest (`view.json`): any failure code one
 reports and the other does not, and whether the stock tool decodes
 `org.securacv.witness_v2` and `c2pa.actions.v2` to the same values. The
@@ -200,6 +206,10 @@ What it shows, and what it does not:
   captures are now the committed record (`"confirmed": true`). The job
   prints its captures into its log as well as uploading them, so a later
   run's display can be read and committed without fetching the artifact.
+  `confirmed` says only that `version.txt` names the pinned tool: the script
+  cannot tell where a capture came from. What stands behind the committed
+  captures is the job, which runs the tool every week, and on a pull request
+  that touches them, and fails on any difference.
 - In its default display, `c2patool` lists `c2pa.actions.v2` and
   `org.securacv.witness_v2` but not the hard binding `c2pa.hash.data`, which
   it reports through `assertion.dataHash.match`; the detailed display lists

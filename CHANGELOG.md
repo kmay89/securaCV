@@ -1,6 +1,131 @@
 # Changelog
 
 ## [Unreleased]
+### The stock-validator record stops matching what it cannot read, two test suites stop writing made-up reports onto a run's page, and the profile's documents say what one tool on one manifest shows
+
+- **A failure code written another way read as no failure.**
+  `scripts/c2pa_interop.py` reduces what `c2patool` displays for the
+  profile fixture and compares it with a committed record. Its `codes()`
+  skipped any entry that was not an object, so a display whose failure list
+  held `"assertion.dataHash.mismatch"` as a bare string reduced to an empty
+  list, the record's own value, and the run printed "the display matches
+  the record". Such an entry is now kept as text, as are an assertion or a
+  generator entry of the same kind and a status list that is not a list,
+  and each differs from the record.
+- **A display of another shape ended the run before its captures were
+  saved.** JSON the reducer does not read (a list where it expects an
+  object) raised an `AttributeError`: the job failed, and the directory it
+  uploads was never written. Such a display is now recorded as unreadable,
+  which differs from the record the way a display that is not JSON does,
+  and `--save` writes the raw captures before anything reads them.
+- **The detailed display was compared for less than the design note said.**
+  It was reduced to its validation state, its labels, the title and the
+  signer's algorithm. Its status codes and the signer's issuer and common
+  name are in the record now, and so are the names of the fields each
+  object carries, in all three displays: a field the script does not read
+  (a signing time, an ingredient) becomes a difference the day a display
+  shows one. The record was rewritten from the committed captures; no
+  capture changed.
+- **"Confirmed" says what the script can know.** The record's `confirmed`
+  is true when `version.txt` names the pinned tool. The note written for
+  the other case said the captures were the `c2pa` crate's own reader
+  output, which was true of the first record and is nothing the script can
+  tell; it now says what `version.txt` names. The docstring, the spec (§10)
+  and the design note say the flag is not a proof of origin: what stands
+  behind the committed captures is the job, which runs the tool and fails
+  on a difference.
+- **Two test suites wrote made-up reports onto the run's page.** A script
+  that appends to `$GITHUB_STEP_SUMMARY`, called through `main()` by a test
+  that leaves the variable set, writes its stand-in report into the summary
+  of the CI step running the tests. `test_c2pa_interop.py` did, once a run
+  ("observed with: `c2patool 0.0.1` … anchored: **Trusted**"), and
+  `.github/scripts/test_dev_channel.py` had done it since before this
+  change: ten "Dev channel (fw-dev-latest)" reports a run, of releases that
+  exist only in the test. Both modules now take the variable out of the
+  environment while they run, and the two steps that run these suites
+  (`lint.yml`, `workflows-lint.yml`) end by failing when their own summary
+  file is not empty. Seen by running each suite with the variable pointed
+  at a scratch file, not read off a run's page; after the change neither
+  suite, nor any other test those two steps run, writes a byte there.
+- **Thirteen more tests for the comparison** (28). Ten mutations of the
+  script were run against the fifteen tests on main and eight passed them:
+  `main()` returning success for a display that moved, the unanchored
+  display or the detailed one left out of the comparison, an empty trust
+  anchor handed to the tool, a settings file written where none may exist,
+  `confirmed` true for a version that only begins with the pin, no run
+  summary, no warning for an unconfirmed record. The new tests hold each
+  through `main()` and a stand-in tool that records what it was handed.
+  Thirty mutations were run against the new file, and each failed at least
+  one test.
+- **The profile's documents caught up with the job.** The spec's status
+  line and its "what is not verified" paragraph, the glossary entry, the
+  spec index and the roadmap paragraph in `spec/quorum_unseal_v2.md` still
+  said no stock validator had been run, in two cases beside the sentence
+  reporting the run. They now say what was observed and how far it goes:
+  one tool (`c2patool` 0.29.1), built on the `c2pa` crate the checker reads
+  through (0.92.8 there and 0.92.10 here, with another crypto backend), so
+  not a second implementation; on one manifest, the fixture, which declares
+  a redaction where `export_events` declares none. §6's open question,
+  whether a stock validator reads `c2pa.redacted` without
+  `parameters.redacted`, is answered for that one tool and stays open for
+  any other. §10's file table lists the captures and the record.
+- **Filed and recorded.** Backlog A166: the stock tool has read the fixture
+  and no manifest as `export_events` writes one, its stderr is saved and
+  never compared, and the record holds that a trust list URI is shown, not
+  which. `.github/RELEASE_LESSONS.md` has an entry for the summary leak.
+
+### A snapshot row that keeps a distributor listing's price keeps the part number it was fetched under, and three verifiers' `--sig-mode` help no longer says either signature would do
+
+- **An offline seed run put the CSV's part number beside another listing's
+  price.** `scripts/bom_pricing.py --seed` re-reads the BOM CSVs and keeps
+  what a distributor answered, and a fetch that misses carries a row's
+  last-known numbers. In both cases `assemble()` began the row's `sku` from
+  the CSV and let the previous snapshot fill only the distributors the CSV
+  left empty. A CSV's distributor number is design intent, and the listing
+  that answered can carry another (`102010469-ND` in the CSV,
+  `1597-102010469-ND` on the listing), so the row kept the listing's price,
+  stock and link and took the CSV's number back. On the committed files
+  that is six rows (`102010469`, `104030087`, `113991114`, `1554F2GYCL`,
+  `CPT-9019S-SMT-TR`, `ESP32-C3-DevKitM-1`), and the seed command
+  rewrote each of them. A row carried from the previous snapshot now keeps
+  the number of the distributor its numbers came from. A live row names
+  that distributor in its provenance; a `carried` row no longer does, so
+  the product link it kept is read instead, through `safe_product_url`,
+  and a link that does not pass leaves the row on the CSV's number. The
+  numbers for the other distributors follow the CSV as before, and a fresh
+  hit names its own listing as before. Neither generator that reads the
+  snapshot (`gen_enclosures.py`, `gen_board_design.py`) reads its part
+  numbers, so no page showed the mismatch; it was in
+  `docs/hardware/pricing.json` for whoever ran the seed command before
+  committing a CSV edit.
+- **Ten tests hold the rule**, in `scripts/tests/test_bom_pricing.py`, with
+  one more assertion in the existing seed test. One of the ten runs the
+  seed path over the committed CSVs and snapshot. Six of them and the new
+  assertion fail without the change; the other four hold its edges (a
+  fresh hit, a row with nothing fetched, a number the snapshot lacks, a
+  link that cannot be read). Nine mutations of the new code were each run
+  against the file, and each failed at least one test.
+- **Two comments that had gone stale.** `docs/hardware/bom_pipeline_setup.md`
+  said the pricing engine has 17 contract tests; the file held 42 before
+  this change, and the sentence now names the file. `requirements_test.txt`
+  said the real-Home-Assistant lane pins the same PyYAML. That lane
+  installs under its core's own constraints, which pin 6.0.3 for the
+  release it runs on while this file is on 6.0.5; the comment now says the
+  lane runs its core's pin.
+- **`--sig-mode` help said either signature would do.** `export_verify`,
+  `log_verify` and `envelope_verify` described `compat` as "Ed25519 OR PQ".
+  The one place the mode is read (`verify_with_domain`) requires the
+  Ed25519 signature in both modes: `compat` leaves the post-quantum
+  signature optional and checks it only when the entry carries one and a
+  post-quantum public key is known, and `strict` requires both. The help
+  now says that. No behavior changed.
+- **Filed and recorded.** Backlog A160: the two apps' fleet browse picks
+  among a device's several IPv4 addresses in hash order (seen with a
+  scratch announcer, not with a device). `.github/RELEASE_LESSONS.md` has
+  an entry for 2026-12-28: a snapshot pull request opened by hand from the
+  automation's branch lost its checks at the next scheduled run, because
+  that run's push parks the new head's runs for a person's approval.
+
 ### A stock C2PA validator reads the profile fixture every week: `c2patool`, built from source at a pinned release, and its display held to a committed record: *Valid*, and *Trusted* with the device CA pinned
 
 - **What it is (item 6 CC2).** `.github/workflows/c2pa-interop.yml` builds

@@ -8,6 +8,8 @@ variable, secret or `if:`; install lines are dropped from the command; a
 step's working-directory and literal env reach the process; identical
 commands run once; a failing fast gate makes --run exit 1 with its output;
 an unparseable workflow and a missing diff base are refusals (exit 2).
+And one check on this repository's own workflows: the two steps that run the
+Python suites are steps --run can run.
 Discovered by lint.yml's `unittest discover -s scripts/tests`.
 """
 import contextlib
@@ -174,6 +176,26 @@ class Gates(unittest.TestCase):
         rc, _, err = self.run_main()  # no git repository here, so no base
         self.assertEqual(rc, 2)
         self.assertIn("no base", err)
+
+
+class TheRepositorysOwnSuites(unittest.TestCase):
+    """The two steps that run the Python suites stay steps --run can run.
+
+    Each ends with a check of its own summary file
+    (.github/scripts/step_summary_untouched.py). It is a Python line for
+    this reason: written as a shell test of "$GITHUB_STEP_SUMMARY", it names
+    a runner variable, and both suites become steps this script only lists.
+    """
+
+    def test_the_two_python_suite_steps_are_fast(self):
+        workflows = SCRIPT.parents[1] / ".github" / "workflows"
+        for name, suite in (("lint.yml", "scripts/tests"), ("workflows-lint.yml", ".github/scripts")):
+            steps = [s for s in mod.Workflow(workflows / name).steps
+                     if f"unittest discover -s {suite} " in s.command]
+            self.assertEqual(len(steps), 1, name)
+            self.assertEqual((steps[0].kind, steps[0].why), ("fast", ""), name)
+            self.assertEqual(steps[0].command.splitlines()[-1].strip(),
+                             "python3 .github/scripts/step_summary_untouched.py", name)
 
 
 if __name__ == "__main__":

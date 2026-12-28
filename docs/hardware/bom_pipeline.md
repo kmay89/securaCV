@@ -135,7 +135,13 @@ python3 canary-local/tools/gen_enclosures.py   # re-merge into build.json
 
 `--seed` is non-destructive: it re-reads the CSVs but preserves live
 distributor fields for MPNs that still exist, so a CSV edit never erases
-fetched history.
+fetched history. The part number a listing answered under is one of those
+fields. A CSV's distributor number is design intent, and the listing that
+answered can carry another (`102010469-ND` in the CSV, `1597-102010469-ND`
+on the listing), so a row that keeps a listing's price, stock and link
+keeps that listing's number beside them: on a seed run, and when a fetch
+misses and the row is carried. The numbers for a distributor the row was
+not fetched from still follow the CSV.
 
 ## pricing.json schema
 
@@ -160,6 +166,8 @@ fetched history.
       "provenance": "digikey | mouser | carried | csv-seed",
       "stock": 4213,              // null when not distributor-verified
       "lifecycle": "Active",
+      // the CSV's distributor numbers, except for the distributor this
+      // row's numbers were fetched from: that one is the listing's own
       "sku": { "digikey": "…", "mouser": "…", "lcsc": "…" },
       "breaks": [ { "qty": 1, "usd": 24.9 }, { "qty": 10, "usd": 22.4 } ],
       "url": "https://…",
