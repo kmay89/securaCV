@@ -147,7 +147,7 @@ pub struct DisclosedFrame {
     pub frame_sha256: String,
 }
 
-/// A frame manifest's instance id: [`derived_uuid`] over the `Unsealed`
+/// A frame manifest's instance id: `derived_uuid` over the `Unsealed`
 /// row's entry hash and the pixels' SHA-256, under its own domain. The same
 /// release of the same pixels always yields the same id.
 pub fn derive_frame_instance_uuid(
