@@ -3842,9 +3842,7 @@ fn write_frame_png(
 /// `<raw>.securacv-handoff.json` aside, then prove a sidecar can be created
 /// there. Either failure refuses with nothing recorded; the returned guard
 /// restores the earlier sidecar unless the caller discards it on success.
-pub(crate) fn prepare_unseal_output(
-    raw_path: &std::path::Path,
-) -> Result<crate::handoff::StaleSidecar> {
+pub(crate) fn prepare_unseal_output(raw_path: &std::path::Path) -> Result<UnsealStale> {
     let sidecar = crate::handoff::sidecar_path_for(raw_path);
     let stale = crate::handoff::set_aside_stale_sidecar(raw_path).map_err(|e| {
         anyhow!(
@@ -3862,7 +3860,43 @@ pub(crate) fn prepare_unseal_output(
             e
         )
     })?;
-    Ok(stale)
+    // A frame PNG from an earlier `--c2pa-png` unseal names that earlier
+    // `Unsealed` row: it goes aside with the sidecar, comes back if this
+    // unseal fails before its release, and is deleted once a new release
+    // succeeds, whether or not this run renders a PNG of its own. Every
+    // build does this, so a build without c2pa-media cannot leave one
+    // beside a newer disclosure either.
+    let png = raw_path.with_extension("png");
+    let frame_png = crate::handoff::set_aside_stale_path(&png).map_err(|e| {
+        anyhow!(
+            "refusing to unseal: a frame PNG from an earlier unseal at {} could not be moved \
+             aside ({}); nothing was recorded and the token is not spent",
+            png.display(),
+            e
+        )
+    })?;
+    Ok(UnsealStale {
+        sidecar: stale,
+        frame_png,
+    })
+}
+
+/// What an earlier unseal left at this output path, moved aside: its
+/// handoff sidecar and its frame PNG. Dropping the guard restores both;
+/// [`UnsealStale::discard`] deletes both once the new release succeeds.
+#[must_use = "dropping the guard restores the earlier outputs; call discard() on success"]
+#[derive(Debug)]
+pub(crate) struct UnsealStale {
+    sidecar: crate::handoff::StaleSidecar,
+    frame_png: crate::handoff::StaleSidecar,
+}
+
+impl UnsealStale {
+    /// The new disclosure replaced the old one: delete what was moved aside.
+    pub(crate) fn discard(self) {
+        self.sidecar.discard();
+        self.frame_png.discard();
+    }
 }
 
 /// The lines `break_glass unseal` prints on success (the first is pinned by

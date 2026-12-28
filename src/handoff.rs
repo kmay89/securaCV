@@ -328,7 +328,15 @@ impl Drop for StaleSidecar {
 /// move that fails, is an error the caller turns into a refusal before
 /// anything is spent.
 pub fn set_aside_stale_sidecar(file: &Path) -> Result<StaleSidecar> {
-    let path = sidecar_path_for(file);
+    set_aside_stale_path(&sidecar_path_for(file))
+}
+
+/// Move whatever an earlier act left at exactly `path` aside, under the
+/// same guard as [`set_aside_stale_sidecar`]: restored on drop unless
+/// discarded. Used for the unseal's frame PNG, which must not outlive the
+/// disclosure it was rendered from.
+pub fn set_aside_stale_path(path: &Path) -> Result<StaleSidecar> {
+    let path = path.to_path_buf();
     let meta = match std::fs::symlink_metadata(&path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

@@ -298,11 +298,15 @@ fn unseal_writes_a_conforming_frame_png() -> Result<()> {
 }
 
 /// A frame size the envelope does not hold: the unseal stands (cleartext,
-/// sidecar, signed record), no PNG is written, and the exit says why.
+/// sidecar, signed record), no PNG is written, and the exit says why. A PNG
+/// an earlier unseal left at that path names the earlier disclosure, so the
+/// new release removes it rather than leave it beside the new sidecar.
 #[test]
 fn a_wrong_frame_size_writes_no_png_and_says_the_unseal_stands() -> Result<()> {
     let site = site()?;
     let out_dir = site.dir.path().join("out");
+    std::fs::create_dir_all(&out_dir)?;
+    std::fs::write(out_dir.join(format!("{ENVELOPE}.png")), b"an earlier frame")?;
     let out = unseal(
         &site,
         &out_dir,
@@ -317,10 +321,15 @@ fn a_wrong_frame_size_writes_no_png_and_says_the_unseal_stands() -> Result<()> {
 }
 
 /// A frame size the renderer refuses spends nothing: the token still works.
+/// An earlier unseal's PNG stays while nothing is released, and goes once a
+/// release without `--c2pa-png` replaces that disclosure.
 #[test]
 fn an_impossible_frame_size_is_refused_before_the_burn() -> Result<()> {
     let site = site()?;
     let out_dir = site.dir.path().join("out");
+    std::fs::create_dir_all(&out_dir)?;
+    let earlier = out_dir.join(format!("{ENVELOPE}.png"));
+    std::fs::write(&earlier, b"an earlier frame")?;
     let out = unseal(
         &site,
         &out_dir,
@@ -329,8 +338,10 @@ fn an_impossible_frame_size_is_refused_before_the_burn() -> Result<()> {
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("the token is not spent"));
     assert!(!out_dir.join(format!("{ENVELOPE}.raw")).exists());
+    assert_eq!(std::fs::read(&earlier)?, b"an earlier frame");
     let again = unseal(&site, &out_dir, &[]);
     assert!(again.status.success(), "{}", text(&again.stderr));
+    assert!(!earlier.exists(), "the earlier PNG outlived its disclosure");
     Ok(())
 }
 
