@@ -4488,6 +4488,19 @@ so — see D2 below.)
   `signingCredential.untrusted`, is what holds "trusted only under our
   anchor"). From the code. Found by the review of #2118 (2026-12-28).
 
+- [ ] **A167 [decision] An export that asked for a time stamp and got none
+  exits 0.** `export_events --c2pa-tsa NAME` writes the sidecar without a
+  token when the TSA gives none that checks, prints one line that says so, and
+  exits 0. The design note gives the reason (the receipt is already in the
+  log, and the token is never worth the sidecar) and a test holds it. A script
+  that needs the token learns of the miss only by reading that line: decide
+  whether a caller can require one (a flag that fails the run after the
+  sidecar is written, or a status of its own). Also open after the review of
+  #2121: no stock validator has read a time-stamped manifest (the interop job
+  reads the unstamped fixture; the stamped one needs a live `c2patool` run to
+  record, as A166 says of any new read), and A164's mutation pass has not been
+  run over rule 24. From the code. Found by the review of #2121 (2026-12-28).
+
 ---
 
 ## 3. Home Assistant (monorepo `custom_components/` + HACS mirror)

@@ -130,7 +130,7 @@ without `tsa`, nothing leaves the hub.
 
 Every manifest `export_events --c2pa` writes follows
 [`spec/c2pa_witness_profile_v1.md`](../../spec/c2pa_witness_profile_v1.md):
-23 numbered rules, each with a stable failure name. In short: one v2 claim,
+24 numbered rules, each with a stable failure name. In short: one v2 claim,
 Ed25519 under the two-certificate device chain; a **device-CA binding**, in
 which the witness chain's own key signs the CA's SHA-256, so a verifier
 holding the chain's key recognizes the CA (it checks the binding under the
@@ -241,23 +241,26 @@ Decisions recorded in the build:
 ### 2.8 The RFC 3161 time stamp (item 6 CC3; profile revision 1)
 
 A time stamp adds one fact a verifier cannot get from the manifest alone: a
-third party's clock saw the claim signature (or the sidecar) no later than
-its `genTime`. The device clock is the one the rest of the manifest trusts;
-a TSA's is not the device's. Profile revision 1 (spec §12) admits it, and
-the decisions behind its shape are these.
+third party signed a digest covering the claim signature (or the sidecar)
+at its `genTime`, by its own clock, so those bytes existed no later than
+that. The device clock is the one the rest of the manifest trusts; a TSA's
+is not the device's. Profile revision 1 (spec §12) admits it, and the
+decisions behind its shape are these.
 
 **Placement: on the claim signature, through the kernel's TSA client.** The
 token is the C2PA v2 countersignature: an RFC 3161 `TimeStampToken` over
 SHA-256 of the COSE `CounterSignature` structure of the claim signature,
 stored in the COSE unprotected header as `sigTst2` (`{"tstTokens": [{"val":
-…}]}`). It is the form the `c2pa` crate itself writes and reads, so a stock
-reader validates it with no extension (the crate reports the manifest
-*Trusted* with or without it). It is outside the claim signature's signed
-bytes, so the claim, every assertion and the witness binding are byte for
-byte what an unstamped export would sign. The request does not go through
-the crate's TSA path (an unpinned URL, an HTTP client it would have to
-compile in): a `StampingSigner` wraps the device signer, and when the crate
-hands it the countersignature bytes it calls the kernel's own client
+…}]}`). It is the form the `c2pa` crate itself writes and reads: the crate's
+reader, the one the checker reads through, takes it with no extension and
+reports the manifest *Trusted* with or without it (no stock validator has
+been run on a stamped manifest; see the fixture, below). It is outside the
+claim signature's signed bytes, so the claim, every assertion and the
+witness binding are byte for byte what an unstamped export would sign. The
+request does not go through the crate's TSA path (an unpinned URL, an HTTP
+client it would have to compile in): a `StampingSigner` wraps the device
+signer, and when the crate hands it the countersignature bytes it calls the
+kernel's own client
 (`tsa::build_request`, `fetch_timestamp`, a fresh nonce), aimed at an entry
 of the anchor policy `log_anchor` already uses (`--c2pa-tsa NAME
 --c2pa-tsa-policy FILE`: its `url`, `allow_http`, `ca` and `cert_sha256`
@@ -333,8 +336,12 @@ rule 24 and the `revision` field). A token carries the TSA's clock, so this
 fixture is checked for reading, not re-signed: `c2pa_profile fixture
 --check` holds its committed manifest and detached token to their committed
 view and reports, without `openssl`. It is written by an ignored test with a
-local TSA. No stock validator has read it yet; the interop job's record is
-still the unstamped manifest's.
+local TSA, whose certificates were issued for two days. That is not a
+deadline on the fixture: rule 24 reads a TSA's certificates at the token's
+`genTime`, not at the time of checking, and a test holds it to that on a
+committed token whose TSA certificates lasted two minutes
+(`tests/fixtures/c2pa_time_stamp_expired_tsa/`). No stock validator has read
+the fixture yet; the interop job's record is still the unstamped manifest's.
 
 ## 3. Usage
 
