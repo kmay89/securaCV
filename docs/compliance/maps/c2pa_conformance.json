@@ -101,6 +101,11 @@
           "test": "an_anchored_token_on_the_claim_signature_passes"
         },
         {
+          "kind": "test",
+          "path": "tests/c2pa_time_stamp.rs",
+          "test": "a_token_outlives_its_tsa_certificates"
+        },
+        {
           "kind": "code",
           "path": "src/c2pa_export.rs",
           "symbol": "pub fn sign_export_sidecar_time_stamped("
@@ -113,7 +118,7 @@
       "depends_on": [
         "item6:CC3"
       ],
-      "limits": "Opt-in: an export with no TSA carries no token, and the profile requires none. A token shows a TSA saw the claim signature (or sidecar) no later than its genTime, by the TSA's clock, not when an event happened; which TSA to trust is the relying party's anchor. No stock validator has read a time-stamped manifest yet. Tests run under --features c2pa-export, with openssl for a local TSA."
+      "limits": "Opt-in: an export with no TSA carries no token, and the profile requires none. A token shows its signer signed a digest covering the claim signature (or sidecar) at its genTime, by its own clock, not when an event happened; which TSA to trust is the relying party's anchor. No stock validator has read a time-stamped manifest yet. Tests run under --features c2pa-export, with openssl for a local TSA."
     },
     {
       "id": "disclosed-frames",

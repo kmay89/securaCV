@@ -60,11 +60,14 @@ chain. Three limits follow, and v1 closes none of them.
 - *Time written another way.* Rule 21 is a scan of the assertions for the
   key names and the one date-time form §8 lists. It does not show that no
   time is encoded some other way.
-- *What a time stamp shows.* Rule 24 (§12) shows that a TSA saw the claim
-  signature, or the sidecar bytes, no later than its `genTime`, by the TSA's
-  clock. It does not show when any witnessed event happened, and it does not
-  evaluate the TSA's standing (a qualified or public status is the relying
-  party's to judge).
+- *What a time stamp shows.* Rule 24 (§12) shows that the signer of the
+  token signed a digest covering the claim signature, or the sidecar bytes,
+  at its `genTime` by its own clock: those bytes existed no later than that.
+  The signer is a TSA the relying party pinned only when a TSA anchor was
+  supplied; without one it is whoever holds the certificate the token
+  carries (*not anchored*). The rule does not show when any witnessed event
+  happened, and it does not evaluate the TSA's standing (a qualified or
+  public status is the relying party's to judge).
 
 ## 1. Shape
 
@@ -458,6 +461,14 @@ signature time the reader reports with no token the checker reads (rule 15).
 
 No token passes: the profile does not require one.
 
+The TSA certificate, and its chain to a supplied anchor, are read at the
+token's `genTime`, not at the time of checking, and no revocation source is
+consulted. So a token stays checkable after its TSA's certificates expire
+(`tests/c2pa_time_stamp.rs`, `a_token_outlives_its_tsa_certificates`, on a
+committed token whose TSA certificates lasted two minutes), and what to do
+about a TSA whose key is compromised later is the relying party's anchor
+decision, not something this rule sees.
+
 **The time-stamp line.** `c2pa_profile check` and `export_verify
 --c2pa-manifest` end with one line: `time stamp: none (…)`, or `time stamp:
 genTime <UTC>, TSA "<common name>", signer certificate sha256:<prefix>…,
@@ -489,7 +500,11 @@ clock, so the manifest cannot be re-signed to the same view: `c2pa_profile
 fixture --check` and `tests/c2pa_time_stamp.rs` check that the committed
 files still read and check to the committed JSON. It is written by an
 ignored test that runs a local TSA under `openssl` (`tests/c2pa_time_stamp.rs`,
-`write_time_stamped_fixture`). The stdlib-only generator does not walk it,
+`write_time_stamped_fixture`). That TSA's certificates were issued for two
+days (to 2026-12-30T17:28:44Z); rule 24 reads them at `genTime`, so the
+fixture stays current after they expire, and a tool that evaluates
+certificates at the current time has to be given the token's time (`openssl
+ts -verify -attime`). The stdlib-only generator does not walk it,
 and no stock validator has read a time-stamped profile manifest.
 
 ## 13. Revision 2: the disclosed frame (item 6's CC4)

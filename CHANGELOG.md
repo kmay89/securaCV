@@ -65,6 +65,64 @@
   itself (the seal does that), and the size is the operator's to name.
   Nothing about who or what the frame shows is computed.
 
+### The time-stamped writer counts the token it asked for, a time stamp is held to outliving its TSA's certificates, and a runner without `openssl` fails instead of passing the tests that need it
+
+- **A check that could not fire for the case it names.**
+  `sign_export_sidecar_time_stamped` re-reads its own output and refuses a
+  manifest that "carries no token checked against the TSA anchor", and it
+  decided that from rule 24's verdict alone. Rule 24 passes a manifest with
+  no time stamp, because one is optional, so the refusal could never happen
+  for a missing token. Nothing reaches that case today: the signer's hook
+  returns a reply or an error, and the `c2pa` crate fails the signing on an
+  error. The check now requires exactly one token, on the claim signature,
+  chained to the supplied TSA anchor, with rule 24 passing; a unit test
+  holds an unstamped manifest checked with a TSA anchor to "rule 24 passes,
+  and the writer still does not call it stamped".
+- **`c2pa_profile fixture --check` named a directory it had not read.** With
+  the time-stamped fixture's directory absent it skipped that check and
+  still printed `current (<base>, <time-stamped>)`. It now prints the base
+  as current and says the time-stamped fixture was not checked because the
+  directory does not exist. The committed fixture has its own test, which
+  reads the directory and fails without it; this changes the command's line
+  only.
+- **Two `export_events --c2pa-tsa` paths had no test.** "A TSA that fails
+  costs the token, never the sidecar" was stated in the code and the notes
+  and held by no test: one now aims the anchor-policy entry at a closed
+  loopback port and holds the run to exit 0, a sidecar with no token that
+  the profile checker passes, and the line that says no token came back and
+  names `c2pa_profile time-stamp-query`. And a build with `c2pa-export` but
+  without `tsa` is held to refusing the flag before the database is opened,
+  with nothing written.
+- **A time stamp outlives its TSA's certificates, and a test now says so.**
+  The profile's time-stamped fixture was made with TSA certificates issued
+  for two days (to 2026-12-30T17:28:44Z), and nothing said whether its check
+  would still pass after that. It does: rule 24 reads a TSA's certificates
+  at the token's `genTime`, not at the time of checking.
+  `a_token_outlives_its_tsa_certificates` holds it to that on a committed
+  detached token whose TSA certificates lasted two minutes and have expired
+  (`tests/fixtures/c2pa_time_stamp_expired_tsa/`), and the spec states it
+  with what follows from it: no revocation source is consulted, and a tool
+  that evaluates certificates at the current time, as `openssl ts -verify`
+  does, has to be given the token's time.
+- **A runner without `openssl` now fails instead of passing untested.** The
+  TSA, time-stamp, court-export and hand-off tests mint their certificates
+  and tokens with the `openssl` command and return early, as passed, when it
+  is not on `PATH`. That suits a developer's machine; in CI it would turn
+  every one of them into a test that ran nothing, and the pinned runner
+  image is due to move. `rust.yml`'s `build` and `optional-features` jobs
+  now run `openssl version` first. Left for a decision (A167): an export
+  that asked for a time stamp and got none still exits 0 and says so in one
+  line.
+- **What a token shows, said as it is (rule 4).** The spec, the design note,
+  the changelog entry below and the compliance row said a token shows "a TSA
+  saw the claim signature". A TSA signs a digest, and the signer is a TSA
+  the relying party pinned only when a TSA anchor was supplied; without one
+  it is whoever holds the certificate the token carries. They now say so.
+  The design note said a stock reader validates a time-stamped manifest with
+  no extension: what has read one is the `c2pa` crate's own reader, and it
+  says that. The design note and `spec/README.md` still counted 23 rules
+  after rule 24 was added.
+
 ### A C2PA sidecar can carry an RFC 3161 time stamp on its claim signature, asked through the kernel's own TSA client, or a detached one for an offline export; profile rule 24 checks it against a pinned TSA certificate, and both checkers end with a time-stamp line
 
 - **What it is (item 6 CC3; profile v1 revision 1).** `export_events --c2pa
@@ -120,9 +178,11 @@
   and the `export_verify` line in `tests/export_verify_cli.rs`. The
   compliance row `time-stamp` is now `structural`; `spec/quorum_unseal_v2.md`
   §5 and §6 item 6 and `docs/timestamping.md` say so.
-- **What it does not show.** A token shows a TSA saw the claim signature,
-  or the sidecar, no later than its `genTime` by the TSA's clock; not when
-  any event happened, and not whether that TSA deserves trust. `genTime`
+- **What it does not show.** A token shows that its signer signed a digest
+  covering the claim signature, or the sidecar, at its `genTime` by its own
+  clock, so those bytes existed no later than that; not when any event
+  happened, and not whether that TSA deserves trust (without a TSA anchor
+  the signer is whoever holds the certificate the token carries). `genTime`
   is the disclosure time to the second, and an export-time request tells
   the TSA an export happened then; hence opt-in, and the detached flow. No
   stock validator has read a time-stamped profile manifest yet.

@@ -505,6 +505,118 @@ fn committed_time_stamped_fixture_is_current() {
     assert_eq!(report.time_stamps.len(), 1);
 }
 
+/// A time stamp stays checkable after its TSA's certificates expire: rule 24
+/// reads them at the token's `genTime`, not at the time of checking. The
+/// committed token is a detached reply over the base fixture's sidecar, from
+/// a throwaway TSA whose root and leaf were issued for two minutes
+/// (`tests/fixtures/c2pa_time_stamp_expired_tsa/`). No openssl needed.
+#[test]
+fn a_token_outlives_its_tsa_certificates() {
+    let (_, base) = fixture_dirs();
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/c2pa_time_stamp_expired_tsa");
+    let manifest = std::fs::read(base.join("manifest.c2pa")).unwrap();
+    let bundle = std::fs::read(base.join("bundle.json")).unwrap();
+    let token = std::fs::read(dir.join("detached.tsr")).unwrap();
+    let anchor = std::fs::read_to_string(dir.join("tsa_anchor.crt")).unwrap();
+
+    // The case under test, not an accident: the TSA's root has expired.
+    let (_, pem) = x509_parser::pem::parse_x509_pem(anchor.as_bytes()).expect("anchor PEM");
+    let root = pem.parse_x509().expect("anchor certificate");
+    let not_before = root.validity().not_before.timestamp();
+    let not_after = root.validity().not_after.timestamp();
+    assert!(
+        not_after < c2pa_profile::now_unix(),
+        "this fixture's TSA root must have expired (see its README)"
+    );
+
+    let c = credentials_from_seed(fixture::SEED).expect("credentials");
+    let report = check_manifest_with(
+        &manifest,
+        &bundle,
+        &CheckInputs {
+            anchor_pem: Some(&c.ca_cert_pem),
+            device_key: Some(&c.device_public_key),
+            tsa_anchor_pem: Some(&anchor),
+            detached_time_stamp: Some(&token),
+        },
+    )
+    .expect("readable");
+    let [ts] = report.time_stamps.as_slice() else {
+        panic!("one time stamp expected, read {}", report.time_stamps.len());
+    };
+    assert!(
+        ts.covers(),
+        "the token no longer covers the base fixture's manifest.c2pa: mint a new one \
+         (tests/fixtures/c2pa_time_stamp_expired_tsa/README.md)"
+    );
+    // The token was made while the certificates were valid.
+    let gen_time = ts
+        .token
+        .as_ref()
+        .and_then(|t| t.gen_time_unix)
+        .expect("genTime");
+    assert!((not_before..=not_after).contains(&gen_time));
+
+    assert!(report.conforms, "{:#?}", report.failures());
+    assert_eq!(report.time_stamp_verdict(), Some(Verdict::Pass));
+    assert_eq!(ts.signature, "validated");
+    assert_eq!(ts.tsa_trust.as_deref(), Some("trusted"));
+    assert!(
+        report
+            .time_stamp_line()
+            .contains("checked against the pinned TSA certificate"),
+        "{}",
+        report.time_stamp_line()
+    );
+}
+
+/// `fixture --check` names what it read: with the time-stamped directory
+/// absent it says that fixture was not checked, and does not list it as
+/// current.
+#[test]
+fn the_fixture_check_names_only_the_directories_it_read() {
+    let (dir, base) = fixture_dirs();
+    let run = |time_stamp_dir: &Path| {
+        let out = bin()
+            .args(["fixture", "--check", "--dir"])
+            .arg(&base)
+            .arg("--time-stamp-dir")
+            .arg(time_stamp_dir)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        stdout
+    };
+    let both = run(&dir);
+    assert!(
+        both.contains(&format!("current ({}, {})", base.display(), dir.display())),
+        "{both}"
+    );
+    assert!(!both.contains("not checked"), "{both}");
+
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("not-there");
+    let one = run(&missing);
+    assert!(
+        one.contains(&format!("current ({});", base.display())),
+        "{one}"
+    );
+    assert!(
+        one.contains("the time-stamped fixture was not checked"),
+        "{one}"
+    );
+    assert!(
+        one.contains(&format!("{} does not exist", missing.display())),
+        "{one}"
+    );
+}
+
 /// Writes the time-stamped fixture with a fresh local TSA. Run by hand:
 /// `SECURACV_WRITE_TIME_STAMP_FIXTURE=1 cargo test --features c2pa-export
 /// --test c2pa_time_stamp -- --ignored write_time_stamped_fixture`.
@@ -553,6 +665,15 @@ fn export_events(temp: &Path, policy: &Path, name: &str) -> std::process::Output
         .arg("--c2pa-tsa-policy")
         .arg(policy)
         .env_remove("DEVICE_KEY_SEED")
+        // A loopback TSA is asked directly, whatever proxy the environment
+        // names.
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .env_remove("HTTPS_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("HTTP_PROXY")
+        .env_remove("http_proxy")
+        .env_remove("ALL_PROXY")
         .output()
         .unwrap()
 }
@@ -568,6 +689,94 @@ fn export_events_refuses_an_unknown_tsa_before_it_opens_anything() {
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("no such TSA"), "{stderr}");
     assert!(!temp.path().join("witness.db").exists());
+}
+
+/// A build without the `tsa` feature has no client to ask with: the flag is
+/// refused where an unknown name is, before the database is opened, and the
+/// message names the offline path.
+#[cfg(not(feature = "tsa"))]
+#[test]
+fn export_events_without_a_tsa_client_refuses_the_flag_before_it_opens_anything() {
+    let temp = tempfile::tempdir().unwrap();
+    let policy = write_policy(temp.path(), "https://tsa.invalid/tsr", &creds().ca_cert_pem);
+    let out = export_events(temp.path(), &policy, "local");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("this build has no TSA client"), "{stderr}");
+    assert!(stderr.contains("nothing was exported"), "{stderr}");
+    assert!(stderr.contains("c2pa_profile time-stamp-query"), "{stderr}");
+    assert!(!temp.path().join("witness.db").exists());
+    assert!(!temp.path().join("export.json").exists());
+    assert!(!temp.path().join("export.json.c2pa").exists());
+}
+
+/// A TSA that does not answer costs the token, never the sidecar: the export
+/// succeeds, the sidecar is written without a time stamp and stays inside
+/// the profile, and the run says so and names the detached flow.
+#[cfg(feature = "tsa")]
+#[test]
+fn export_events_writes_the_sidecar_without_a_token_when_the_tsa_fails() {
+    let temp = tempfile::tempdir().unwrap();
+    // A loopback port nothing listens on: bound to learn a free one, then
+    // closed again.
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    // The entry's CA has to be a readable file. No token comes back, so
+    // nothing is ever chained to it: the device CA stands in.
+    let c = credentials_from_seed(fixture::SEED).expect("credentials");
+    let policy = write_policy(
+        temp.path(),
+        &format!("http://127.0.0.1:{port}/tsr"),
+        &c.ca_cert_pem,
+    );
+    let out = export_events(temp.path(), &policy, "local");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let note = stdout
+        .lines()
+        .find(|l| l.contains("c2pa: time stamp:"))
+        .unwrap_or_else(|| panic!("no time-stamp line in:\n{stdout}"));
+    assert!(note.contains("time stamp: none"), "{note}");
+    assert!(
+        note.contains("TSA entry \"local\" gave no token that checks"),
+        "{note}"
+    );
+    assert!(
+        note.contains("the sidecar was written without one"),
+        "{note}"
+    );
+    assert!(note.contains("c2pa_profile time-stamp-query"), "{note}");
+    assert!(!note.contains("genTime"), "{note}");
+
+    let bundle = std::fs::read(temp.path().join("export.json")).unwrap();
+    let manifest = std::fs::read(temp.path().join("export.json.c2pa")).unwrap();
+    assert!(c2pa_time_stamp::embedded_tokens(&manifest)
+        .unwrap()
+        .is_empty());
+    let report = check_manifest_with(
+        &manifest,
+        &bundle,
+        &CheckInputs {
+            anchor_pem: Some(&c.ca_cert_pem),
+            device_key: Some(&c.device_public_key),
+            tsa_anchor_pem: None,
+            detached_time_stamp: None,
+        },
+    )
+    .expect("readable");
+    assert!(report.conforms, "{:#?}", report.failures());
+    assert!(report.time_stamps.is_empty());
+    assert!(
+        report.time_stamp_line().starts_with("time stamp: none"),
+        "{}",
+        report.time_stamp_line()
+    );
 }
 
 /// The whole online path, through the kernel's own client, against a TSA
