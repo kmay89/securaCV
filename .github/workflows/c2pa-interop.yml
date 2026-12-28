@@ -1,0 +1,111 @@
+name: C2PA stock-validator interop (c2patool, never required)
+
+# Item 6 CC2 (spec/quorum_unseal_v2.md §6; docs/design/c2pa_export.md §2.7).
+# Runs the C2PA project's own command-line validator, c2patool, built from
+# source at a pinned release, over the committed witness-manifest profile v1
+# fixture (spec/fixtures/c2pa_witness_profile_v1/: bundle.json and its
+# sidecar manifest.c2pa), and holds what it displays — the validation state,
+# the validation_status codes, the claim generator, the title, the assertion
+# labels including org.securacv.witness_v2 — to the committed record
+# interop_c2patool.json. scripts/c2pa_interop.py does the reading and the
+# comparing; its offline half is tested in scripts/tests/test_c2pa_interop.py.
+#
+# NEVER A REQUIRED CHECK. This workflow reports how one outside tool reads our
+# manifests today; it is not a gate on our code, and an upstream release that
+# changes a display must not block a merge. Do not add it to branch
+# protection or to any list of required checks. A red run means the record
+# and the tool disagree: read the step summary and the uploaded captures, and
+# either commit the new captures (the display moved and is right) or fix the
+# manifest (it is wrong). The pin moves only with the record (the script
+# fails a tool off the pin, and the test holds the two together).
+#
+# Weekly on main and on demand (workflow_dispatch works from the default
+# branch only), and on a pull request that touches the workflow, its script
+# and test, or the fixture. No push trigger: the weekly run covers main.
+on:
+  schedule:
+    - cron: '37 4 * * 3'   # Wednesdays 04:37 UTC
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/c2pa_interop.py'
+      - 'scripts/tests/test_c2pa_interop.py'
+      - 'spec/fixtures/c2pa_witness_profile_v1/**'
+      - '.github/workflows/c2pa-interop.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  # PRs collapse per branch; each scheduled or dispatched run gets its own
+  # group (CI.md R3).
+  group: c2pa-interop-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  c2patool:
+    name: c2patool reads the profile fixture
+    runs-on: ubuntu-24.04  # pinned ahead of the 26.04 image move; revisit before 24.04 retires
+    timeout-minutes: 45
+    env:
+      # The newest c2patool release that was at least two weeks old when it
+      # was set (crates.io, 2026-12-11). It builds against c2pa 0.92 from its
+      # own lockfile, with the openssl crypto backend — not the
+      # rust_native_crypto backend the kernel signs with. A bump is this line
+      # plus a re-recorded interop_c2patool.json; test_c2pa_interop.py holds
+      # the two equal.
+      C2PATOOL_VERSION: "0.29.1"
+    steps:
+      - uses: actions/checkout@v7
+      # The script and its tests are stdlib only (CI.md R9).
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: pyproject.toml
+      - name: The record is the reduction of the committed captures
+        run: python3 -I scripts/c2pa_interop.py --check
+      - name: The comparer's own tests (offline)
+        run: python3 -m unittest discover -s scripts/tests -p 'test_c2pa_interop.py' -v
+      # Built from source, never a downloaded binary, and cached under the
+      # version it was built at (the sbom.yml pattern: the version comes
+      # before the OS so no version's key is a prefix of another's). A cold
+      # cache rebuilds the same release.
+      - name: Cache the c2patool binary
+        id: tool
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/c2patool
+          key: c2patool-${{ env.C2PATOOL_VERSION }}-${{ runner.os }}
+      - name: Install c2patool (from source, pinned, its own lockfile)
+        if: steps.tool.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        run: |
+          rustc --version
+          cargo install c2patool --locked --version "$C2PATOOL_VERSION"
+      - name: c2patool's display against the record
+        run: python3 -I scripts/c2pa_interop.py --c2patool "$HOME/.cargo/bin/c2patool" --save c2pa-interop-out
+      # Always kept: on a red run these are what to read, and on the first
+      # confirming run they are what to commit (to
+      # spec/fixtures/c2pa_witness_profile_v1/interop_c2patool/, then
+      # `python3 -I scripts/c2pa_interop.py --from <that dir> --write`).
+      # The same captures, in the log: an artifact expires and some readers
+      # cannot fetch artifact storage, but the job log is served by the API.
+      - name: Print what c2patool displayed
+        if: success() || failure()
+        run: |
+          for f in c2pa-interop-out/*; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"
+            echo "----- BEGIN $(basename "$f") -----"
+            cat "$f"
+            echo
+            echo "----- END $(basename "$f") -----"
+            echo "::endgroup::"
+          done
+      - name: Upload what c2patool displayed
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: c2pa-interop-c2patool-${{ env.C2PATOOL_VERSION }}
+          path: c2pa-interop-out
+          if-no-files-found: warn

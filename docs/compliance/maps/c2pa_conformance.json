@@ -57,24 +57,35 @@
           "path": "spec/c2pa_witness_profile_v1.md"
         }
       ],
-      "limits": "The profile is our own; no stock validator was run on a profile manifest and the C2PA text was not fetched (CC2 records stock-tool display). Its tests run under --features c2pa-export."
+      "limits": "The profile is our own and the C2PA text was not fetched. One stock validator, c2patool, reads the fixture in a scheduled job that is never required (row stock-validator-interop); its record is confirmed from a c2patool 0.29.1 run. Its tests run under --features c2pa-export."
     },
     {
       "id": "stock-validator-interop",
       "clause": "generator: interoperability",
       "clause_verified": false,
       "requirement": "Manifests read correctly in other validators.",
-      "mechanism": "Recorded display in stock tools.",
-      "status": "designed",
+      "mechanism": "A weekly job that is never a required check (.github/workflows/c2pa-interop.yml) builds the C2PA project's c2patool from source at a pinned release, reads the profile fixture's sidecar with and without the device CA as trust anchor, and fails when the validation state, the status codes, the generator, the title or the assertion labels it displays differ from the committed record (scripts/c2pa_interop.py).",
+      "status": "structural",
       "evidence": [
         {
           "kind": "design",
           "path": "docs/design/c2pa_export.md"
+        },
+        {
+          "kind": "code",
+          "path": "scripts/c2pa_interop.py",
+          "symbol": "def build_record("
+        },
+        {
+          "kind": "test",
+          "path": "scripts/tests/test_c2pa_interop.py",
+          "test": "test_a_failure_code_our_checker_does_not_report_is_named"
         }
       ],
       "depends_on": [
         "item6:CC2"
-      ]
+      ],
+      "limits": "Never a required check: the record is c2patool 0.29.1's own display (Trusted when anchored, Valid with signingCredential.untrusted when not). One tool only; it shows how c2patool reads the manifest, not that any other validator accepts it. The offline test pins the comparer, not the tool."
     },
     {
       "id": "time-stamp",

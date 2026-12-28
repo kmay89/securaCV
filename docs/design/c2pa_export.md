@@ -159,8 +159,54 @@ of the spec. The committed fixture
 (`spec/fixtures/c2pa_witness_profile_v1/`) is re-checked in CI by the Rust
 writer and by a stdlib-only Python walk of the JUMBF and CBOR. The rules
 were written against the C2PA specification as the `c2pa` crate 0.92.10
-implements it (it reports 2.4.0); the specification text was not fetched,
-and no stock validator has been run on a profile manifest (CC2).
+implements it (it reports 2.4.0); the specification text was not fetched.
+
+**Stock-validator interop (item 6 CC2).** One stock validator reads the
+fixture on a schedule: `.github/workflows/c2pa-interop.yml` builds the C2PA
+project's own `c2patool` from source at a pinned release (`cargo install
+c2patool --locked`, 0.29.1; it links the `c2pa` crate's openssl crypto
+backend, not the `rust_native_crypto` one the kernel signs with) and runs it
+three ways over `bundle.json` with `--external-manifest manifest.c2pa`: with
+the device CA as its only trust anchor (`trust --trust_anchors`), the same
+with `-d` (the claim as stored), and with no trust material at all.
+`scripts/c2pa_interop.py` reduces each display to the validation state, the
+`validation_status` codes, the claim generator, the title, the instance id,
+the assertion labels and the signer, and fails when any of them differs from
+the committed record (`spec/fixtures/c2pa_witness_profile_v1/interop_c2patool.json`,
+the reduction of the raw displays committed beside it in
+`interop_c2patool/`). It also sets the anchored display beside our own
+checker's reading of the same manifest (`view.json`): any failure code one
+reports and the other does not, and whether the stock tool decodes
+`org.securacv.witness_v2` and `c2pa.actions.v2` to the same values. The
+anchor is not committed: it is the CA certificate in `view.json`'s chain,
+which `c2pa_profile fixture --check` holds to the published test seed, and
+the script checks its SHA-256 against the `device_ca_sha256` the signed
+witness assertion carries.
+
+What it shows, and what it does not:
+
+- It shows how one tool, at one version, displays one fixture manifest. It
+  does not show that any other validator accepts a profile manifest, and
+  "Trusted" there means only that the tool chained the Ed25519 signature to
+  the anchor we handed it.
+- **The record is c2patool's own display.** It was first written, before
+  `c2patool` had run here, from the `c2pa` crate's own `Reader` output for
+  the same three reads (the library `c2patool` wraps), and marked
+  unconfirmed. The job's first run, `c2patool` 0.29.1 (built on `c2pa`
+  0.92.8 and the openssl backend, reading `bundle.json` as format `json`),
+  displayed exactly that: *Trusted* with no failure code when anchored and
+  *Valid* with `signingCredential.untrusted` when not, nothing our checker
+  does not report and nothing it reports that the tool does not. Those
+  captures are now the committed record (`"confirmed": true`). The job
+  prints its captures into its log as well as uploading them, so a later
+  run's display can be read and committed without fetching the artifact.
+- In its default display, `c2patool` lists `c2pa.actions.v2` and
+  `org.securacv.witness_v2` but not the hard binding `c2pa.hash.data`, which
+  it reports through `assertion.dataHash.match`; the detailed display lists
+  all three. The record keeps that difference rather than hiding it.
+- The job is never a required check: an upstream release that changes a
+  display must not block a merge, so a divergence is a red scheduled run to
+  read, not a gate.
 
 Decisions recorded in the build:
 
@@ -196,7 +242,22 @@ c2pa_profile check --manifest export.json.c2pa --bundle export.json \
 c2pa_profile rules                                   # the 23 rules
 
 # Third parties: any C2PA/Content Credentials verifier, given the sidecar +
-# bundle (+ device_ca.pem for full trust).
+# bundle (+ device_ca.pem for full trust). With the C2PA project's c2patool:
+c2patool export.json --external-manifest export.json.c2pa \
+  trust --trust_anchors device_ca.pem
+```
+
+The stock-validator interop job (§2.7) runs that `c2patool` command on the
+profile fixture weekly and on demand (Actions → "C2PA stock-validator
+interop (c2patool, never required)"; a dispatch works from the default
+branch only), and on a pull request that touches the fixture, the script or
+the workflow. Offline, the comparison runs against saved displays:
+
+```sh
+python3 -I scripts/c2pa_interop.py --check            # record == committed captures
+python3 -I scripts/c2pa_interop.py --from <dir>       # a run's saved displays
+python3 -I scripts/c2pa_interop.py --from <dir> --write   # adopt them as the record
+python3 -I scripts/c2pa_interop.py --c2patool c2patool --save <dir>   # the job's step
 ```
 
 ## 4. What this deliberately does not do (v1)
