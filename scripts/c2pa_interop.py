@@ -39,10 +39,11 @@ unanchored.json: c2patool's stdout; version.txt: `c2patool --version`), so
 the comparison is testable without the tool. The committed captures sit in
 the fixture's interop_c2patool/ directory; the record is their reduction.
 "confirmed" says one thing: version.txt names the pinned tool. This script
-cannot tell where a capture came from, so the evidence that the committed
-ones are c2patool's is the job log they were copied from. A record whose
-captures name anything else says so ("confirmed": false), and a run against
-it warns until the captures of a run at the pin replace them.
+cannot tell where a capture came from. What stands behind the committed
+ones is the job, which runs the tool and fails on any difference from them.
+A record whose captures name anything else says so ("confirmed": false),
+and a run against it warns until the captures of a run at the pin replace
+them.
 
 A display this script cannot reduce (not JSON, or JSON of another shape) is
 recorded as unreadable, which differs from the record; --save writes the raw
