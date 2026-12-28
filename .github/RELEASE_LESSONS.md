@@ -13,6 +13,13 @@ any platform.
 > same shape (symptom → cause → fix → applies-to), and generalize it to the
 > other app targets rather than fixing only the one that broke.
 
+## 2026-12-28 — A snapshot pull request opened by hand was green for two days, and the automation's next run took its checks away
+
+- **Symptom:** #2114, opened by hand on 2026-12-26 from `bot/homeassistant-freshness` (the weekly Hub snapshot; this repository does not let Actions open pull requests, so the run files an issue with a compare link), was green on its head. On 2026-12-28 at 14:42 UTC it had a new head and no checks: seven `pull_request` runs created by `github-actions[bot]`, each at `action_required` with no job started. No person had pushed.
+- **Cause:** the weekly run rebuilds its branch and force-pushes it whenever its refreshed snapshot differs from main's (`git push -f origin "$BRANCH"`, with `secrets.FRESHNESS_PAT || github.token`), and the secret is not set. A push made with the default token to a branch that has an open pull request is the approval gate of entry (u) (2026-07-31): the runs are created and parked until a person approves them. `bom-pricing.yml` pushes `bot/bom-pricing` the same way every night. So a pull request opened from either branch keeps its checks only until the next scheduled run, and entry (u)'s remedy, a push from a contributor's own token, does not last on a branch the next run force-pushes over.
+- **Fix:** the automation's commit carried unchanged on a contributor branch as its own pull request (#2116: every check ran and passed, merged), and #2114 closed with a note that names it. The agent approved no run: approving a parked run is a person's decision. The seven parked runs were never approved and now read `failure`, still with no job.
+- **Applies to:** both snapshot workflows, and any pull request opened by hand from a branch a workflow pushes. Merge it before that workflow's next scheduled run (a day for the BOM snapshot, a week for the Hub's), or open it from a contributor branch that carries the automation's commit. The workflows' own comments say a `FRESHNESS_PAT` secret lets the run open its pull request and have checks report on it; that path has not been exercised here. And "no checks on the head" two days after a green run is this gate, not slow CI, which is the reading entry (u) already warns about.
+
 ## 2026-12-26 (b) — A test failed one run in three thousand, and the cause was a lock its fork had inherited
 
 - **Symptom:** on 2026-12-12 a repeat of the kernel's `module_runtime` tests lost one run in about 3,000 to "sandbox: child did not reply within 45s; killed", each time in `sandbox_blocks_changing_the_parents_limits_and_scheduling`. Nothing else in the run was wrong, and the next run passed.

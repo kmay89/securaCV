@@ -1,6 +1,58 @@
 # Changelog
 
 ## [Unreleased]
+### A snapshot row that keeps a distributor listing's price keeps the part number it was fetched under, and three verifiers' `--sig-mode` help no longer says either signature would do
+
+- **An offline seed run put the CSV's part number beside another listing's
+  price.** `scripts/bom_pricing.py --seed` re-reads the BOM CSVs and keeps
+  what a distributor answered, and a fetch that misses carries a row's
+  last-known numbers. In both cases `assemble()` began the row's `sku` from
+  the CSV and let the previous snapshot fill only the distributors the CSV
+  left empty. A CSV's distributor number is design intent, and the listing
+  that answered can carry another (`102010469-ND` in the CSV,
+  `1597-102010469-ND` on the listing), so the row kept the listing's price,
+  stock and link and took the CSV's number back. On the committed files
+  that is six rows (`102010469`, `104030087`, `113991114`, `1554F2GYCL`,
+  `CPT-9019S-SMT-TR`, `ESP32-C3-DevKitM-1`), and the seed command
+  rewrote each of them. A row carried from the previous snapshot now keeps
+  the number of the distributor its numbers came from. A live row names
+  that distributor in its provenance; a `carried` row no longer does, so
+  the product link it kept is read instead, through `safe_product_url`,
+  and a link that does not pass leaves the row on the CSV's number. The
+  numbers for the other distributors follow the CSV as before, and a fresh
+  hit names its own listing as before. Neither generator that reads the
+  snapshot (`gen_enclosures.py`, `gen_board_design.py`) reads its part
+  numbers, so no page showed the mismatch; it was in
+  `docs/hardware/pricing.json` for whoever ran the seed command before
+  committing a CSV edit.
+- **Ten tests hold the rule**, in `scripts/tests/test_bom_pricing.py`, with
+  one more assertion in the existing seed test. One of the ten runs the
+  seed path over the committed CSVs and snapshot. Six of them and the new
+  assertion fail without the change; the other four hold its edges (a
+  fresh hit, a row with nothing fetched, a number the snapshot lacks, a
+  link that cannot be read). Nine mutations of the new code were each run
+  against the file, and each failed at least one test.
+- **Two comments that had gone stale.** `docs/hardware/bom_pipeline_setup.md`
+  said the pricing engine has 17 contract tests; the file held 42 before
+  this change, and the sentence now names the file. `requirements_test.txt`
+  said the real-Home-Assistant lane pins the same PyYAML. That lane
+  installs under its core's own constraints, which pin 6.0.3 for the
+  release it runs on while this file is on 6.0.5; the comment now says the
+  lane runs its core's pin.
+- **`--sig-mode` help said either signature would do.** `export_verify`,
+  `log_verify` and `envelope_verify` described `compat` as "Ed25519 OR PQ".
+  The one place the mode is read (`verify_with_domain`) requires the
+  Ed25519 signature in both modes: `compat` leaves the post-quantum
+  signature optional and checks it only when the entry carries one and a
+  post-quantum public key is known, and `strict` requires both. The help
+  now says that. No behavior changed.
+- **Filed and recorded.** Backlog A160: the two apps' fleet browse picks
+  among a device's several IPv4 addresses in hash order (seen with a
+  scratch announcer, not with a device). `.github/RELEASE_LESSONS.md` has
+  an entry for 2026-12-28: a snapshot pull request opened by hand from the
+  automation's branch lost its checks at the next scheduled run, because
+  that run's push parks the new head's runs for a person's approval.
+
 ### A stock C2PA validator reads the profile fixture every week: `c2patool`, built from source at a pinned release, and its display held to a committed record: *Valid*, and *Trusted* with the device CA pinned
 
 - **What it is (item 6 CC2).** `.github/workflows/c2pa-interop.yml` builds
