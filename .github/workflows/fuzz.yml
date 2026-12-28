@@ -26,6 +26,7 @@ on:
       - "src/module_runtime/**"
       - "src/api/mod.rs"
       - "src/adapter/webhook.rs"
+      - "src/png_chunks.rs"
       - ".github/workflows/fuzz.yml"
       - ".github/scripts/touch-own-crates.sh"
   push:
@@ -42,6 +43,7 @@ on:
       - "src/module_runtime/**"
       - "src/api/mod.rs"
       - "src/adapter/webhook.rs"
+      - "src/png_chunks.rs"
       - ".github/workflows/fuzz.yml"
       - ".github/scripts/touch-own-crates.sh"
   schedule:
@@ -145,10 +147,11 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04  # pinned ahead of the 26.04 image move; revisit before 24.04 retires
     # This job's runtime is arithmetic, and the list of targets sets it: every
-    # target gets the same minutes, on top of one build of them all. Fourteen
-    # targets at the default five are 70 minutes of fuzzing and about 15 of
-    # building. The limit is the most the policy gives any job (ci-policy.yml
-    # `timeout_max`), which leaves room for three more targets. The fuzz step
+    # target gets the same minutes, on top of one build of them all. Sixteen
+    # targets at the default five are 80 minutes of fuzzing and about 15 of
+    # building (the step counts 111 with its margin). The limit is the most
+    # the policy gives any job (ci-policy.yml `timeout_max`), which leaves
+    # room for one more target. The fuzz step
     # refuses a run the limit cannot hold, and
     # .github/scripts/test_fuzz_hunt_budget.py runs that step's arithmetic on
     # the pull request that adds a target. The hunt itself never runs on a

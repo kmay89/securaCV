@@ -5,10 +5,18 @@
 //! c2pa_profile check --manifest export.json.c2pa --bundle export.json \
 //!     [--anchor device_ca.pem] [--public-key <hex>] \
 //!     [--tsa-anchor tsa_ca.pem] [--time-stamp export.json.c2pa.tsr] [--json]
+//! c2pa_profile check --png --manifest <envelope>.png \
+//!     [--anchor device_ca.pem] [--public-key <hex>] [--tsa-anchor tsa_ca.pem] [--json]
 //! c2pa_profile time-stamp-query --manifest export.json.c2pa [--out export.json.c2pa.tsq]
 //! c2pa_profile rules
 //! c2pa_profile fixture [--dir spec/fixtures/c2pa_witness_profile_v1] [--check]
 //! ```
+//!
+//! A disclosed frame (profile v1 revision 2, spec §13; `break_glass unseal
+//! --c2pa-png`) carries its manifest inside the PNG, so `check` takes the
+//! PNG as `--manifest` and no `--bundle`: with `--png`, or when the file
+//! starts with the PNG signature and no bundle is given. The frame checker
+//! is in builds with the `c2pa-media` feature.
 //!
 //! `check` prints every rule's verdict and exits 0 only when no rule failed.
 //! It refuses — exit 1 — any manifest the C2PA reader cannot read at all, and
@@ -39,6 +47,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use witness_kernel::c2pa_profile::{self, fixture, Verdict, RULES};
 use witness_kernel::c2pa_time_stamp;
+use witness_kernel::png_chunks::PNG_SIGNATURE;
 
 #[derive(Parser)]
 #[command(
@@ -52,14 +61,21 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Check a sidecar manifest against every profile rule.
+    /// Check a sidecar manifest, or a disclosed frame's PNG, against every
+    /// profile rule.
     Check {
-        /// The sidecar manifest (`<bundle>.c2pa`).
+        /// The sidecar manifest (`<bundle>.c2pa`), or with --png a disclosed
+        /// frame (`<envelope>.png`).
         #[arg(long)]
         manifest: PathBuf,
-        /// The bundle the manifest signs.
+        /// The bundle the manifest signs (a sidecar only).
+        #[arg(long, conflicts_with = "png")]
+        bundle: Option<PathBuf>,
+        /// The manifest is embedded in the PNG given as --manifest (a
+        /// disclosed frame, spec §13). Implied when the file starts with the
+        /// PNG signature and no --bundle is given.
         #[arg(long)]
-        bundle: PathBuf,
+        png: bool,
         /// The device CA (PEM) to judge trust against (rule 6).
         #[arg(long)]
         anchor: Option<PathBuf>,
@@ -100,6 +116,10 @@ enum Cmd {
         /// Compare instead of writing; exit 1 on any difference.
         #[arg(long)]
         check: bool,
+        /// The disclosed-frame fixture (spec §13), written and checked in
+        /// builds with the `c2pa-media` feature.
+        #[arg(long, default_value = "spec/fixtures/c2pa_witness_profile_v1_frame")]
+        frame_dir: PathBuf,
         /// With --check: also check the time-stamped fixture (spec §12),
         /// which reads the base fixture's bundle and manifest. It is written
         /// only by the ignored test in `tests/c2pa_time_stamp.rs` (a local
@@ -154,6 +174,7 @@ fn run(args: Args) -> Result<ExitCode> {
         Cmd::Check {
             manifest,
             bundle,
+            png,
             anchor,
             public_key,
             tsa_anchor,
@@ -161,7 +182,17 @@ fn run(args: Args) -> Result<ExitCode> {
             json,
         } => {
             let manifest_bytes = std::fs::read(&manifest)?;
-            let bundle_bytes = std::fs::read(&bundle)?;
+            let is_png = png || (bundle.is_none() && manifest_bytes.starts_with(&PNG_SIGNATURE));
+            let bundle_bytes = match (&bundle, is_png) {
+                (Some(path), false) => Some(std::fs::read(path)?),
+                (None, false) => {
+                    return Err(anyhow!(
+                        "--bundle is required for a sidecar manifest (a disclosed frame's PNG \
+                         takes --png)"
+                    ))
+                }
+                (_, true) => None,
+            };
             let anchor_pem = anchor.map(std::fs::read_to_string).transpose()?;
             let tsa_anchor_pem = tsa_anchor.map(std::fs::read_to_string).transpose()?;
             let detached = time_stamp.map(std::fs::read).transpose()?;
@@ -178,16 +209,19 @@ fn run(args: Args) -> Result<ExitCode> {
                         })
                 })
                 .transpose()?;
-            let report = match c2pa_profile::check_manifest_with(
-                &manifest_bytes,
-                &bundle_bytes,
-                &c2pa_profile::CheckInputs {
-                    anchor_pem: anchor_pem.as_deref(),
-                    device_key: device_key.as_ref(),
-                    tsa_anchor_pem: tsa_anchor_pem.as_deref(),
-                    detached_time_stamp: detached.as_deref(),
-                },
-            ) {
+            let inputs = c2pa_profile::CheckInputs {
+                anchor_pem: anchor_pem.as_deref(),
+                device_key: device_key.as_ref(),
+                tsa_anchor_pem: tsa_anchor_pem.as_deref(),
+                detached_time_stamp: detached.as_deref(),
+            };
+            let checked = match &bundle_bytes {
+                Some(bundle_bytes) => {
+                    c2pa_profile::check_manifest_with(&manifest_bytes, bundle_bytes, &inputs)
+                }
+                None => check_png(&manifest_bytes, &inputs),
+            };
+            let report = match checked {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("REFUSED: {e}");
@@ -255,6 +289,7 @@ fn run(args: Args) -> Result<ExitCode> {
             dir,
             check,
             time_stamp_dir,
+            frame_dir,
         } => {
             if check {
                 let mut problems = fixture::check_fixture(&dir)?;
@@ -265,9 +300,23 @@ fn run(args: Args) -> Result<ExitCode> {
                             .map(|p| format!("{}: {p}", time_stamp_dir.display())),
                     );
                 }
+                #[cfg(feature = "c2pa-media")]
+                let frame_note = {
+                    problems.extend(
+                        fixture::check_frame_fixture(&frame_dir)?
+                            .into_iter()
+                            .map(|p| format!("{}: {p}", frame_dir.display())),
+                    );
+                    format!(", {}", frame_dir.display())
+                };
+                #[cfg(not(feature = "c2pa-media"))]
+                let frame_note = format!(
+                    "; {} not checked: this build has no c2pa-media feature",
+                    frame_dir.display()
+                );
                 if problems.is_empty() {
                     println!(
-                        "c2pa_profile fixture: current ({}, {})",
+                        "c2pa_profile fixture: current ({}, {}{frame_note})",
                         dir.display(),
                         time_stamp_dir.display()
                     );
@@ -281,17 +330,45 @@ fn run(args: Args) -> Result<ExitCode> {
                          cargo run --features c2pa-export --bin c2pa_profile -- fixture; then \
                          the time-stamped one (it covers the base manifest): \
                          SECURACV_WRITE_TIME_STAMP_FIXTURE=1 cargo test --features c2pa-export \
-                         --test c2pa_time_stamp -- --ignored write_time_stamped_fixture"
+                         --test c2pa_time_stamp -- --ignored write_time_stamped_fixture; the \
+                         frame fixture: cargo run --features c2pa-media --bin c2pa_profile -- \
+                         fixture"
                     );
                     Ok(ExitCode::from(1))
                 }
             } else {
                 fixture::write_fixture(&dir)?;
                 println!("c2pa_profile fixture: written ({})", dir.display());
+                #[cfg(feature = "c2pa-media")]
+                {
+                    fixture::write_frame_fixture(&frame_dir)?;
+                    println!("c2pa_profile fixture: written ({})", frame_dir.display());
+                }
+                #[cfg(not(feature = "c2pa-media"))]
+                let _ = frame_dir;
                 Ok(ExitCode::SUCCESS)
             }
         }
     }
+}
+
+/// Check a disclosed frame's PNG (the frame kind needs `c2pa-media`).
+#[cfg(feature = "c2pa-media")]
+fn check_png(
+    png_bytes: &[u8],
+    inputs: &c2pa_profile::CheckInputs<'_>,
+) -> Result<c2pa_profile::ProfileReport> {
+    c2pa_profile::check_png(png_bytes, inputs)
+}
+
+#[cfg(not(feature = "c2pa-media"))]
+fn check_png(
+    _png_bytes: &[u8],
+    _inputs: &c2pa_profile::CheckInputs<'_>,
+) -> Result<c2pa_profile::ProfileReport> {
+    Err(anyhow!(
+        "a disclosed frame's PNG needs the frame checker: rebuild with --features c2pa-media"
+    ))
 }
 
 fn main() -> ExitCode {

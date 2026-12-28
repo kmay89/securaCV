@@ -468,7 +468,7 @@ fn main() -> Result<()> {
             println!(
                 "c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1 (all {} rules; \
                  the device-CA binding held to the key this receipt was checked under)",
-                witness_kernel::c2pa_profile::RULES.len()
+                profile.rules.len()
             );
             println!("c2pa: {}", profile.time_stamp_line());
         } else if detached.is_some() || tsa_anchor_pem.is_some() {

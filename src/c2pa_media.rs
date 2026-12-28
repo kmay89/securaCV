@@ -414,6 +414,252 @@ mod tests {
         assert_ne!(derive_parent_instance_id(&a), derive_parent_instance_id(&b));
     }
 
+    const SEED: &str = "devkey:test:c2pa-media-0123456789abcdef0123";
+    const W: u32 = 32;
+    const H: u32 = 24;
+
+    fn inputs() -> FrameInputs {
+        FrameInputs {
+            unsealed_entry_hash: Sha256::digest(b"unsealed row").into(),
+            plaintext_commitment: Sha256::digest(b"commitment").into(),
+            ruleset_id: "ruleset:test".to_string(),
+            ruleset_hash: Sha256::digest(b"ruleset").into(),
+            kernel_version: "0.0.0-test".to_string(),
+        }
+    }
+
+    type Parts = (serde_json::Value, Vec<(String, serde_json::Value)>);
+
+    /// Sign the test pattern after `alter` changes the definition, with no
+    /// profile check: a frame outside the profile, on purpose.
+    fn signed_with(
+        alter: impl FnOnce(&mut Parts),
+        png_alter: impl FnOnce(&mut Vec<u8>),
+    ) -> Vec<u8> {
+        let creds = credentials_from_seed(SEED).unwrap();
+        let px = test_pattern(W, H);
+        let sha: [u8; 32] = Sha256::digest(&px).into();
+        let mut parts = frame_definition(W, H, &sha, &creds, &inputs()).unwrap();
+        alter(&mut parts);
+        let mut png_bytes = encode_png_rgb24(&px, W, H).unwrap().to_vec();
+        png_alter(&mut png_bytes);
+        sign_frame(&png_bytes, &creds, parts.0, &parts.1, None).unwrap()
+    }
+
+    /// The failed rule numbers of an anchored, pinned check (`None` when the
+    /// reader refused the file outright).
+    fn failed(png_bytes: &[u8]) -> Option<Vec<u8>> {
+        let creds = credentials_from_seed(SEED).unwrap();
+        let report = crate::c2pa_profile::check_png(
+            png_bytes,
+            &crate::c2pa_profile::CheckInputs {
+                anchor_pem: Some(&creds.ca_cert_pem),
+                device_key: Some(&creds.device_public_key),
+                tsa_anchor_pem: None,
+                detached_time_stamp: None,
+            },
+        )
+        .ok()?;
+        assert_eq!(report.revision, crate::c2pa_profile::PROFILE_REVISION);
+        assert_eq!(report.rules.len(), crate::c2pa_profile::RULES.len());
+        Some(
+            report
+                .rules
+                .iter()
+                .filter(|r| r.verdict == crate::c2pa_profile::Verdict::Fail)
+                .map(|r| r.number)
+                .collect(),
+        )
+    }
+
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = (data.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc_in = kind.to_vec();
+        crc_in.extend_from_slice(data);
+        out.extend_from_slice(&png_chunks::crc32(&crc_in).to_be_bytes());
+        out
+    }
+
+    fn insert_before_iend(png_bytes: &mut Vec<u8>, c: &[u8]) {
+        let at = png_bytes.len() - 12;
+        png_bytes.splice(at..at, c.iter().copied());
+    }
+
+    #[test]
+    fn the_unaltered_parts_conform() {
+        assert_eq!(failed(&signed_with(|_| {}, |_| {})), Some(vec![]));
+    }
+
+    #[test]
+    fn a_metadata_chunk_under_the_signature_fails_rule_26_alone() {
+        let png_bytes = signed_with(
+            |_| {},
+            |p| insert_before_iend(p, &chunk(b"tEXt", b"Comment\0synthetic")),
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![26]));
+    }
+
+    #[test]
+    fn a_metadata_chunk_injected_after_signing_fails_the_hard_binding_and_rule_26() {
+        let mut png_bytes = signed_with(|_| {}, |_| {});
+        insert_before_iend(&mut png_bytes, &chunk(b"tIME", &[7, 234, 1, 1, 0, 0, 0]));
+        let f = failed(&png_bytes).expect("the reader still reads the manifest");
+        assert!(
+            f.contains(&3) && f.contains(&11) && f.contains(&26),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_second_manifest_chunk_is_refused() {
+        let mut png_bytes = signed_with(|_| {}, |_| {});
+        let s = png_chunks::frame_structure(&png_bytes);
+        let (start, len) = s.manifest_chunk.unwrap();
+        let copy = png_bytes[start..start + len].to_vec();
+        insert_before_iend(&mut png_bytes, &copy);
+        match failed(&png_bytes) {
+            None => {}
+            Some(f) => assert!(f.contains(&25), "{f:?}"),
+        }
+    }
+
+    #[test]
+    fn an_ingredient_carrying_a_manifest_fails() {
+        // The parent is itself a signed frame, so the ingredient carries
+        // its manifest (claimSignature, activeManifest; two manifests).
+        let parent = signed_with(
+            |(d, _)| {
+                let other = "4b1f2c3d-0000-4000-8000-000000000001";
+                d["label"] = format!("urn:c2pa:{other}").into();
+                d["instance_id"] = format!("xmp.iid:{other}").into();
+            },
+            |_| {},
+        );
+        let creds = credentials_from_seed(SEED).unwrap();
+        let px = test_pattern(W, H);
+        let sha: [u8; 32] = Sha256::digest(&px).into();
+        let (mut definition, extra) = frame_definition(W, H, &sha, &creds, &inputs()).unwrap();
+        definition.as_object_mut().unwrap().remove("ingredients");
+        let signer = create_signer::from_keys(
+            creds.cert_chain_pem.as_bytes(),
+            creds.key_pem.as_bytes(),
+            SigningAlg::Ed25519,
+            None,
+        )
+        .unwrap();
+        let mut builder = Builder::from_context(Context::new().with_signer(signer))
+            .with_definition(definition.to_string())
+            .unwrap();
+        builder
+            .add_ingredient_from_stream(
+                serde_json::json!({
+                    "relationship": "parentOf",
+                    "label": PARENT_INGREDIENT_ID,
+                })
+                .to_string(),
+                FRAME_FORMAT,
+                &mut Cursor::new(parent),
+            )
+            .unwrap();
+        for (label, value) in &extra {
+            builder.add_assertion(label.as_str(), value).unwrap();
+        }
+        let mut out = Cursor::new(Vec::new());
+        let src = encode_png_rgb24(&px, W, H).unwrap();
+        builder
+            .save_to_stream(FRAME_FORMAT, &mut Cursor::new(&src[..]), &mut out)
+            .unwrap();
+        let f = failed(&out.into_inner()).expect("readable");
+        assert!(
+            f.contains(&1) && f.contains(&23) && f.contains(&29),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_parent_not_named_from_the_unseal_record_fails_rule_29() {
+        let png_bytes = signed_with(
+            |(d, _)| {
+                d["ingredients"][0]["instance_id"] = serde_json::Value::String(
+                    derive_parent_instance_id(&Sha256::digest(b"another row").into()),
+                );
+            },
+            |_| {},
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![29]));
+    }
+
+    #[test]
+    fn tampered_pixels_fail_the_hard_binding() {
+        let mut png_bytes = signed_with(|_| {}, |_| {});
+        let w = png_chunks::walk(&png_bytes);
+        let idat = w
+            .chunks
+            .iter()
+            .find(|c| c.kind == *b"IDAT")
+            .unwrap()
+            .clone();
+        let r = idat.data_range();
+        // Flip a byte inside the compressed data, then mend the chunk CRC so
+        // only the signature's hard binding (and the pixel hash) can tell.
+        png_bytes[r.start + r.len() / 2] ^= 0x01;
+        let crc = png_chunks::crc32(&png_bytes[idat.offset + 4..r.end]);
+        png_bytes[r.end..r.end + 4].copy_from_slice(&crc.to_be_bytes());
+        let f = failed(&png_bytes).expect("readable");
+        assert!(
+            f.contains(&3) && f.contains(&11) && f.contains(&28),
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn a_declared_hash_that_is_not_the_pixels_fails_rule_28() {
+        let png_bytes = signed_with(
+            |(_, extra)| {
+                extra[1].1["frame_sha256"] =
+                    serde_json::Value::String(hex::encode(Sha256::digest(b"other pixels")));
+            },
+            |_| {},
+        );
+        let f = failed(&png_bytes).unwrap();
+        // The instance id is derived from the declared hash too (rule 9).
+        assert_eq!(f, vec![9, 28]);
+    }
+
+    #[test]
+    fn a_declared_size_that_is_not_the_pngs_fails_rule_27() {
+        let png_bytes = signed_with(|(_, extra)| extra[1].1["width"] = W.into(), |_| {});
+        assert_eq!(failed(&png_bytes), Some(vec![]));
+        let png_bytes = signed_with(|(_, extra)| extra[1].1["width"] = (W + 1).into(), |_| {});
+        assert_eq!(failed(&png_bytes), Some(vec![27]));
+    }
+
+    #[test]
+    fn a_created_action_or_a_self_export_is_not_a_frame() {
+        let png_bytes = signed_with(
+            |(d, _)| {
+                // An export's first action, on a frame: no parent at all.
+                d.as_object_mut().unwrap().remove("ingredients");
+                d["assertions"][0]["data"]["actions"][0] = serde_json::json!({
+                    "action": "c2pa.created",
+                    "digitalSourceType": crate::c2pa_export::DIGITAL_SOURCE_TYPE,
+                    "parameters": { RULESET_HASH_PARAM: hex::encode(inputs().ruleset_hash) },
+                });
+            },
+            |_| {},
+        );
+        let f = failed(&png_bytes).unwrap();
+        assert_eq!(f, vec![17, 18, 29]);
+
+        let png_bytes = signed_with(
+            |(_, extra)| extra[0].1["auth_mode"] = "self_export".into(),
+            |_| {},
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![29]));
+    }
+
     #[test]
     fn a_rendered_frame_passes_its_own_check() {
         let creds = credentials_from_seed("devkey:test:c2pa-media-0123456789abcdef0123").unwrap();

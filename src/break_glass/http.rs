@@ -525,6 +525,7 @@ mod tests {
                 file_sha256: [0u8; 32],
                 bytes: 0,
                 unsealed_entry_hash: [0u8; 32],
+                plaintext_commitment: [0u8; 32],
                 recipient_named: false,
             })
         }

@@ -486,6 +486,24 @@ mod tests {
         out
     }
 
+    /// The fuzz targets' committed seeds, replayed through the same checks
+    /// (`fuzz/seeds/png_chunk_walk`, `fuzz/seeds/frame_png_structure`), so
+    /// a stable-toolchain `cargo test` holds them too.
+    #[test]
+    fn the_committed_fuzz_seeds_hold_the_properties() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds");
+        let mut n = 0;
+        for target in ["png_chunk_walk", "frame_png_structure"] {
+            for entry in std::fs::read_dir(root.join(target)).unwrap() {
+                let data = std::fs::read(entry.unwrap().path()).unwrap();
+                fuzz::check_walk(&data);
+                fuzz::check_frame_structure(&data);
+                n += 1;
+            }
+        }
+        assert!(n >= 2);
+    }
+
     #[test]
     fn the_crc_is_the_png_crc() {
         // The CRC of the empty IEND chunk, as every PNG carries it.

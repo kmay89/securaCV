@@ -122,3 +122,17 @@ path = "fuzz_targets/custody_recipient_decode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "png_chunk_walk"
+path = "fuzz_targets/png_chunk_walk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frame_png_structure"
+path = "fuzz_targets/frame_png_structure.rs"
+test = false
+doc = false
+bench = false

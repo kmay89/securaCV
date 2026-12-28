@@ -2271,6 +2271,110 @@ pub mod fixture {
         }
         Ok(problems)
     }
+
+    /// Width of the frame fixture's synthetic test pattern.
+    #[cfg(feature = "c2pa-media")]
+    pub const FRAME_WIDTH: u32 = 48;
+    /// Height of the frame fixture's synthetic test pattern.
+    #[cfg(feature = "c2pa-media")]
+    pub const FRAME_HEIGHT: u32 = 32;
+
+    /// The frame fixture's inputs, every hash derived from a label (the
+    /// unseal record and its commitment are labels, not a real unseal).
+    #[cfg(feature = "c2pa-media")]
+    pub fn frame_inputs() -> crate::c2pa_media::FrameInputs {
+        let h = |tag: &str| -> [u8; 32] { Sha256::digest(tag.as_bytes()).into() };
+        crate::c2pa_media::FrameInputs {
+            unsealed_entry_hash: h("c2pa_witness_profile_v1 frame fixture unsealed entry"),
+            plaintext_commitment: h("c2pa_witness_profile_v1 frame fixture plaintext commitment"),
+            ruleset_id: RULESET_ID.to_string(),
+            ruleset_hash: h(RULESET_ID),
+            kernel_version: KERNEL_VERSION.to_string(),
+        }
+    }
+
+    /// A freshly rendered frame fixture PNG, its view, and the CA and
+    /// device key it is checked against.
+    #[cfg(feature = "c2pa-media")]
+    fn fresh_frame() -> Result<(Vec<u8>, String, [u8; 32], ProfileView)> {
+        let creds = credentials_from_seed(SEED)?;
+        let pixels = crate::c2pa_media::test_pattern(FRAME_WIDTH, FRAME_HEIGHT);
+        let png = crate::c2pa_media::render_disclosed_frame(
+            &pixels,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            &creds,
+            &frame_inputs(),
+        )?;
+        let view = inspect_png(&png, Some(&creds.ca_cert_pem), None)?;
+        Ok((png, creds.ca_cert_pem, creds.device_public_key, view))
+    }
+
+    #[cfg(feature = "c2pa-media")]
+    fn frame_report(png: &[u8], ca_pem: &str, device_key: &[u8; 32]) -> Result<ProfileReport> {
+        check_png(
+            png,
+            &CheckInputs {
+                anchor_pem: Some(ca_pem),
+                device_key: Some(device_key),
+                tsa_anchor_pem: None,
+                detached_time_stamp: None,
+            },
+        )
+    }
+
+    /// The disclosed-frame fixture,
+    /// `spec/fixtures/c2pa_witness_profile_v1_frame/` (profile v1 revision
+    /// 2, spec §13): `frame.png`, the renderer's output over a synthetic
+    /// test pattern under [`SEED`] and [`frame_inputs`]; `view.json`, its
+    /// reading anchored on the seed's device CA; `report.json`, the
+    /// checker's report, also held to the seed's device key. The assertion
+    /// salts and the signature differ on every signing, so the bytes are
+    /// not pinned; the view is (the action's ingredient reference reads as
+    /// [`HASH_EQUALS_CLAIM_REFERENCE`]).
+    #[cfg(feature = "c2pa-media")]
+    pub fn write_frame_fixture(dir: &Path) -> Result<()> {
+        let (png, ca_pem, device_key, view) = fresh_frame()?;
+        let report = frame_report(&png, &ca_pem, &device_key)?;
+        if !report.conforms {
+            return Err(anyhow!("frame fixture outside the profile"));
+        }
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("frame.png"), &png)?;
+        std::fs::write(dir.join("view.json"), pretty(&view)?)?;
+        std::fs::write(dir.join("report.json"), pretty(&report)?)?;
+        Ok(())
+    }
+
+    /// Every way the committed frame fixture in `dir` differs from what this
+    /// build produces; empty when it is current.
+    #[cfg(feature = "c2pa-media")]
+    pub fn check_frame_fixture(dir: &Path) -> Result<Vec<String>> {
+        let read =
+            |name: &str| std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"));
+        let mut problems = Vec::new();
+        let (_, ca_pem, device_key, view) = fresh_frame()?;
+        let committed_view = read("view.json")?;
+        if pretty(&view)? != committed_view {
+            problems.push("view.json: a freshly rendered frame reads differently".to_string());
+        }
+        let png = read("frame.png")?;
+        let committed = inspect_png(&png, Some(&ca_pem), None)?;
+        if pretty(&committed)? != committed_view {
+            problems.push("frame.png: does not read to view.json".to_string());
+        }
+        let report = frame_report(&png, &ca_pem, &device_key)?;
+        if !report.conforms {
+            problems.push(format!(
+                "frame.png: outside the profile: {}",
+                report.failures().join("; ")
+            ));
+        }
+        if pretty(&report)? != read("report.json")? {
+            problems.push("report.json: not the checker's report on frame.png".to_string());
+        }
+        Ok(problems)
+    }
 }
 
 #[cfg(test)]

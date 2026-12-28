@@ -1189,6 +1189,10 @@ pub struct UnsealOutput {
     pub bytes: u64,
     /// The `Unsealed` row's entry hash.
     pub unsealed_entry_hash: [u8; 32],
+    /// The `Unsealed` row's salted plaintext commitment (its salt is in the
+    /// sidecar): what a disclosed-frame manifest binds as its artifact hash
+    /// (`break_glass unseal --c2pa-png`).
+    pub plaintext_commitment: [u8; 32],
     /// Whether a recipient was named (and committed).
     pub recipient_named: bool,
 }
@@ -1316,6 +1320,7 @@ pub fn release_unsealed(
         file_sha256,
         bytes,
         unsealed_entry_hash,
+        plaintext_commitment: pc,
         recipient_named: req.recipient.is_some(),
     })
 }

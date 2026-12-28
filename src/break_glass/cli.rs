@@ -201,6 +201,24 @@ enum Command {
         /// the signed unseal record and named only in the handoff sidecar).
         #[command(flatten)]
         recipient: crate::handoff::RecipientArgs,
+        /// Also write `<envelope>.png`: the released frame (tightly packed
+        /// RGB24, as the vault sealed it) as a lossless PNG carrying a
+        /// device-signed C2PA frame manifest bound to this unseal's signed
+        /// record (profile v1 revision 2; docs/design/c2pa_export.md §2.9).
+        /// The vault stores no frame size, so --frame-width and
+        /// --frame-height name it; they are checked before the token is
+        /// spent, and the file's length is checked against them after.
+        #[cfg(feature = "c2pa-media")]
+        #[arg(long, requires_all = ["frame_width", "frame_height"])]
+        c2pa_png: bool,
+        /// With --c2pa-png: the frame's width in pixels.
+        #[cfg(feature = "c2pa-media")]
+        #[arg(long, requires = "c2pa_png", value_name = "PIXELS")]
+        frame_width: Option<u32>,
+        /// With --c2pa-png: the frame's height in pixels.
+        #[cfg(feature = "c2pa-media")]
+        #[arg(long, requires = "c2pa_png", value_name = "PIXELS")]
+        frame_height: Option<u32>,
     },
 
     /// Manage break-glass quorum policy stored in the kernel database
@@ -740,7 +758,20 @@ pub fn run() -> Result<()> {
             output_dir,
             device_key_seed,
             recipient,
+            #[cfg(feature = "c2pa-media")]
+            c2pa_png,
+            #[cfg(feature = "c2pa-media")]
+            frame_width,
+            #[cfg(feature = "c2pa-media")]
+            frame_height,
         } => {
+            #[cfg(feature = "c2pa-media")]
+            let frame = match (c2pa_png, frame_width, frame_height) {
+                (true, Some(width), Some(height)) => Some(FramePng { width, height }),
+                _ => None,
+            };
+            #[cfg(not(feature = "c2pa-media"))]
+            let frame: Option<FramePng> = None;
             let stage = ui.stage("Unseal envelope");
             stage.end(cmd_unseal(
                 &envelope,
@@ -751,6 +782,7 @@ pub fn run() -> Result<()> {
                 &vault_path,
                 &output_dir,
                 &recipient,
+                frame,
             ))
         }
         Command::Policy { command } => match command {
@@ -3616,6 +3648,17 @@ fn read_token_from_file(path: &str) -> Result<BreakGlassTokenFile> {
     Ok(token_file)
 }
 
+/// `break_glass unseal --c2pa-png`: the size of the frame the envelope
+/// holds (the vault stores none). Without the `c2pa-media` feature it is
+/// never constructed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FramePng {
+    #[cfg_attr(not(feature = "c2pa-media"), allow(dead_code))]
+    width: u32,
+    #[cfg_attr(not(feature = "c2pa-media"), allow(dead_code))]
+    height: u32,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cmd_unseal(
     envelope: &str,
@@ -3626,7 +3669,16 @@ fn cmd_unseal(
     vault_path: &str,
     output_dir: &str,
     recipient: &crate::handoff::RecipientArgs,
+    frame: Option<FramePng>,
 ) -> Result<()> {
+    // A frame size the renderer would refuse spends nothing.
+    #[cfg(feature = "c2pa-media")]
+    let frame_len = frame
+        .map(|f| crate::c2pa_media::rgb24_len(f.width, f.height))
+        .transpose()
+        .map_err(|e| anyhow!("--c2pa-png: {e}; nothing was recorded and the token is not spent"))?;
+    #[cfg(not(feature = "c2pa-media"))]
+    let _ = frame;
     let token_file = read_token_from_file(token_path)?;
     if token_file.vault_envelope_id != envelope {
         return Err(anyhow!(
@@ -3706,7 +3758,83 @@ fn cmd_unseal(
     )?;
     stale.discard();
     print!("{}", unseal_success_lines(&out));
+    #[cfg(feature = "c2pa-media")]
+    if let (Some(f), Some(len)) = (frame, frame_len) {
+        let png_path = output_dir_path.join(format!("{}.png", sanitized));
+        let line = write_frame_png(
+            &out,
+            &png_path,
+            f,
+            len,
+            device_key_seed,
+            ruleset_id,
+            ruleset_hash,
+        )
+        .map_err(|e| {
+            anyhow!(
+                "--c2pa-png: {e}. The unseal itself stands (the cleartext, its handoff sidecar \
+                 and the signed unseal record are written above); no PNG was written."
+            )
+        })?;
+        print!("{line}");
+    }
     Ok(())
+}
+
+/// `--c2pa-png`, after a release: read back the cleartext the release wrote,
+/// hold it to the SHA-256 the release recorded and to the declared size,
+/// render it with a frame manifest bound to the `Unsealed` row, and write
+/// the PNG (0600, atomic). Returns the line to print. The bytes come from
+/// the authorized release's own output; no new path to raw frames exists.
+#[cfg(feature = "c2pa-media")]
+fn write_frame_png(
+    out: &crate::handoff::UnsealOutput,
+    png_path: &std::path::Path,
+    frame: FramePng,
+    frame_len: usize,
+    device_key_seed: &str,
+    ruleset_id: &str,
+    ruleset_hash: [u8; 32],
+) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    if out.bytes != frame_len as u64 {
+        return Err(anyhow!(
+            "the envelope holds {} bytes, not the {} of a {}x{} RGB24 frame",
+            out.bytes,
+            frame_len,
+            frame.width,
+            frame.height
+        ));
+    }
+    let pixels = zeroize::Zeroizing::new(std::fs::read(&out.raw_path)?);
+    if <[u8; 32]>::from(Sha256::digest(&pixels[..])) != out.file_sha256 {
+        return Err(anyhow!(
+            "{} no longer matches the SHA-256 the release recorded",
+            out.raw_path.display()
+        ));
+    }
+    let credentials = crate::c2pa_export::credentials_from_seed(device_key_seed)?;
+    let png = crate::c2pa_media::render_disclosed_frame(
+        &pixels,
+        frame.width,
+        frame.height,
+        &credentials,
+        &crate::c2pa_media::FrameInputs {
+            unsealed_entry_hash: out.unsealed_entry_hash,
+            plaintext_commitment: out.plaintext_commitment,
+            ruleset_id: ruleset_id.to_string(),
+            ruleset_hash,
+            kernel_version: env!("CARGO_PKG_VERSION").to_string(),
+        },
+    )?;
+    crate::break_glass::backend::write_restricted(png_path, &png)?;
+    Ok(format!(
+        "  c2pa frame:       {} ({}x{}, mode 0600; a device-signed C2PA manifest bound to the \
+         unseal record; check with c2pa_profile check --png)\n",
+        png_path.display(),
+        frame.width,
+        frame.height
+    ))
 }
 
 /// The unseal output's stale-sidecar rule and write probe, run before the

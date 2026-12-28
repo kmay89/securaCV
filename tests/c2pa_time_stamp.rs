@@ -672,3 +672,65 @@ fn export_events_time_stamps_the_claim_through_the_kernel_client() {
     let token = witness_kernel::tsa::parse_token(&stamps[0].tokens[0]).unwrap();
     assert!(token.nonce.is_some());
 }
+
+// ── On a disclosed frame (profile v1 revision 2, spec §13) ─────────────────
+
+/// A disclosed frame's claim signature takes the same one token as an
+/// export's (rules 15 and 24), read from the manifest chunk inside the PNG.
+#[cfg(feature = "c2pa-media")]
+#[test]
+fn a_time_stamped_frame_conforms_and_its_token_is_anchored() {
+    use witness_kernel::c2pa_media;
+    let tsa = local_tsa!("SecuraCV Test TSA");
+    let c = creds();
+    let px = c2pa_media::test_pattern(16, 12);
+    let inputs = c2pa_media::FrameInputs {
+        unsealed_entry_hash: h("frame time stamp unsealed entry"),
+        plaintext_commitment: h("frame time stamp commitment"),
+        ruleset_id: "ruleset:test".to_string(),
+        ruleset_hash: h("ruleset:test"),
+        kernel_version: "0.0.0-test".to_string(),
+    };
+    let png = c2pa_media::render_disclosed_frame_time_stamped(
+        &px,
+        16,
+        12,
+        &c,
+        &inputs,
+        &tsa.time_stamp(),
+    )
+    .expect("time-stamped frame");
+    let check_png = |tsa_anchor: Option<&str>| {
+        c2pa_profile::check_png(
+            &png,
+            &CheckInputs {
+                anchor_pem: Some(&c.ca_cert_pem),
+                device_key: Some(&c.device_public_key),
+                tsa_anchor_pem: tsa_anchor,
+                detached_time_stamp: None,
+            },
+        )
+        .expect("readable")
+    };
+    let anchored = check_png(Some(&tsa.anchor_pem));
+    assert!(anchored.conforms, "{:#?}", anchored.failures());
+    assert_eq!(anchored.time_stamp_verdict(), Some(Verdict::Pass));
+    assert_eq!(
+        anchored.time_stamps[0].placement,
+        c2pa_time_stamp::PLACEMENT_CLAIM_SIGNATURE
+    );
+    let unanchored = check_png(None);
+    assert!(unanchored.conforms, "{:#?}", unanchored.failures());
+    assert_eq!(unanchored.time_stamp_verdict(), Some(Verdict::NotAnchored));
+    // A detached token is not admitted on a frame.
+    assert!(c2pa_profile::check_png(
+        &png,
+        &CheckInputs {
+            anchor_pem: Some(&c.ca_cert_pem),
+            device_key: None,
+            tsa_anchor_pem: None,
+            detached_time_stamp: Some(b"not admitted"),
+        },
+    )
+    .is_err());
+}
