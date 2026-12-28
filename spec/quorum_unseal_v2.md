@@ -359,10 +359,13 @@ carry the owner's **declared** `context.operator`.)*
   report *Valid*; relying parties elevate to *Trusted* by pinning the device
   certificate.
   *(Implemented for export sidecars as profile v1:
-  [`c2pa_witness_profile_v1.md`](c2pa_witness_profile_v1.md) — 23 numbered
+  [`c2pa_witness_profile_v1.md`](c2pa_witness_profile_v1.md) — 24 numbered
   rules, written by `export_events --c2pa`, checked by `c2pa_profile` and
-  `export_verify`, pinned by a committed fixture. Its RFC 3161 slot is empty
-  until the countersignature lands, typed redactions are written when
+  `export_verify`, pinned by a committed fixture. The RFC 3161
+  countersignature is in, as revision 1: opt-in at export through the
+  kernel's TSA client (`--c2pa-tsa`), or detached over the sidecar bytes for
+  an offline export, checked by rule 24 against a pinned TSA anchor; an
+  export with no TSA carries none. Typed redactions are written when
   declared but no privacy filter produces them yet, the ingredient rule is
   checked but no writer emits one yet, and no stock validator has been run,
   so "report *Valid*" is the expectation, not an observation.)*
@@ -390,8 +393,11 @@ carry the owner's **declared** `context.operator`.)*
    wiring and the fixture — CC1; a scheduled, never-required job that runs
    the stock `c2patool` over the fixture and holds its display to a
    committed record, confirmed from its first run (`c2patool` 0.29.1:
-   *Valid*, and *Trusted* with the device CA pinned) — CC2. The claim time stamp, disclosed frames, produced
-   redactions and the court-kit section are still to come.)*
+   *Valid*, and *Trusted* with the device CA pinned) — CC2; the RFC 3161
+   time stamp on the claim signature through the kernel's TSA client, the
+   detached offline flow, rule 24 and the time-stamp line (profile revision
+   1) — CC3. Disclosed frames, produced redactions and the court-kit section
+   are still to come.)*
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,
    `docs/compliance/`; the FHIR AuditEvent projection, `audit_projection`
