@@ -178,7 +178,7 @@ class TheCommittedRecord(unittest.TestCase):
             self.assertNotIn(WORKFLOW.name, body, other.name)
             self.assertNotIn(name, body, other.name)
 
-    def test_confirmed_only_when_the_captures_came_from_the_pinned_tool(self):
+    def test_the_committed_record_is_confirmed_exactly_when_version_txt_names_the_pin(self):
         rec = record()
         self.assertEqual(rec["confirmed"], rec["observed_with"].split() == ["c2patool", rec["pinned_version"]])
         if not rec["confirmed"]:
