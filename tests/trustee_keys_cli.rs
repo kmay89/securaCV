@@ -61,10 +61,13 @@ fn stderr(o: &Output) -> String {
     String::from_utf8(o.stderr.clone()).unwrap()
 }
 
-/// The stderr of a command that runs under a UI stage, with the stage's
-/// opening line and its timed closing line checked and removed.
+/// The stderr of a command that ran under a UI stage and exited 0, with the
+/// stage's opening line and its timed closing line checked and removed. The
+/// closing line is the done form: a stage that closed as failed, or a
+/// command that did not exit 0, fails here.
 fn inside_stage(o: &Output, name: &str) -> String {
     let err = stderr(o);
+    assert!(o.status.success(), "the command failed: {err}");
     let rest = err
         .strip_prefix(&format!("==> {name}\n"))
         .unwrap_or_else(|| panic!("no opening stage line: {err}"));
@@ -859,8 +862,10 @@ fn policy_approve_signs_with_a_wrapped_key_and_warns_on_a_plaintext_one() {
     let closing = staged
         .strip_prefix("==> Approve policy change\n")
         .unwrap_or_else(|| panic!("{err}"));
+    // The stage closes as failed: a refusal under a check mark read as an
+    // approval that was signed.
     assert!(
-        closing.starts_with("\u{2714} Approve policy change (") && closing.ends_with(')'),
+        closing.starts_with("\u{2716} Approve policy change failed (") && closing.ends_with(')'),
         "{err}"
     );
     assert!(!approval.exists());

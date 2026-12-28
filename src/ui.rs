@@ -164,6 +164,22 @@ impl Ui {
         Self::new(mode, is_tty, disable_pretty)
     }
 
+    /// Opens a stage: one named step of a command, with a line on stderr
+    /// when it starts and one when it closes.
+    ///
+    /// The closing line says how the stage went, so the caller has to say:
+    /// [`StageGuard::end`] with the step's `Result`, [`StageGuard::done`] for
+    /// a step that cannot fail, [`StageGuard::finish`] where the verdict is a
+    /// value (a verify report that came back, and says the chain is broken).
+    /// A stage that is left without any of them, by a `?` or a panic, closes
+    /// as failed. Before this the closing line was a check mark whatever
+    /// happened, so a failed verification read `✔ Verify sealed log` one line
+    /// above its own `Error:`.
+    ///
+    /// Bind the guard to a name that is used (`let stage = …`), never to
+    /// `_stage`: the compiler says nothing about an underscore name that is
+    /// never ended, and it would close as failed on every run that worked.
+    /// `tests/cli_first_run.rs` holds the whole tree to that.
     pub fn stage(&self, name: &str) -> StageGuard {
         let use_pretty = self.is_tty
             && match self.mode {
@@ -188,10 +204,16 @@ impl Ui {
     }
 }
 
+/// One open stage. See [`Ui::stage`] for how it is closed.
+#[must_use = "a stage closes as failed unless it is ended: call .end(result), .done() or .finish(ok)"]
 pub struct StageGuard {
     name: String,
     start: Instant,
     spinner: Option<ProgressBar>,
+    /// Whether the stage did what its name says. False until the caller says
+    /// otherwise, so every way out that is not a stated success closes as
+    /// failed.
+    succeeded: bool,
 }
 
 impl StageGuard {
@@ -200,19 +222,56 @@ impl StageGuard {
             name,
             start: Instant::now(),
             spinner,
+            succeeded: false,
         }
+    }
+
+    /// Closes the stage as `result` went, and hands `result` back.
+    ///
+    /// `ui.stage("Open kernel").end(Kernel::open(&cfg))?` opens the stage,
+    /// then runs the step (a receiver is evaluated before its arguments),
+    /// then closes it.
+    #[allow(dead_code)] // this file is compiled into seven programs; each uses the closers it needs
+    pub fn end<T, E>(self, result: Result<T, E>) -> Result<T, E> {
+        self.finish(result.is_ok());
+        result
+    }
+
+    /// Closes the stage as done: it did what its name says.
+    #[allow(dead_code)] // this file is compiled into seven programs; each uses the closers it needs
+    pub fn done(self) {
+        self.finish(true);
+    }
+
+    /// Closes the stage as `succeeded` says. For a step whose verdict is a
+    /// value and not an `Err`, and for a failure the command survives (a
+    /// camera that is down at boot).
+    #[allow(dead_code)] // this file is compiled into seven programs; each uses the closers it needs
+    pub fn finish(mut self, succeeded: bool) {
+        self.succeeded = succeeded;
     }
 }
 
 impl Drop for StageGuard {
     fn drop(&mut self) {
-        let elapsed = self.start.elapsed();
-        let message = format!("✔ {} ({})", self.name, format_duration(elapsed));
+        let message = closing_line(&self.name, self.start.elapsed(), self.succeeded);
         if let Some(spinner) = &self.spinner {
             spinner.finish_with_message(message);
         } else {
             eprintln!("{message}");
         }
+    }
+}
+
+/// A stage's closing line. The failed form carries the word as well as the
+/// mark: the two marks are one byte apart in UTF-8, and a transcript read in
+/// the wrong encoding shows them as near-identical noise.
+fn closing_line(name: &str, elapsed: Duration, succeeded: bool) -> String {
+    let elapsed = format_duration(elapsed);
+    if succeeded {
+        format!("✔ {name} ({elapsed})")
+    } else {
+        format!("✖ {name} failed ({elapsed})")
     }
 }
 

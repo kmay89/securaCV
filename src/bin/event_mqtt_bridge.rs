@@ -988,12 +988,9 @@ fn main() -> Result<()> {
         path: args.api_token_path.clone(),
         fixed: args.api_token.clone(),
     };
-    {
-        // Fail fast on a missing/empty token at startup; the daemon re-reads
-        // the file per request because the API rotates it every 10 minutes.
-        let _stage = ui.stage("Load capability token");
-        tokens.current()?;
-    }
+    // Fail fast on a missing/empty token at startup; the daemon re-reads
+    // the file per request because the API rotates it every 10 minutes.
+    ui.stage("Load capability token").end(tokens.current())?;
 
     // Generate device ID from environment or use provided. Never a prefix of
     // the seed itself: this id lands in retained MQTT discovery topics that
@@ -1091,12 +1088,12 @@ fn validate_announce_args(args: &Args) -> Result<()> {
 
 fn run_oneshot(ctx: &RunContext<'_>) -> Result<()> {
     let artifact = {
-        let _stage = ctx.ui.stage("Fetch event view");
+        let stage = ctx.ui.stage("Fetch event view");
         let token = ctx.tokens.current()?;
         // The receipt-less state view from the start of the retained log:
         // a bridge run is a projection onto the owner's broker, not a
         // disclosure act, so it leaves no export receipt behind.
-        fetch_events_since(ctx.api_addr, &token, 0)?
+        stage.end(fetch_events_since(ctx.api_addr, &token, 0))?
     };
 
     let events = flatten_export_events(&artifact);
@@ -1105,18 +1102,15 @@ fn run_oneshot(ctx: &RunContext<'_>) -> Result<()> {
         return Ok(());
     }
 
-    let conn = {
-        let _stage = ctx.ui.stage("Connect to MQTT broker");
-        connect_mqtt(
-            ctx.mqtt_endpoint,
-            ctx.tls_config,
-            ctx.mqtt_client_id,
-            ctx.args.mqtt_username.as_deref(),
-            ctx.args.mqtt_password.as_deref(),
-            ctx.availability_topic,
-            None,
-        )?
-    };
+    let conn = ctx.ui.stage("Connect to MQTT broker").end(connect_mqtt(
+        ctx.mqtt_endpoint,
+        ctx.tls_config,
+        ctx.mqtt_client_id,
+        ctx.args.mqtt_username.as_deref(),
+        ctx.args.mqtt_password.as_deref(),
+        ctx.availability_topic,
+        None,
+    ))?;
 
     // Publish availability online
     mqtt_publish_qos1(
@@ -1127,27 +1121,25 @@ fn run_oneshot(ctx: &RunContext<'_>) -> Result<()> {
     )?;
 
     if !ctx.args.no_discovery {
-        let _stage = ctx.ui.stage("Publish HA discovery configs");
-        publish_discovery_configs(
-            &conn.client,
-            &ctx.args.ha_discovery_prefix,
-            &ctx.args.mqtt_topic_prefix,
-            ctx.availability_topic,
-            ctx.device_id,
-            ctx.device_info,
-            &events,
-        )?;
+        ctx.ui
+            .stage("Publish HA discovery configs")
+            .end(publish_discovery_configs(
+                &conn.client,
+                &ctx.args.ha_discovery_prefix,
+                &ctx.args.mqtt_topic_prefix,
+                ctx.availability_topic,
+                ctx.device_id,
+                ctx.device_info,
+                &events,
+            ))?;
     }
 
-    {
-        let _stage = ctx.ui.stage("Publish events");
-        publish_events(
-            &conn.client,
-            &ctx.args.mqtt_topic_prefix,
-            ctx.device_id,
-            &events,
-        )?;
-    }
+    ctx.ui.stage("Publish events").end(publish_events(
+        &conn.client,
+        &ctx.args.mqtt_topic_prefix,
+        ctx.device_id,
+        &events,
+    ))?;
 
     conn.disconnect()?;
     log::info!("Published {} events", events.len());
@@ -1200,27 +1192,24 @@ fn run_daemon(ctx: &RunContext<'_>) -> Result<()> {
         ctx.device_id,
     )]));
     let announce_slot: AnnounceSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let conn = {
-        let _stage = ctx.ui.stage("Connect to MQTT broker");
-        connect_mqtt(
-            ctx.mqtt_endpoint,
-            ctx.tls_config,
-            ctx.mqtt_client_id,
-            ctx.args.mqtt_username.as_deref(),
-            ctx.args.mqtt_password.as_deref(),
-            ctx.availability_topic,
-            Some(DaemonWiring {
-                commands: cmd_tx,
-                cmd_prefix: format!("{}/cmd/", ctx.args.mqtt_topic_prefix),
-                cmd_filter,
-                availability_topic: ctx.availability_topic.to_string(),
-                fleet_filters,
-                claim_prefix: format!("{}/claim/", ctx.args.mqtt_topic_prefix),
-                claim_topics: std::sync::Arc::clone(&claim_topics),
-                announce: std::sync::Arc::clone(&announce_slot),
-            }),
-        )?
-    };
+    let conn = ctx.ui.stage("Connect to MQTT broker").end(connect_mqtt(
+        ctx.mqtt_endpoint,
+        ctx.tls_config,
+        ctx.mqtt_client_id,
+        ctx.args.mqtt_username.as_deref(),
+        ctx.args.mqtt_password.as_deref(),
+        ctx.availability_topic,
+        Some(DaemonWiring {
+            commands: cmd_tx,
+            cmd_prefix: format!("{}/cmd/", ctx.args.mqtt_topic_prefix),
+            cmd_filter,
+            availability_topic: ctx.availability_topic.to_string(),
+            fleet_filters,
+            claim_prefix: format!("{}/claim/", ctx.args.mqtt_topic_prefix),
+            claim_topics: std::sync::Arc::clone(&claim_topics),
+            announce: std::sync::Arc::clone(&announce_slot),
+        }),
+    ))?;
 
     let verify_cmd_topic = format!("{}/cmd/verify", ctx.args.mqtt_topic_prefix);
     let claim_prefix = format!("{}/claim/", ctx.args.mqtt_topic_prefix);

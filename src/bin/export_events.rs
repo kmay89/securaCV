@@ -289,10 +289,7 @@ fn main() -> Result<()> {
             e
         )
     })?;
-    let mut kernel = {
-        let _stage = ui.stage("Open kernel");
-        Kernel::open(&cfg)?
-    };
+    let mut kernel = ui.stage("Open kernel").end(Kernel::open(&cfg))?;
     let options = ExportOptions {
         max_events_per_batch: args.max_events_per_batch,
         jitter_s: args.jitter_s,
@@ -300,38 +297,34 @@ fn main() -> Result<()> {
         window,
     };
     let (bundle, mode) = if args.self_export {
-        let _stage = ui.stage("Export events (self)");
+        let stage = ui.stage("Export events (self)");
         let context = witness_kernel::ExportContext::new(operator.clone(), recipient_commitment)?;
-        (
-            kernel.export_events_bundle_self_with(cfg.ruleset_hash, options, context)?,
-            "self-export (device key seed)",
-        )
+        let bundle =
+            stage.end(kernel.export_events_bundle_self_with(cfg.ruleset_hash, options, context))?;
+        (bundle, "self-export (device key seed)")
     } else {
         let token_path = args.break_glass_token.as_deref().expect("checked above");
         let mut token = {
-            let _stage = ui.stage("Load break-glass token");
+            let stage = ui.stage("Load break-glass token");
             let token_json = std::fs::read_to_string(token_path)
                 .map_err(|e| anyhow!("failed to read token file {}: {}", token_path, e))?;
             let token_file: BreakGlassTokenFile = serde_json::from_str(&token_json)
                 .map_err(|e| anyhow!("invalid token file: {}", e))?;
-            token_file.into_token()?
+            stage.end(token_file.into_token())?
         };
-        let _stage = ui.stage("Export events");
-        (
-            kernel.export_events_bundle_authorized_with(
+        let bundle = ui
+            .stage("Export events")
+            .end(kernel.export_events_bundle_authorized_with(
                 cfg.ruleset_hash,
                 options,
                 &mut token,
                 recipient_commitment,
-            )?,
-            "break-glass (trustee quorum)",
-        )
+            ))?;
+        (bundle, "break-glass (trustee quorum)")
     };
     let json = serde_json::to_vec(&bundle)?;
-    {
-        let _stage = ui.stage("Write export bundle");
-        std::fs::write(&output_path, &json)?;
-    }
+    ui.stage("Write export bundle")
+        .end(std::fs::write(&output_path, &json))?;
     // The new bundle replaced the old one: its sidecar describes bytes that
     // are gone from this path, so it is never restored beside these.
     stale.discard();
@@ -340,17 +333,14 @@ fn main() -> Result<()> {
     // ERROR and recovery text). The bundle carries its own signed receipt,
     // so a missing sidecar loses no pairing. On failure the bundle is kept,
     // the error names a secret-free recovery command, and the tool exits 1.
-    let sidecar_result = {
-        let _stage = ui.stage("Write handoff sidecar");
-        write_export_sidecar(
-            &kernel,
-            &json,
-            &output_path,
-            recipient
-                .as_ref()
-                .map(|r| (r, recipient_salt.as_ref().map(|s| **s))),
-        )
-    };
+    let sidecar_result = ui.stage("Write handoff sidecar").end(write_export_sidecar(
+        &kernel,
+        &json,
+        &output_path,
+        recipient
+            .as_ref()
+            .map(|r| (r, recipient_salt.as_ref().map(|s| **s))),
+    ));
     let sidecar_path = match sidecar_result {
         Ok(path) => path,
         Err(e) => {
@@ -377,7 +367,7 @@ fn main() -> Result<()> {
     #[cfg(feature = "c2pa-export")]
     let c2pa_sidecar: Option<(std::path::PathBuf, String)> = if args.c2pa {
         use witness_kernel::c2pa_export;
-        let _stage = ui.stage("Sign C2PA sidecar");
+        let stage = ui.stage("Sign C2PA sidecar");
         let credentials = c2pa_export::credentials_from_seed(&cfg.device_key_seed)?;
         // Profile v1 (spec/c2pa_witness_profile_v1.md): the writer checks
         // its own output against every profile rule and refuses on a miss.
@@ -406,7 +396,9 @@ fn main() -> Result<()> {
         if let Some(anchor_path) = &args.c2pa_anchor_out {
             std::fs::write(anchor_path, credentials.ca_cert_pem.as_bytes())?;
         }
-        Some((sidecar_path, credentials.ca_fingerprint()?))
+        let fingerprint = credentials.ca_fingerprint()?;
+        stage.done();
+        Some((sidecar_path, fingerprint))
     } else {
         None
     };

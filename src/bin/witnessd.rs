@@ -75,10 +75,9 @@ fn main() -> Result<()> {
     let ui = ui::Ui::from_args(ui_flag.as_deref(), is_tty, !stdout_is_tty);
 
     let kernel_version = env!("CARGO_PKG_VERSION");
-    let config = {
-        let _stage = ui.stage("Load configuration");
-        witness_kernel::config::WitnessdConfig::load()?
-    };
+    let config = ui
+        .stage("Load configuration")
+        .end(witness_kernel::config::WitnessdConfig::load())?;
     // Apply the SQLite synchronous preference before any connection is
     // opened — it is process-wide and must be identical on every connection.
     witness_kernel::set_sqlite_synchronous(config.storage_health.sqlite_synchronous);
@@ -121,10 +120,7 @@ fn main() -> Result<()> {
         zone_policy: ZonePolicy::new(config.zones.sensitive_zones.clone())?,
     };
 
-    let mut kernel = {
-        let _stage = ui.stage("Open kernel");
-        Kernel::open(&cfg)?
-    };
+    let mut kernel = ui.stage("Open kernel").end(Kernel::open(&cfg))?;
 
     // Boot-time chain-tail verification (K4 / FR-8). Startup used to append onto
     // whatever tail existed with no crypto check, so a corrupted or tampered tail
@@ -142,8 +138,8 @@ fn main() -> Result<()> {
         Option<witness_kernel::verify_runner::VerifyReport>,
         Option<String>,
     ) = {
-        let _stage = ui.stage("Verify sealed-log tail");
-        match kernel.verify_sealed_log() {
+        let stage = ui.stage("Verify sealed-log tail");
+        let outcome = match kernel.verify_sealed_log() {
             Ok(report) => {
                 let reason = if report.chain_valid {
                     None
@@ -161,7 +157,10 @@ fn main() -> Result<()> {
                 None,
                 Some(format!("sealed log could not be verified at boot: {e:#}")),
             ),
-        }
+        };
+        // A reason is safe mode: the daemon goes on, and this stage failed.
+        stage.finish(outcome.1.is_none());
+        outcome
     };
     if let Some(reason) = &safe_mode_reason {
         log::error!(
@@ -179,7 +178,7 @@ fn main() -> Result<()> {
     // the start record is fail-closed: if we cannot witness our own startup we
     // must not run. Skipped in safe mode — an untrusted tail must not be extended.
     if safe_mode_reason.is_none() {
-        let _stage = ui.stage("Seal lifecycle start");
+        let stage = ui.stage("Seal lifecycle start");
         match kernel.previous_run_ended_uncleanly() {
             Ok(true) => {
                 log::warn!(
@@ -199,12 +198,12 @@ fn main() -> Result<()> {
             Ok(false) => {}
             Err(e) => log::error!("could not determine how the previous run ended: {e}"),
         }
-        kernel.append_lifecycle(
+        stage.end(kernel.append_lifecycle(
             LifecyclePhase::Start,
             kernel_version,
             &cfg.ruleset_id,
             ruleset_hash,
-        )?;
+        ))?;
     }
 
     // Graceful shutdown: SIGINT/SIGTERM set the flag; the main loop seals a
@@ -219,8 +218,8 @@ fn main() -> Result<()> {
     // Storage endurance & health monitoring (proactive SD-card reliability:
     // wear estimation, free space, write errors, thermal awareness).
     let mut storage_monitor = config.storage_health.enabled.then(|| {
-        let _stage = ui.stage("Initialize storage health monitor");
-        StorageHealthMonitor::new(
+        let stage = ui.stage("Initialize storage health monitor");
+        let monitor = StorageHealthMonitor::new(
             MonitorSettings {
                 endurance_tbw: config.storage_health.endurance_tbw,
                 block_device: config.storage_health.block_device.clone(),
@@ -228,7 +227,9 @@ fn main() -> Result<()> {
                 thresholds: config.storage_health.thresholds.clone(),
             },
             &config.db_path,
-        )
+        );
+        stage.done();
+        monitor
     });
     let storage_health: SharedStorageHealth = std::sync::Arc::new(std::sync::RwLock::new(None));
     let storage_write_errors = storage_monitor.as_ref().map(|m| m.error_counter());
@@ -249,13 +250,12 @@ fn main() -> Result<()> {
         "fleet roll-call: {}",
         config.api_access.fleet_rollcall.as_str()
     );
-    let api_handle = {
-        let _stage = ui.stage("Start event API");
+    let api_handle = ui.stage("Start event API").end(
         ApiServer::new(api_config, cfg.clone())
             .with_storage_health(storage_health.clone())
             .with_last_verify(boot_report)
-            .spawn()?
-    };
+            .spawn(),
+    )?;
     log::info!("event api listening on {}", api_handle.addr);
     if let Some(path) = &api_handle.token_path {
         log::info!("event api capability token written to {}", path.display());
@@ -282,14 +282,11 @@ fn main() -> Result<()> {
         .break_glass_policy_checked()?
         .map(|policy| policy.vault.crypto_mode)
         .unwrap_or_default();
-    let mut vault = {
-        let _stage = ui.stage("Initialize vault");
-        Vault::new(VaultConfig {
-            crypto_mode,
-            key_material: witness_kernel::VaultKeyMaterial::from_env(),
-            ..VaultConfig::default()
-        })?
-    };
+    let mut vault = ui.stage("Initialize vault").end(Vault::new(VaultConfig {
+        crypto_mode,
+        key_material: witness_kernel::VaultKeyMaterial::from_env(),
+        ..VaultConfig::default()
+    }))?;
     // Optional break-glass seal path (requires BREAK_GLASS_SEAL_TOKEN with a token JSON).
     let mut seal_token = load_seal_token()?;
 
@@ -331,20 +328,22 @@ fn main() -> Result<()> {
     }
 
     // Configure ingestion source
-    let mut source = {
-        let _stage = ui.stage("Configure ingest source");
-        IngestSource::new(&config)?
-    };
+    let mut source = ui
+        .stage("Configure ingest source")
+        .end(IngestSource::new(&config))?;
     {
-        let _stage = ui.stage("Connect ingest source");
+        let stage = ui.stage("Connect ingest source");
         // A camera that is down at boot is an outage to witness, not a reason
         // to refuse to start: the supervisor retries and seals a gap record.
-        if let Err(e) = source.connect() {
+        // The stage still closes as failed, so the boot lines say what happened.
+        let connected = source.connect();
+        if let Err(e) = &connected {
             log::warn!(
                 "ingest source connect failed at startup (backend={}): {e}; will retry",
                 source.backend_name()
             );
         }
+        stage.finish(connected.is_ok());
     }
 
     // Frame buffer for pre-roll (vault sealing, not accessible without break-glass)
@@ -352,7 +351,7 @@ fn main() -> Result<()> {
 
     // Detection module
     let (mut module, module_desc, runtime, registry) = {
-        let _stage = ui.stage("Initialize detection module");
+        let stage = ui.stage("Initialize detection module");
         let capabilities = DeviceCapabilities::cpu_only();
         let backend_selection = match config.detect.backend {
             DetectBackendPreference::Auto => BackendSelection::Auto,
@@ -385,6 +384,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        stage.done();
         (module, module_desc, runtime, registry)
     };
 

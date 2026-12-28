@@ -169,14 +169,7 @@ pub fn open_db_read_only(
         }
         (None, None) => None,
     };
-    let conn = Connection::open_with_flags(
-        db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|e| anyhow!("could not open database {}: {}", db, e))?;
-    if let Some(ref key) = db_key {
-        conn.pragma_update(None, "key", format!("x'{}'", key))?;
-    }
+    let conn = open_keyed_read_only(db, db_key.as_deref())?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
         .map_err(|_| {
             anyhow!(
@@ -184,6 +177,30 @@ pub fn open_db_read_only(
                  --device-key-seed (or --db-key)"
             )
         })?;
+    Ok(conn)
+}
+
+/// Open the database a verifier is asked to check, with the key the caller
+/// resolved (hex, as `PRAGMA key` takes it) or none: read-only, and never
+/// created.
+///
+/// A verifier changes nothing in what it checks, and SQLite makes that a
+/// matter of how the file is opened. A read-write connection folds a
+/// write-ahead log into the database file when the last one closes and
+/// deletes the log, so verifying a copy taken from a running device changed
+/// the copy's bytes; and the default open creates a missing file, so a
+/// mistyped path left an empty database behind and a report about a table
+/// that is not there. Nothing is read here: a wrong key, or a file that is
+/// not a database, is the first query's to report.
+pub fn open_keyed_read_only(db: &str, db_key: Option<&str>) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| anyhow!("could not open database {}: {}", db, e))?;
+    if let Some(key) = db_key {
+        conn.pragma_update(None, "key", format!("x'{}'", key))?;
+    }
     Ok(conn)
 }
 
