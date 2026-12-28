@@ -4472,6 +4472,22 @@ so — see D2 below.)
   older receipt has no `auth_mode`), with a test that signs the mismatch.
   From the code. Found by the review of #2112 (2026-12-28).
 
+- [ ] **A166 [code] The stock validator has read the fixture and nothing
+  else, and its stderr is kept but never compared.** `c2pa-interop.yml`
+  runs `c2patool` over the committed fixture, which declares one redaction;
+  a manifest as `export_events --c2pa` writes it (no redaction, a bundle of
+  another size) has not been through a stock tool. A second read in the same
+  job, of a bundle exported there with the `c2pa-export` feature, would close
+  that, at the cost of a kernel build in a job that has none today. And
+  `scripts/c2pa_interop.py` saves each run's stderr with the captures but
+  compares stdout only, so a warning the tool starts to print is seen only
+  by whoever opens the artifact: read one live run's stderr first, then
+  decide whether an unexpected line fails the job. Smaller: the record holds
+  that a trust list URI is shown when anchored, not that it is the one the
+  script handed over (the unanchored read, *Valid* with
+  `signingCredential.untrusted`, is what holds "trusted only under our
+  anchor"). From the code. Found by the review of #2118 (2026-12-28).
+
 ---
 
 ## 3. Home Assistant (monorepo `custom_components/` + HACS mirror)

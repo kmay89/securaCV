@@ -1,6 +1,79 @@
 # Changelog
 
 ## [Unreleased]
+### The stock-validator record stops matching what it cannot read, two test suites stop writing made-up reports onto a run's page, and the profile's documents say what one tool on one manifest shows
+
+- **A failure code written another way read as no failure.**
+  `scripts/c2pa_interop.py` reduces what `c2patool` displays for the
+  profile fixture and compares it with a committed record. Its `codes()`
+  skipped any entry that was not an object, so a display whose failure list
+  held `"assertion.dataHash.mismatch"` as a bare string reduced to an empty
+  list, the record's own value, and the run printed "the display matches
+  the record". Such an entry is now kept as text, as are an assertion or a
+  generator entry of the same kind and a status list that is not a list,
+  and each differs from the record.
+- **A display of another shape ended the run before its captures were
+  saved.** JSON the reducer does not read (a list where it expects an
+  object) raised an `AttributeError`: the job failed, and the directory it
+  uploads was never written. Such a display is now recorded as unreadable,
+  which differs from the record the way a display that is not JSON does,
+  and `--save` writes the raw captures before anything reads them.
+- **The detailed display was compared for less than the design note said.**
+  It was reduced to its validation state, its labels, the title and the
+  signer's algorithm. Its status codes and the signer's issuer and common
+  name are in the record now, and so are the names of the fields each
+  object carries, in all three displays: a field the script does not read
+  (a signing time, an ingredient) becomes a difference the day a display
+  shows one. The record was rewritten from the committed captures; no
+  capture changed.
+- **"Confirmed" says what the script can know.** The record's `confirmed`
+  is true when `version.txt` names the pinned tool. The note written for
+  the other case said the captures were the `c2pa` crate's own reader
+  output, which was true of the first record and is nothing the script can
+  tell; it now says what `version.txt` names. The docstring, the spec (§10)
+  and the design note say the flag is not a proof of origin: what stands
+  behind the committed captures is the job, which runs the tool and fails
+  on a difference.
+- **Two test suites wrote made-up reports onto the run's page.** A script
+  that appends to `$GITHUB_STEP_SUMMARY`, called through `main()` by a test
+  that leaves the variable set, writes its stand-in report into the summary
+  of the CI step running the tests. `test_c2pa_interop.py` did, once a run
+  ("observed with: `c2patool 0.0.1` … anchored: **Trusted**"), and
+  `.github/scripts/test_dev_channel.py` had done it since before this
+  change: ten "Dev channel (fw-dev-latest)" reports a run, of releases that
+  exist only in the test. Both modules now take the variable out of the
+  environment while they run, and the two steps that run these suites
+  (`lint.yml`, `workflows-lint.yml`) end by failing when their own summary
+  file is not empty. Seen by running each suite with the variable pointed
+  at a scratch file, not read off a run's page; after the change neither
+  suite, nor any other test those two steps run, writes a byte there.
+- **Thirteen more tests for the comparison** (28). Ten mutations of the
+  script were run against the fifteen tests on main and eight passed them:
+  `main()` returning success for a display that moved, the unanchored
+  display or the detailed one left out of the comparison, an empty trust
+  anchor handed to the tool, a settings file written where none may exist,
+  `confirmed` true for a version that only begins with the pin, no run
+  summary, no warning for an unconfirmed record. The new tests hold each
+  through `main()` and a stand-in tool that records what it was handed.
+  Thirty mutations were run against the new file, and each failed at least
+  one test.
+- **The profile's documents caught up with the job.** The spec's status
+  line and its "what is not verified" paragraph, the glossary entry, the
+  spec index and the roadmap paragraph in `spec/quorum_unseal_v2.md` still
+  said no stock validator had been run, in two cases beside the sentence
+  reporting the run. They now say what was observed and how far it goes:
+  one tool (`c2patool` 0.29.1), built on the `c2pa` crate the checker reads
+  through (0.92.8 there and 0.92.10 here, with another crypto backend), so
+  not a second implementation; on one manifest, the fixture, which declares
+  a redaction where `export_events` declares none. §6's open question,
+  whether a stock validator reads `c2pa.redacted` without
+  `parameters.redacted`, is answered for that one tool and stays open for
+  any other. §10's file table lists the captures and the record.
+- **Filed and recorded.** Backlog A166: the stock tool has read the fixture
+  and no manifest as `export_events` writes one, its stderr is saved and
+  never compared, and the record holds that a trust list URI is shown, not
+  which. `.github/RELEASE_LESSONS.md` has an entry for the summary leak.
+
 ### A snapshot row that keeps a distributor listing's price keeps the part number it was fetched under, and three verifiers' `--sig-mode` help no longer says either signature would do
 
 - **An offline seed run put the CSV's part number beside another listing's

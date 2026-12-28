@@ -1,6 +1,6 @@
 # The C2PA witness-manifest profile, v1 (`securacv-c2pa-witness-profile:v1`)
 
-**Status: 🟡 Draft — frozen rule set, unverified against a stock validator.**
+**Status: 🟡 Draft — frozen rule set; one stock validator has read one manifest, the fixture.**
 Written by `sign_export_sidecar` in `src/c2pa_export.rs` (`export_events
 --c2pa`, Cargo feature `c2pa-export`, off by default), checked by
 `src/c2pa_profile.rs` and the `c2pa_profile` binary, and pinned by the
@@ -15,16 +15,21 @@ specification version 2.4.0 in its validation results. The C2PA
 specification text itself was not fetched for this build (spec.c2pa.org and
 c2pa.org were unreachable from the build environment), so every statement
 below about what C2PA requires is our reading of the crate and of earlier
-research notes, not of the ratified text. No validator other than the
-`c2pa` crate's own reader was run on a profile manifest. A stock validator
-should report a profile manifest *Valid* (well-formed, signature and
-bindings intact, signer not on the public trust list) and *Trusted* when the
-relying party pins the device CA; that is the expectation, not an observed
-result. Recording what stock tools display is item 6's CC2: a scheduled,
-never-required job runs `c2patool` over this profile's fixture and holds its
-display to a committed record (`docs/design/c2pa_export.md` §2.7); its
-first run (`c2patool` 0.29.1) displayed *Valid*, and *Trusted* with the
-device CA pinned.
+research notes, not of the ratified text. One stock validator has read one
+profile manifest: the C2PA project's `c2patool`, which a scheduled,
+never-required job builds at a pinned release and runs over this profile's
+fixture (§10), holding what it displays to a committed record
+(`docs/design/c2pa_export.md` §2.7; item 6's CC2). At 0.29.1 it displays the
+fixture *Valid* with `signingCredential.untrusted` when it is given no trust
+material (well-formed, signature and bindings intact, signer on no trust
+list), and *Trusted* with no failure code when it is handed the device CA as
+its trust anchor, where the checker reports none either. That is one tool,
+at one version, on one manifest. `c2patool` is built on the `c2pa` crate,
+the library the checker reads through (0.92.8 there and 0.92.10 here, the
+openssl crypto backend there and `rust_native_crypto` here), so it is not a
+second implementation of the C2PA specification. No other validator has been
+run, and this one on no manifest but the fixture, which declares a redaction
+where `export_events` declares none (§6).
 
 The profile is a list of what a SecuraCV export manifest contains, and a
 promise that its signed content contains **nothing else**. A manifest
@@ -189,8 +194,10 @@ The redaction is declared and signed, never hidden. An event export removes
 nothing after the fact (its times and zones are minimized at the source), so
 `export_events` declares none; the fixture declares one so the shape is
 exercised. Producing redactions from a privacy filter is item 6's CC5.
-Whether a stock validator accepts `c2pa.redacted` with a region list and no
-`parameters.redacted` is unverified; the `c2pa` crate 0.92.10 accepts it.
+`c2pa.redacted` with a region list and no `parameters.redacted` is read
+without a failure code by the `c2pa` crate 0.92.10 and, in the fixture, by
+`c2patool` 0.29.1 (the interop record, §10), which decodes the action to the
+values in `view.json`. Whether any other validator accepts it is unverified.
 
 ## 7. The sealed original, by claim-signature hash only
 
@@ -285,6 +292,8 @@ written.
 | `manifest.c2pa` | `c2pa_profile fixture`: the writer's output under the published test seed in `c2pa_profile::fixture::SEED` |
 | `view.json` | the same: the manifest as the rules read it |
 | `report.json` | the same: the checker report anchored on that seed's device CA and held to that seed's device key (both re-derived from the seed, not committed), every rule passing |
+| `interop_c2patool/` | a run of `.github/workflows/c2pa-interop.yml`: what `c2patool` printed for the fixture (`anchored.json`, `detailed.json`, `unanchored.json`) and its `--version` (`version.txt`), copied from that run, never regenerated here |
+| `interop_c2patool.json` | `scripts/c2pa_interop.py --from … --write`: the reduction of those captures that the job compares each later display with |
 
 The `c2pa` crate salts every assertion box with random bytes, so the
 manifest bytes are not reproducible and are never byte-regenerated. The
@@ -300,7 +309,13 @@ checks are:
   same witness assertion and actions as `view.json`. It does not verify the
   signature or the chain.
 
-Both run in `rust.yml`. To regenerate:
+- `scripts/c2pa_interop.py --check` (`c2pa-interop.yml`): the record is the
+  reduction of the committed captures. Its `"confirmed": true` says only
+  that `version.txt` names the pinned tool; that the captures are the tool's
+  own is what each run of the job re-establishes, by running the tool and
+  failing on any difference (§2.7 of the design note).
+
+The first two run in `rust.yml`. To regenerate:
 `python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py && cargo run
 --features c2pa-export --bin c2pa_profile -- fixture`.
 
