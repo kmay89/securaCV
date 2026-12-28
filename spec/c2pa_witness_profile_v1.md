@@ -20,7 +20,10 @@ research notes, not of the ratified text. No validator other than the
 should report a profile manifest *Valid* (well-formed, signature and
 bindings intact, signer not on the public trust list) and *Trusted* when the
 relying party pins the device CA; that is the expectation, not an observed
-result. Recording what stock tools display is item 6's CC2.
+result. Recording what stock tools display is item 6's CC2: a scheduled,
+never-required job runs `c2patool` over this profile's fixture and holds its
+display to a committed record (`docs/design/c2pa_export.md` §2.7), whose
+first version is unconfirmed until that job runs.
 
 The profile is a list of what a SecuraCV export manifest contains, and a
 promise that it contains **nothing else**. A manifest outside it is refused

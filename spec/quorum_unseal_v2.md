@@ -387,9 +387,11 @@ carry the owner's **declared** `context.operator`.)*
 6. C2PA profile (§5). *(In part: profile v1 — the spec, the device-CA
    binding, the `org.securacv.witness_v2` assertion, the derived instance
    id, the `c2pa_profile` checker, the `export_events` and `export_verify`
-   wiring and the fixture — CC1. Stock-validator interop, the claim time
-   stamp, disclosed frames, produced redactions and the court-kit section
-   are still to come.)*
+   wiring and the fixture — CC1; a scheduled, never-required job that runs
+   the stock `c2patool` over the fixture and holds its display to a
+   committed record, whose first version awaits confirmation by the job's
+   first run — CC2. The claim time stamp, disclosed frames, produced
+   redactions and the court-kit section are still to come.)*
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,
    `docs/compliance/`; the FHIR AuditEvent projection, `audit_projection`

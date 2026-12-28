@@ -1,0 +1,1 @@
+stand-in: the c2pa crate 0.92.10 Reader, not c2patool

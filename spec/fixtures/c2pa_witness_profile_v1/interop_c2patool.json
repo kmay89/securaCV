@@ -1,0 +1,139 @@
+{
+  "against_profile_checker": {
+    "actions_data_matches_view": true,
+    "claim_generator_matches_view": true,
+    "instance_id_matches_view": true,
+    "profile_checker_failure_codes_not_reported_by_stock": [],
+    "profile_checker_validation_state": "Trusted",
+    "stock_failure_codes_not_reported_by_profile_checker": [],
+    "stock_validation_state": "Trusted",
+    "title_matches_view": true,
+    "view_assertions_missing_from_claim_display": [],
+    "view_assertions_not_in_default_display": [
+      "c2pa.hash.data"
+    ],
+    "witness_v2_data_matches_view": true
+  },
+  "confirmed": false,
+  "displays": {
+    "anchored": {
+      "active_manifest": "urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "assertion_labels": [
+        "c2pa.actions.v2",
+        "org.securacv.witness_v2"
+      ],
+      "claim_generator_info": [
+        {
+          "name": "securacv-witness-kernel",
+          "version": "0.0.0-fixture"
+        }
+      ],
+      "claim_version": 2,
+      "exit": 0,
+      "failure": [],
+      "informational": [
+        "signingCredential.ocsp.skipped"
+      ],
+      "ingredient_count": 0,
+      "instance_id": "xmp.iid:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "manifest_count": 1,
+      "signature_info": {
+        "alg": "Ed25519",
+        "cert_serial_number": "39622496248953720679040850704751662591",
+        "common_name": "SecuraCV Witness Export Signer 205fcd757fa3",
+        "issuer": "SecuraCV"
+      },
+      "spec_version": "2.4.0",
+      "success": [
+        "assertion.dataHash.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "claimSignature.insideValidity",
+        "claimSignature.validated",
+        "signingCredential.trusted"
+      ],
+      "title": "SecuraCV witness export",
+      "trust_list_uri_shown": true,
+      "validation_state": "Trusted",
+      "validation_status": []
+    },
+    "detailed": {
+      "assertion_store": [
+        "c2pa.actions.v2",
+        "c2pa.hash.data",
+        "org.securacv.witness_v2"
+      ],
+      "claim_generator_info": [
+        {
+          "name": "securacv-witness-kernel",
+          "version": "0.0.0-fixture"
+        }
+      ],
+      "claim_version": 2,
+      "created_assertions": [
+        "c2pa.hash.data",
+        "c2pa.actions.v2"
+      ],
+      "exit": 0,
+      "gathered_assertions": [
+        "org.securacv.witness_v2"
+      ],
+      "instance_id": "xmp.iid:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "signature_alg": "ed25519",
+      "title": "SecuraCV witness export",
+      "validation_state": "Trusted"
+    },
+    "unanchored": {
+      "active_manifest": "urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "assertion_labels": [
+        "c2pa.actions.v2",
+        "org.securacv.witness_v2"
+      ],
+      "claim_generator_info": [
+        {
+          "name": "securacv-witness-kernel",
+          "version": "0.0.0-fixture"
+        }
+      ],
+      "claim_version": 2,
+      "exit": 0,
+      "failure": [
+        "signingCredential.untrusted"
+      ],
+      "informational": [
+        "signingCredential.ocsp.skipped"
+      ],
+      "ingredient_count": 0,
+      "instance_id": "xmp.iid:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
+      "manifest_count": 1,
+      "signature_info": {
+        "alg": "Ed25519",
+        "cert_serial_number": "39622496248953720679040850704751662591",
+        "common_name": "SecuraCV Witness Export Signer 205fcd757fa3",
+        "issuer": "SecuraCV"
+      },
+      "spec_version": "2.4.0",
+      "success": [
+        "assertion.dataHash.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "claimSignature.insideValidity",
+        "claimSignature.validated"
+      ],
+      "title": "SecuraCV witness export",
+      "trust_list_uri_shown": false,
+      "validation_state": "Valid",
+      "validation_status": [
+        "signingCredential.untrusted"
+      ]
+    }
+  },
+  "note": "UNCONFIRMED: these captures are not from a c2patool run. They are the c2pa crate's own Reader output (the library c2patool wraps) for the same three reads, written before the tool was first run in CI. The first run of .github/workflows/c2pa-interop.yml confirms or contradicts them; replace interop_c2patool/ with that run's artifact and rewrite this record.",
+  "observed_with": "stand-in: the c2pa crate 0.92.10 Reader, not c2patool",
+  "pinned_version": "0.29.1",
+  "schema": "securacv-c2pa-interop-record:v1",
+  "tool": "c2patool",
+  "trust_list_uri": "urn:securacv:c2pa-witness-profile-v1:fixture-device-ca"
+}
