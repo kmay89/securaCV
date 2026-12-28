@@ -1,6 +1,70 @@
 # Changelog
 
 ## [Unreleased]
+### `break_glass unseal --c2pa-png` writes a frame released under a quorum as a lossless PNG carrying a device-signed C2PA manifest bound to the unseal's signed record; the profile gains the disclosed-frame kind, rules 25 to 29
+
+- **What it is (item 6 CC4; profile v1 revision 2).** With the new
+  off-by-default `c2pa-media` feature (it implies `c2pa-export`),
+  `break_glass unseal --c2pa-png --frame-width W --frame-height H` also
+  writes `<envelope>.png` (mode 0600): the released RGB24 cleartext as an
+  8-bit RGB PNG holding only `IHDR`, one `caBX` manifest chunk, `IDAT` and
+  `IEND`, signed by the same device-derived chain as the export sidecars.
+  The PNG is rendered from the file the authorized release wrote, held to
+  the SHA-256 the release recorded; no new path to raw frames exists and
+  `RawFrame` gained nothing. The vault stores no frame size, so the size is
+  named, checked before the token is spent, and checked against the file
+  after; on a mismatch the unseal stands and no PNG is written.
+- **What the manifest binds.** The witness binding names the `Unsealed` row
+  (its entry hash as `receipt_entry_hash`, its salted plaintext commitment
+  as `artifact_hash`, `auth_mode` `break_glass`); one manifest-less
+  `parentOf` ingredient names the sealed original by an instance id derived
+  from the same row; the actions are `c2pa.opened` on that ingredient,
+  carrying the `ruleset_hash`, then `c2pa.converted`;
+  `org.securacv.disclosed_frame_v1` declares the format, the size and the
+  SHA-256 of the pixels, which is the `.raw` file's and its handoff
+  sidecar's. The hard binding is SHA-256 over the PNG but its manifest
+  chunk. No time is written, and a `tIME` chunk is refused like any other.
+- **The profile revision.** Still `securacv-c2pa-witness-profile:v1`: an
+  export manifest may hold nothing it could not before, its report is
+  byte-identical (rules 1 to 24, `"revision": 1`), and an older checker
+  refuses a frame. A frame's report lists 29 rules, `"revision": 2` and
+  `"kind": "disclosed_frame"`. Appended: 25 `frame_png_well_formed`, 26
+  `frame_no_metadata_chunks`, 27 `frame_declared`, 28
+  `frame_pixels_bound`, 29 `frame_parent_bound`. Widened for a frame only,
+  numbers and names kept: 8, 9, 11, 16, 17, 18 and 23. Spec §13; design
+  `docs/design/c2pa_export.md` §2.9.
+- **The ingredient form.** The frozen form (claim-signature hash only)
+  could not be written: the `c2pa` crate 0.92 links an action to an
+  ingredient only through a builder ingredient, and writes a claim
+  signature only for one whose manifest is loaded. A frame names its parent
+  by a derived `xmp.iid:` instance id, and rule 23 admits that form for a
+  frame only.
+- **The checker.** `c2pa_profile check --png --manifest F.png` (or a PNG
+  given with no `--bundle`, by its magic bytes) reads the PNG through a new
+  bounded chunk walker (`src/png_chunks.rs`) before the C2PA reader runs,
+  and decodes the pixels under a size limit set before allocation. A frame
+  takes the CC3 token on its claim signature; a detached token is refused.
+- **Fuzzing.** Two new targets, `png_chunk_walk` and
+  `frame_png_structure`, with seeds; `cargo test` replays the seeds through
+  the same checks. The nightly hunt's budget (16 targets) still fits.
+- **Fixture and tests.** A new fixture,
+  `spec/fixtures/c2pa_witness_profile_v1_frame/`, renders a synthetic
+  48 x 32 test pattern and pins its view and report. Tests use synthetic
+  patterns only, with keys derived at run time: a frame conforms; a
+  metadata chunk, a second manifest chunk, an ingredient carrying a
+  manifest, a parent from another unseal record, tampered pixels, a
+  declared hash or size that is not the PNG's, and an export's first action
+  each fail their rules; `tests/c2pa_media.rs` runs the unseal end to end
+  behind a real 1-of-1 approval; a time-stamped frame is checked against a
+  local TSA. New `rust.yml` steps run them under `c2pa-media`. The CC1 and
+  CC3 fixtures and the interop record are byte-identical. The compliance
+  row `disclosed-frames` is now `structural`.
+- **What it does not show.** No stock validator has read a frame manifest;
+  the `c2pa` crate's own reader reads the fixture as Trusted under the
+  device CA. The frame binds what the vault released, not the capture
+  itself (the seal does that), and the size is the operator's to name.
+  Nothing about who or what the frame shows is computed.
+
 ### A C2PA sidecar can carry an RFC 3161 time stamp on its claim signature, asked through the kernel's own TSA client, or a detached one for an offline export; profile rule 24 checks it against a pinned TSA certificate, and both checkers end with a time-stamp line
 
 - **What it is (item 6 CC3; profile v1 revision 1).** `export_events --c2pa

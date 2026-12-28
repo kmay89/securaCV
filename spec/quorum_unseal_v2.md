@@ -365,9 +365,15 @@ carry the owner's **declared** `context.operator`.)*
   countersignature is in, as revision 1: opt-in at export through the
   kernel's TSA client (`--c2pa-tsa`), or detached over the sidecar bytes for
   an offline export, checked by rule 24 against a pinned TSA anchor; an
-  export with no TSA carries none. Typed redactions are written when
-  declared but no privacy filter produces them yet, the ingredient rule is
-  checked but no writer emits one yet, and "report *Valid*" has been
+  export with no TSA carries none. Disclosed frames are in, as revision 2:
+  `break_glass unseal --c2pa-png` (feature `c2pa-media`) writes the released
+  frame as a lossless PNG with an embedded manifest, `c2pa.opened` on a
+  manifest-less parent ingredient named from the device-signed `Unsealed`
+  record, checked by rules 25 to 29; the parent is named by a derived
+  instance id rather than by claim-signature hash, which the `c2pa` crate
+  cannot write for a manifest-less ingredient, and no stock validator has
+  read a frame manifest. Typed redactions are written when declared but no
+  privacy filter produces them yet, and "report *Valid*" has been
   observed for one stock validator on one manifest: `c2patool` 0.29.1 on
   the fixture, *Trusted* when handed the device CA (§6, CC2). For any other
   validator it is still the expectation.)*
@@ -398,8 +404,11 @@ carry the owner's **declared** `context.operator`.)*
    *Valid*, and *Trusted* with the device CA pinned) — CC2; the RFC 3161
    time stamp on the claim signature through the kernel's TSA client, the
    detached offline flow, rule 24 and the time-stamp line (profile revision
-   1) — CC3. Disclosed frames, produced redactions and the court-kit section
-   are still to come.)*
+   1) — CC3; disclosed frames, `break_glass unseal --c2pa-png` writing a PNG
+   whose embedded manifest binds the release's signed `Unsealed` record,
+   with the frame rules 25 to 29, the frame fixture and two fuzz targets
+   (profile revision 2) — CC4. Produced redactions and the court-kit
+   section are still to come.)*
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,
    `docs/compliance/`; the FHIR AuditEvent projection, `audit_projection`

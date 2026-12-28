@@ -37,6 +37,11 @@ on:
       - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
       - 'spec/fixtures/c2pa_witness_profile_v1/**'
       - 'spec/fixtures/c2pa_witness_profile_v1_time_stamp/**'
+      # The disclosed-frame fixture (profile revision 2, spec §13), and the
+      # PNG fuzz seeds src/png_chunks.rs replays under cargo test.
+      - 'spec/fixtures/c2pa_witness_profile_v1_frame/**'
+      - 'fuzz/seeds/png_chunk_walk/**'
+      - 'fuzz/seeds/frame_png_structure/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -83,6 +88,11 @@ on:
       - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
       - 'spec/fixtures/c2pa_witness_profile_v1/**'
       - 'spec/fixtures/c2pa_witness_profile_v1_time_stamp/**'
+      # The disclosed-frame fixture (profile revision 2, spec §13), and the
+      # PNG fuzz seeds src/png_chunks.rs replays under cargo test.
+      - 'spec/fixtures/c2pa_witness_profile_v1_frame/**'
+      - 'fuzz/seeds/png_chunk_walk/**'
+      - 'fuzz/seeds/frame_png_structure/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -196,6 +206,16 @@ jobs:
     # compiles that test; the rest of the file ran in the step above.
     - name: Test the C2PA time stamp through the kernel TSA client
       run: cargo test --features c2pa-export,tsa --test c2pa_time_stamp
+    # Disclosed frames (profile revision 2, spec §13; c2pa-media implies
+    # c2pa-export): the renderer and the frame rules, break_glass unseal
+    # --c2pa-png end to end behind a real approval, the time-stamped frame
+    # against a local openssl TSA, and the committed frame fixture.
+    - name: Test with C2PA media feature
+      run: cargo test --features c2pa-media
+    - name: Test the C2PA time stamp on a disclosed frame
+      run: cargo test --features c2pa-media,tsa --test c2pa_time_stamp
+    - name: C2PA frame fixture is current (Rust renderer and checker)
+      run: cargo run --features c2pa-media --bin c2pa_profile -- fixture --check
     # The SIEM projection: its goldens, the alarm's exit status and the
     # source test (no insertion-time column, no clock or network call) only
     # compile with the feature, so they run here.
@@ -429,6 +449,10 @@ jobs:
       run: cargo clippy --all-targets --features c2pa-export -- -D warnings
     - name: Clippy (c2pa-export, tsa)
       run: cargo clippy --all-targets --features c2pa-export,tsa -- -D warnings
+    - name: Clippy (c2pa-media)
+      run: cargo clippy --all-targets --features c2pa-media -- -D warnings
+    - name: Clippy (c2pa-media, tsa)
+      run: cargo clippy --all-targets --features c2pa-media,tsa -- -D warnings
     - name: Clippy (bridge-homekit)
       run: cargo clippy --all-targets --features bridge-homekit -- -D warnings
     # The bridge surface is the kernel's egress boundary, and its tests assert

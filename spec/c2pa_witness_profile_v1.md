@@ -6,7 +6,13 @@ Written by `sign_export_sidecar` in `src/c2pa_export.rs` (`export_events
 `src/c2pa_profile.rs` and the `c2pa_profile` binary, and pinned by the
 fixture in `spec/fixtures/c2pa_witness_profile_v1/` (§10). **Revision 1**
 (§12, item 6's CC3) admits one RFC 3161 time stamp and adds rule 24; every
-manifest that conformed before it still conforms. The design record
+manifest that conformed before it still conforms. **Revision 2** (§13,
+item 6's CC4) adds a second manifest kind, the *disclosed frame*: a
+manifest embedded in the PNG of a frame the vault released under a quorum
+(`break_glass unseal --c2pa-png`, Cargo feature `c2pa-media`), with rules 25
+to 29 and seven rules widened for that kind only; an export is checked
+exactly as before and its report still says revision 1. No stock validator
+has read a frame manifest. The design record
 is [`docs/design/c2pa_export.md`](../docs/design/c2pa_export.md); the target
 it delivers is the "C2PA witness-manifest profile" bullet of
 [`quorum_unseal_v2.md`](quorum_unseal_v2.md) §5.
@@ -61,6 +67,9 @@ chain. Three limits follow, and v1 closes none of them.
   party's to judge).
 
 ## 1. Shape
+
+This section, and §§2–8, describe the export kind. The disclosed-frame kind
+(§13) differs where §13 says, and nowhere else.
 
 One sidecar manifest store (`<bundle>.c2pa`, raw JUMBF), next to the bundle
 it signs. The bundle is unchanged by the manifest's existence. The store
@@ -214,9 +223,13 @@ At most one ingredient (rule 23): `c2pa.ingredient.v3` with exactly
 `activeManifest`, no validation results, and never the ingredient's manifest
 itself in the store (rule 1). An event export has no sealed original (it is
 derived from the chain and bound to it by its receipt), so `export_events`
-writes no ingredient; disclosed frames (item 6's CC4) are the first writer.
-The rule is checked on the profile view; no profile manifest with an
-ingredient has been signed and read back by a C2PA reader yet.
+writes no ingredient. Disclosed frames (item 6's CC4) were meant to be the
+first writer and could not use this form: the `c2pa` crate 0.92 links an
+action to an ingredient only through a builder ingredient, and writes a
+`claimSignature` only for one whose manifest it has loaded. A frame's parent
+is therefore named by a derived instance id instead (§13), and rule 23
+admits that form for a frame only. No export manifest with an ingredient has
+been signed and read back by a C2PA reader yet.
 
 ## 8. Nothing else
 
@@ -258,27 +271,39 @@ The checker reports every rule, in this order, by number and failure name.
 | 5 | `device_ca_binding` | The device identity key signed the device CA's SHA-256: held to the device key the caller supplies; with none, checked under the key the manifest names and reported *not pinned* (§2). |
 | 6 | `anchor_trusted` | With an anchor supplied, the chain validates to Trusted; with none, *not anchored*. |
 | 7 | `fixed_generator` | `claim_generator_info` is the kernel's name and the bound kernel version. |
-| 8 | `fixed_title` | The title is `SecuraCV witness export`. |
-| 9 | `instance_id_derived` | `instanceID`, the manifest label and the binding carry the derived instance id. |
+| 8 | `fixed_title` | The title is `SecuraCV witness export` (a frame: `SecuraCV disclosed frame`, §13). |
+| 9 | `instance_id_derived` | `instanceID`, the manifest label and the binding carry the derived instance id (a frame's is derived from the unseal record and the pixels, §13). |
 | 10 | `single_hard_binding` | Exactly one hard binding, and it is `c2pa.hash.data`. |
-| 11 | `whole_file_binding` | The hard binding is SHA-256 over the whole bundle, no exclusions. |
+| 11 | `whole_file_binding` | The hard binding is SHA-256 over the whole bundle, no exclusions (a frame: over the whole PNG but exactly its one manifest chunk, §13). |
 | 12 | `no_metadata` | No EXIF, GPS, IPTC, XMP or other metadata assertion. |
 | 13 | `no_thumbnail` | No thumbnail. |
 | 14 | `no_soft_binding` | No soft binding. |
 | 15 | `countersignature_absent` | At most one time stamp: one RFC 3161 token in `sigTst2` on the claim signature, or one detached token; no `c2pa.time-stamp` assertion, no `sigTst`, no signature time without a token (revision 1, §12; the name is kept, rule names never change). |
-| 16 | `closed_assertion_set` | No assertion outside §1's set, every assertion referenced, no redacted assertion. |
-| 17 | `created_with_ruleset` | The first action is `c2pa.created` carrying the bound `ruleset_hash`. |
-| 18 | `closed_actions` | One actions assertion; only `c2pa.created` (first, once) and `c2pa.redacted`, with the profile's keys. |
+| 16 | `closed_assertion_set` | No assertion outside §1's set (a frame: plus `org.securacv.disclosed_frame_v1`), every assertion referenced, no redacted assertion. |
+| 17 | `created_with_ruleset` | The first action is `c2pa.created` carrying the bound `ruleset_hash` (a frame: `c2pa.opened` on its parent, carrying it, §13). |
+| 18 | `closed_actions` | One actions assertion; only `c2pa.created` (first, once) and `c2pa.redacted`, with the profile's keys (a frame: `c2pa.opened` first, `c2pa.converted` second, once each, then `c2pa.redacted`, §13). |
 | 19 | `redaction_typed` | Every declared redaction carries a reason from the closed set. |
 | 20 | `redaction_region_map` | Every declared redaction carries a region map of admitted range types. |
 | 21 | `no_precise_time` | No time field, and no date-time off a 10-minute boundary, in any assertion (a scan, §8). |
 | 22 | `witness_binding_v2` | Exactly one `org.securacv.witness_v2`, well-formed (§4). |
-| 23 | `ingredient_by_hash_only` | At most one ingredient: `parentOf`, by claim-signature hash only. |
+| 23 | `ingredient_by_hash_only` | At most one ingredient: `parentOf`, by claim-signature hash only (a frame: by an `xmp.iid:` instance id and nothing else, §13). |
 | 24 | `time_stamp_checked` | A time stamp present covers what it must, its TSA signature checks, its `genTime` is in bounds; with a TSA anchor, its TSA chains to it, and with none, *not anchored* (revision 1, §12). No time stamp passes. |
+| 25 | `frame_png_well_formed` | A frame only (revision 2, §13): a PNG of `IHDR`, one `caBX` directly after it, `IDAT`..., `IEND`; every CRC intact; 8-bit RGB, not interlaced, a non-zero size; nothing after `IEND`. |
+| 26 | `frame_no_metadata_chunks` | A frame only: no chunk but `IHDR`, `caBX`, `IDAT` and `IEND` (no text, time, EXIF, color-profile, physical-size or other ancillary chunk). |
+| 27 | `frame_declared` | A frame only: exactly one `org.securacv.disclosed_frame_v1`, exactly its fields, `image/png`, `rgb24`, and the PNG header's width and height. |
+| 28 | `frame_pixels_bound` | A frame only: the decoded pixels hash to the declared `frame_sha256`. |
+| 29 | `frame_parent_bound` | A frame only: exactly one `parentOf` ingredient, its instance id derived from the binding's `receipt_entry_hash`; the first action opens exactly it, by the claim's own hashed reference; `auth_mode` is `break_glass`. |
+
+An export's report lists rules 1 to 24 and says `"revision": 1`, exactly as
+before revision 2; a frame's lists all 29, says `"revision": 2` and
+`"kind": "disclosed_frame"`.
 
 `c2pa_profile check --manifest M --bundle B [--anchor CA.pem]
 [--public-key HEX] [--tsa-anchor TSA.pem] [--time-stamp M.tsr] [--json]`
-exits 0 only when no rule failed, 1 when any
+(or, for a frame, `c2pa_profile check --png --manifest F.png [--anchor
+CA.pem] [--public-key HEX] [--tsa-anchor TSA.pem] [--json]`; `--png` is
+implied when the file starts with the PNG signature and no `--bundle` is
+given) exits 0 only when no rule failed, 1 when any
 did or when the C2PA reader cannot read the manifest at all, 2 on a usage or
 file error. Exit 0 is not a statement of trust or of identity: without
 `--anchor` rule 6 reads *not anchored*, without `--public-key` rule 5 reads
@@ -332,6 +357,10 @@ The time-stamped case has its own fixture,
 byte-identical: `report.json` above is the only file revision 1 rewrote (it
 gained rule 24 and the `revision` field).
 
+The disclosed-frame case has its own fixture too,
+`spec/fixtures/c2pa_witness_profile_v1_frame/` (§13); revision 2 rewrote no
+file in this directory or in the time-stamped one.
+
 The first two run in `rust.yml`. To regenerate:
 `python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py && cargo run
 --features c2pa-export --bin c2pa_profile -- fixture`.
@@ -354,7 +383,13 @@ The first two run in `rust.yml`. To regenerate:
   identifier. A change that only admits unsigned material beside it (an
   RFC 3161 token) and appends a rule is a *revision* of the same identifier
   (§12), carried in the report's `revision`, under which every manifest that
-  conformed still conforms. CAWG co-signing is planned
+  conformed still conforms. So is a new manifest *kind* on a new asset type
+  whose rules apply to that kind alone (revision 2, the disclosed frame,
+  §13): no manifest of an existing kind may hold anything it could not hold
+  before, every manifest that conformed still conforms with a byte-identical
+  report, and a checker of an earlier revision refuses the new kind rather
+  than accepting it. The report's `revision` is the revision whose rules
+  applied to the manifest's kind (1 for an export, 2 for a frame). CAWG co-signing is planned
   as profile v2 ([`docs/compliance/CAWG_COSIGNING.md`](../docs/compliance/CAWG_COSIGNING.md));
   the v1 checker does not admit a `cawg.identity` assertion (rule 16).
 
@@ -456,3 +491,100 @@ files still read and check to the committed JSON. It is written by an
 ignored test that runs a local TSA under `openssl` (`tests/c2pa_time_stamp.rs`,
 `write_time_stamped_fixture`). The stdlib-only generator does not walk it,
 and no stock validator has read a time-stamped profile manifest.
+
+## 13. Revision 2: the disclosed frame (item 6's CC4)
+
+A **disclosed frame** is a raw frame the vault released under a quorum: a
+token the trustees approved was redeemed, the vault decrypted the envelope,
+and the device recorded a signed `Unsealed` row before the cleartext was
+written ([`quorum_unseal_v2.md`](quorum_unseal_v2.md)). Its manifest is
+embedded in a PNG of that frame instead of sitting beside a bundle. It is
+written by `render_disclosed_frame` in `src/c2pa_media.rs` (`break_glass
+unseal --c2pa-png`, Cargo feature `c2pa-media`, which implies
+`c2pa-export`), checked by `check_png` in `src/c2pa_profile.rs`
+(`c2pa_profile check --png`), and pinned by the fixture in
+`spec/fixtures/c2pa_witness_profile_v1_frame/`. The design record is
+[`docs/design/c2pa_export.md`](../docs/design/c2pa_export.md) §2.9.
+
+**Why a revision of v1, not a new identifier** (§11):
+
+- **No existing kind changes.** An export manifest may hold exactly what it
+  could before; rules 1 to 24 judge it as they did, and its report is
+  byte-identical (`"revision": 1`, no `kind`). The CC1 and CC3 fixtures and
+  the interop record did not move.
+- **The new rules apply to the new kind alone.** The kind is the asset's: a
+  manifest read from a PNG is a frame. Rules 25 to 29 are reported for a
+  frame only, and rules 8, 9, 11, 16, 17, 18 and 23 are widened for a frame
+  only, each keeping its number and failure name.
+- **An older checker fails closed.** A revision-1 checker takes no PNG, and
+  the frame's title, hard binding, frame assertion, first action and
+  ingredient are each outside its rules 8, 11, 16, 17 and 23.
+- **`v2` is taken** (§12).
+
+**The PNG.** `IHDR`, one `caBX` chunk holding the manifest store (raw
+JUMBF) directly after it, one or more consecutive `IDAT`, `IEND`; 8-bit RGB
+(color type 2), compression and filter 0, not interlaced, a non-zero
+size; every chunk CRC intact; nothing after `IEND` (rule 25). No
+other chunk of any kind (rule 26): no `tEXt`, `iTXt`, `zTXt`, `eXIf`,
+`tIME`, `pHYs`, `gAMA`, `cHRM`, `sRGB`, `iCCP` or private chunk. The pixels
+are the released cleartext, tightly packed RGB24, encoded losslessly.
+
+**The manifest** is an export's (§§2–8: one v2 claim, the device chain and
+the device-CA binding, the fixed generator, one `c2pa.hash.data`, the
+witness binding, no metadata, no thumbnail, no soft binding, no precise
+time), except:
+
+| | Export | Disclosed frame |
+|---|---|---|
+| Title (rule 8) | `SecuraCV witness export` | `SecuraCV disclosed frame` |
+| Instance id (rule 9) | from the receipt and the bundle's data hash | `derived_uuid("securacv:c2pa:frame-instance-id:v1", receipt_entry_hash, frame_sha256)` |
+| Hard binding (rule 11) | the whole bundle, no exclusion | the whole PNG but exactly one exclusion, the `caBX` chunk (its offset and its length field, type, data and CRC), named `jumbf manifest` |
+| Extra assertion (rule 16) | none | `org.securacv.disclosed_frame_v1` |
+| Actions (rules 17, 18) | `c2pa.created` (with `digitalSourceType`), then `c2pa.redacted`... | `c2pa.opened` with parameters exactly `ingredients` (one hashed URI) and `org.securacv.ruleset_hash`; then `c2pa.converted` with no other key; then `c2pa.redacted`... |
+| Ingredient (rule 23) | none, or by claim-signature hash | exactly one, with exactly `relationship` `parentOf` and `instanceID` `xmp.iid:<uuid>`; no manifest |
+| Binding (§4) | `auth_mode` either | `receipt_entry_hash` the `Unsealed` row's entry hash, `artifact_hash` its salted plaintext commitment, `auth_mode` `break_glass` |
+| Time stamp (rules 15, 24) | on the claim signature, or detached | on the claim signature only |
+
+`derived_uuid(domain, parts...)` is the first 16 bytes of `SHA-256(domain
+|| 0x00 || parts...)` with the version nibble set to 4 and the variant bits
+to `10`, printed as a lowercase hyphenated UUID (the export's instance id is
+the same function under its own domain).
+
+**`org.securacv.disclosed_frame_v1`** holds exactly `format`
+(`image/png`), `pixel_format` (`rgb24`), `width`, `height` (the PNG
+header's) and `frame_sha256`: the lowercase hex SHA-256 of the RGB24
+pixels, which are the bytes of `<envelope>.raw` and the `file.sha256` of its
+handoff sidecar (rules 27 and 28). The checker decodes the pixels only for
+a frame of at most 16 384 pixels a side and 256 MiB of pixels, checked
+before anything is allocated; a larger one fails rule 28.
+
+**The parent** is the sealed original as the device recorded its release.
+Its `instanceID` is `xmp.iid:` followed by `derived_uuid("securacv:c2pa:
+sealed-parent:v1", receipt_entry_hash)`, so rule 29 can recompute it from
+the binding: a frame cannot name one unseal record in its binding and
+another as its parent. The `c2pa` reader reports such an ingredient with the
+informational code `ingredient.unknownProvenance`, which is not a failure.
+
+**What the frame rules do not show.** That the pixels are the ones the
+camera captured: the frame binds the cleartext the vault released, and the
+seal is what binds that to the capture. Whether the declared size is the
+size the frame was captured at: the vault stores none, so the operator names
+it at unseal and the checker holds the PNG to it. And, as for every rule
+here, nothing about who or what the frame shows: nothing in the profile
+computes anything about the content.
+
+**The fixture.** `spec/fixtures/c2pa_witness_profile_v1_frame/`: `frame.png`
+(the renderer's output over a synthetic 48 x 32 test pattern, a gradient
+with a checker overlay, under the published test seed and inputs derived
+from labels in `c2pa_profile::fixture::frame_inputs`), `view.json` (its
+reading, anchored on the seed's device CA) and `report.json` (the checker's
+report, also held to the seed's device key, every rule passing). The salts
+and the signature differ on every signing, so the bytes are not pinned: a
+freshly rendered frame reads to `view.json`, and the committed `frame.png`
+reads to it and checks to `report.json` (`c2pa_profile fixture --check` in a
+`c2pa-media` build, and `tests/c2pa_media.rs`). In the view, an action's
+ingredient reference hash reads as `=claim`: equal to the claim's own
+hashed reference for that ingredient, which the reader validated. To
+regenerate: `cargo run --features c2pa-media --bin c2pa_profile --
+fixture`. The stdlib-only generator does not walk it, and no stock
+validator has read a frame manifest.
