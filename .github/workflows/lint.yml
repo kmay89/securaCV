@@ -169,11 +169,19 @@ jobs:
         #    trigger that fires on a replayed row fails here (sweep F34).
         #    SECURACV_WAP_HARNESS=require makes a harness that cannot build a
         #    failure instead of a skip.
+        #  • The run's own page — a script that appends to
+        #    $GITHUB_STEP_SUMMARY, called by a test that leaves the variable
+        #    set, writes its stand-in report onto this run's page
+        #    (test_c2pa_interop.py did: "c2patool 0.0.1 ... Trusted"). The
+        #    file is this step's own and nothing here writes one on purpose,
+        #    so the last line (.github/scripts/step_summary_untouched.py,
+        #    tested in workflows-lint.yml) fails on any byte in it.
         env:
           SECURACV_WAP_HARNESS: require
         run: |
           python3 -m pip install --quiet pyyaml 'cyclonedx-python-lib[json-validation]==11.12.0' 'jinja2==3.1.6'
           python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+          python3 .github/scripts/step_summary_untouched.py
 
       - name: Witness Dictionary sync (Rust / Python / JS / firmware)
         run: python3 scripts/lint_dictionary_sync.py
