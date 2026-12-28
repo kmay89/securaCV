@@ -31,6 +31,34 @@
       "claim_version": 2,
       "exit": 0,
       "failure": [],
+      "fields": {
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state"
+        ],
+        "manifest": [
+          "assertions",
+          "claim_generator_info",
+          "claim_version",
+          "instance_id",
+          "label",
+          "signature_info",
+          "title"
+        ],
+        "signature_info": [
+          "alg",
+          "cert_serial_number",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion",
+          "trustListUri"
+        ]
+      },
       "informational": [
         "signingCredential.ocsp.skipped"
       ],
@@ -76,13 +104,64 @@
         "c2pa.actions.v2"
       ],
       "exit": 0,
+      "failure": [],
+      "fields": {
+        "claim": [
+          "alg",
+          "claim_generator_info",
+          "claim_version",
+          "created_assertions",
+          "dc:title",
+          "gathered_assertions",
+          "instanceID",
+          "signature"
+        ],
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state"
+        ],
+        "manifest": [
+          "assertion_store",
+          "claim",
+          "signature"
+        ],
+        "signature": [
+          "alg",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion",
+          "trustListUri"
+        ]
+      },
       "gathered_assertions": [
         "org.securacv.witness_v2"
       ],
+      "informational": [
+        "signingCredential.ocsp.skipped"
+      ],
       "instance_id": "xmp.iid:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
-      "signature_alg": "ed25519",
+      "signature": {
+        "alg": "ed25519",
+        "common_name": "SecuraCV Witness Export Signer 205fcd757fa3",
+        "issuer": "SecuraCV"
+      },
+      "success": [
+        "assertion.dataHash.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "assertion.hashedURI.match",
+        "claimSignature.insideValidity",
+        "claimSignature.validated",
+        "signingCredential.trusted"
+      ],
       "title": "SecuraCV witness export",
-      "validation_state": "Trusted"
+      "validation_state": "Trusted",
+      "validation_status": []
     },
     "unanchored": {
       "active_manifest": "urn:c2pa:3276a1e7-bb2b-466c-a859-9e6bbec5cb3d",
@@ -101,6 +180,34 @@
       "failure": [
         "signingCredential.untrusted"
       ],
+      "fields": {
+        "display": [
+          "active_manifest",
+          "manifests",
+          "validation_results",
+          "validation_state",
+          "validation_status"
+        ],
+        "manifest": [
+          "assertions",
+          "claim_generator_info",
+          "claim_version",
+          "instance_id",
+          "label",
+          "signature_info",
+          "title"
+        ],
+        "signature_info": [
+          "alg",
+          "cert_serial_number",
+          "common_name",
+          "issuer"
+        ],
+        "validation_results": [
+          "activeManifest",
+          "specVersion"
+        ]
+      },
       "informational": [
         "signingCredential.ocsp.skipped"
       ],

@@ -364,8 +364,10 @@ signature, or detached over the sidecar bytes), checked by rule 24 against
 a pinned TSA certificate. The checker reads what a
 C2PA reader reports, not bytes the signature does not cover, and it can say
 whose device a sidecar is from only when given that device's key
-(`export_verify` gives it the key the bundle's receipt verified under). No
-stock validator has been run on one yet.
+(`export_verify` gives it the key the bundle's receipt verified under). One
+stock validator, `c2patool` at one pinned version, reads the profile's
+fixture on a schedule and is held to a committed record of what it displays;
+no other validator, and no other manifest, has been tried.
 → [`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md),
 [design](design/c2pa_export.md)
 

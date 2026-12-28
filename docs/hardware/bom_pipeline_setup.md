@@ -134,10 +134,12 @@ vanished.
 ## What is verified vs. what is designed (radical honesty)
 
 - **Verified by CI on every PR:** the CSV schema, the snapshot schema,
-  and 17 contract tests on the engine's behavior — miss→demote→one
-  alarm, seed never destroys fetched history, recovery goes quiet,
-  every exception kind, the price-jump noise floor, and the product-URL
-  safety rule below. Plus the overlay's own tests
+  and the contract tests on the engine's behavior
+  (`scripts/tests/test_bom_pricing.py`) — miss→demote→one
+  alarm, seed never destroys fetched history, a row that keeps a
+  listing's numbers keeps the part number they were fetched under,
+  recovery goes quiet, every exception kind, the price-jump noise floor,
+  and the product-URL safety rule below. Plus the overlay's own tests
   (`canary-local/tools/tests/test_bom_overlay.py`,
   `canary-local/tests/build_it.test.js`) and the website's
   (`tests/economics.test.mjs`).

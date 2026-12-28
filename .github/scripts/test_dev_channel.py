@@ -6,11 +6,18 @@ fw-dev-latest it found on 2026-10-27: a 2.4.15 flash catalog, factory images,
 no per-product manifest). The version order is held to the device's own host
 cases in firmware/common/ota/test_ota_logic.cpp, which workflows-lint.yml
 lists in its path filters for that reason.
+
+main() appends its report to $GITHUB_STEP_SUMMARY, and on a runner that
+variable names the summary of the step running these tests. It is out of
+the environment while this module runs (setUpModule), so the stand-in
+worlds below do not report a dev channel on the run's page; the one test of
+the report points the variable at its own file.
 """
 from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -27,6 +34,18 @@ import dev_channel as dc  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 SLUG = "kmay89/securaCV"
 DL = f"https://github.com/{SLUG}/releases/download"
+
+_RUNNER_SUMMARY = None
+
+
+def setUpModule():
+    global _RUNNER_SUMMARY
+    _RUNNER_SUMMARY = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+
+def tearDownModule():
+    if _RUNNER_SUMMARY is not None:
+        os.environ["GITHUB_STEP_SUMMARY"] = _RUNNER_SUMMARY
 
 
 def ota_manifest(product: str, tag: str, version: str, binary: str) -> bytes:
