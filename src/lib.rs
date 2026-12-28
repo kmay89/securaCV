@@ -54,6 +54,9 @@ pub mod break_glass;
 pub mod bridge;
 #[cfg(feature = "c2pa-export")]
 pub mod c2pa_export;
+/// C2PA manifests embedded in disclosed frames (`break_glass unseal --c2pa-png`).
+#[cfg(feature = "c2pa-media")]
+pub mod c2pa_media;
 #[cfg(feature = "c2pa-export")]
 pub mod c2pa_profile;
 #[cfg(feature = "c2pa-export")]
@@ -73,6 +76,9 @@ pub mod inspect;
 pub mod log;
 pub mod module_runtime;
 pub mod ots;
+/// The bounded PNG chunk walker a frame checker reads untrusted bytes with.
+#[cfg(any(feature = "c2pa-export", fuzzing))]
+pub mod png_chunks;
 #[cfg(feature = "alert-relay")]
 pub mod relay;
 pub mod storage;

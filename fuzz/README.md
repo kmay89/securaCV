@@ -29,6 +29,8 @@ input designed to break them.
 | `event_payload` | Module-runtime candidate events | Adapter/module output, i.e. third-party code |
 | `api_read_request` | One Event API HTTP request, via the **hand-rolled request reader** in `src/api/mod.rs` (`read_request`), plus the token extractors and the body accessor that run on it before any credential is checked | A local process on the default loopback bind; **any host on the LAN** once the port is published for pairing or a Witness Wall |
 | `webhook_request` | One whole webhook connection (`handle_connection` in `src/adapter/webhook.rs`): request line, headers, auth, body, routing | Anything that can open a TCP connection to the webhook listener — the ingress built for devices we did not write |
+| `png_chunk_walk` | A PNG's chunk layer, via the **hand-rolled walker** in `src/png_chunks.rs` (`walk`, and `image_chunks_only`, the metadata strip); asserts every chunk lies inside the input, back to back, re-emits the input, and that a CRC verdict is the CRC's | Whoever hands a verifier a disclosed frame (`c2pa_profile check --png`): the PNG is read before the C2PA reader runs. Seeds: the frame fixture, a plain 2x2 PNG, one with a text chunk, a truncated frame |
+| `frame_png_structure` | What profile rules 11, 25 and 26 read from a frame's PNG (`frame_structure`, `manifest_store`, `sha256_outside`); asserts the manifest store it hands the reader lies inside one whole `caBX` chunk | Same |
 
 ## Some targets check more than "it didn't crash"
 

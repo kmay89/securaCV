@@ -328,7 +328,15 @@ impl Drop for StaleSidecar {
 /// move that fails, is an error the caller turns into a refusal before
 /// anything is spent.
 pub fn set_aside_stale_sidecar(file: &Path) -> Result<StaleSidecar> {
-    let path = sidecar_path_for(file);
+    set_aside_stale_path(&sidecar_path_for(file))
+}
+
+/// Move whatever an earlier act left at exactly `path` aside, under the
+/// same guard as [`set_aside_stale_sidecar`]: restored on drop unless
+/// discarded. Used for the unseal's frame PNG, which must not outlive the
+/// disclosure it was rendered from.
+pub fn set_aside_stale_path(path: &Path) -> Result<StaleSidecar> {
+    let path = path.to_path_buf();
     let meta = match std::fs::symlink_metadata(&path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1189,6 +1197,10 @@ pub struct UnsealOutput {
     pub bytes: u64,
     /// The `Unsealed` row's entry hash.
     pub unsealed_entry_hash: [u8; 32],
+    /// The `Unsealed` row's salted plaintext commitment (its salt is in the
+    /// sidecar): what a disclosed-frame manifest binds as its artifact hash
+    /// (`break_glass unseal --c2pa-png`).
+    pub plaintext_commitment: [u8; 32],
     /// Whether a recipient was named (and committed).
     pub recipient_named: bool,
 }
@@ -1316,6 +1328,7 @@ pub fn release_unsealed(
         file_sha256,
         bytes,
         unsealed_entry_hash,
+        plaintext_commitment: pc,
         recipient_named: req.recipient.is_some(),
     })
 }

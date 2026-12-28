@@ -26,9 +26,11 @@
 //! was not checked.
 
 use crate::c2pa_export::{
-    base64_decode, derive_instance_uuid, device_ca_binding_message, pem_to_der, WitnessBindingV2,
-    CLAIM_GENERATOR_NAME, DIGITAL_SOURCE_TYPE, HARD_BINDING_NAME, PROFILE_ID, PROFILE_TITLE,
-    REDACTION_REASONS, REGION_RANGE_TYPES, RULESET_HASH_PARAM, WITNESS_ASSERTION_LABEL_V2,
+    base64_decode, derive_frame_instance_uuid, derive_instance_uuid, device_ca_binding_message,
+    pem_to_der, DisclosedFrame as FrameAssertion, WitnessBindingV2, CLAIM_GENERATOR_NAME,
+    DIGITAL_SOURCE_TYPE, FRAME_ASSERTION_LABEL, FRAME_HARD_BINDING_NAME, FRAME_TITLE,
+    HARD_BINDING_NAME, PROFILE_ID, PROFILE_TITLE, REDACTION_REASONS, REGION_RANGE_TYPES,
+    RULESET_HASH_PARAM, WITNESS_ASSERTION_LABEL_V2,
 };
 use crate::c2pa_time_stamp::{self, TimeStampView};
 use anyhow::{anyhow, Result};
@@ -43,7 +45,7 @@ use std::io::Cursor;
 /// Every profile rule: number, stable failure name, one-line statement. The
 /// spec's §9 table and the checker's output use exactly these numbers and
 /// names; the spec words some statements at more length.
-pub const RULES: [(u8, &str, &str); 24] = [
+pub const RULES: [(u8, &str, &str); 29] = [
     (1, "single_manifest", "the store holds exactly one manifest"),
     (2, "claim_v2", "the claim is a C2PA v2 claim"),
     (
@@ -71,11 +73,15 @@ pub const RULES: [(u8, &str, &str); 24] = [
         "fixed_generator",
         "claim_generator_info is the kernel's name and the bound kernel version",
     ),
-    (8, "fixed_title", "the title is the fixed profile title"),
+    (
+        8,
+        "fixed_title",
+        "the title is the fixed title of the manifest's kind",
+    ),
     (
         9,
         "instance_id_derived",
-        "instanceID and the manifest label carry the derived instance id",
+        "instanceID, the manifest label and the binding carry the derived instance id",
     ),
     (
         10,
@@ -85,7 +91,7 @@ pub const RULES: [(u8, &str, &str); 24] = [
     (
         11,
         "whole_file_binding",
-        "the hard binding is SHA-256 over the whole bundle, no exclusions",
+        "the hard binding is SHA-256 over the whole bundle with no exclusion, or over the whole PNG but its one manifest chunk",
     ),
     (
         12,
@@ -107,12 +113,12 @@ pub const RULES: [(u8, &str, &str); 24] = [
     (
         17,
         "created_with_ruleset",
-        "the first action is c2pa.created carrying the bound ruleset_hash",
+        "the first action is c2pa.created (export) or c2pa.opened (frame) carrying the bound ruleset_hash",
     ),
     (
         18,
         "closed_actions",
-        "one actions assertion; only c2pa.created (first, once) and c2pa.redacted, with the profile's keys",
+        "one actions assertion; only the kind's first action, c2pa.converted (frame, second, once) and c2pa.redacted, with the profile's keys",
     ),
     (
         19,
@@ -137,21 +143,62 @@ pub const RULES: [(u8, &str, &str); 24] = [
     (
         23,
         "ingredient_by_hash_only",
-        "at most one ingredient: parentOf, by claim-signature hash only",
+        "at most one ingredient: parentOf, carrying no manifest (export: by claim-signature hash; frame: by its derived instance id)",
     ),
     (
         24,
         "time_stamp_checked",
         "a time stamp present covers its bytes, its TSA signature checks, its genTime is in bounds; with a TSA anchor, its TSA chains to it",
     ),
+    (
+        25,
+        "frame_png_well_formed",
+        "frame: a PNG of IHDR, one caBX, IDAT..., IEND, every CRC intact, 8-bit RGB, not interlaced, nothing after IEND",
+    ),
+    (
+        26,
+        "frame_no_metadata_chunks",
+        "frame: no PNG chunk but IHDR, caBX, IDAT and IEND (no text, time, EXIF or other ancillary chunk)",
+    ),
+    (
+        27,
+        "frame_declared",
+        "frame: exactly one org.securacv.disclosed_frame_v1, well-formed, its format, pixel format and size the PNG's",
+    ),
+    (
+        28,
+        "frame_pixels_bound",
+        "frame: the decoded pixels hash to the declared frame_sha256",
+    ),
+    (
+        29,
+        "frame_parent_bound",
+        "frame: one parentOf ingredient, named from the bound unseal record and opened by the first action; auth_mode break_glass",
+    ),
 ];
+
+/// How many rules apply to an export manifest (the sidecar kind): rules 1
+/// to 24. Rules 25 to 29 apply to a frame only and are not reported for an
+/// export, so an export report is the one a revision-1 checker wrote.
+pub const EXPORT_RULE_COUNT: usize = 24;
+
+/// The revision whose rules an export report applies (the last revision
+/// that changed what an export manifest is checked by). Revision 2 added a
+/// manifest kind and changed nothing an export is checked by.
+pub const EXPORT_RULES_REVISION: u32 = 1;
+
+/// The `kind` a frame report carries (an export report carries none).
+pub const KIND_DISCLOSED_FRAME: &str = "disclosed_frame";
 
 /// The profile revision this checker implements. Revision 1 (item 6's CC3)
 /// admits one RFC 3161 time stamp (rules 15 and 24,
-/// `spec/c2pa_witness_profile_v1.md` §12); every manifest that conformed to
-/// revision 0 conforms to revision 1. Rule numbers never move: a revision
-/// appends rules and may only widen what an existing rule admits.
-pub const PROFILE_REVISION: u32 = 1;
+/// `spec/c2pa_witness_profile_v1.md` §12); revision 2 (item 6's CC4) adds
+/// the disclosed-frame kind (rules 25 to 29, §13). Every manifest that
+/// conformed to an earlier revision conforms to the later ones, and an
+/// export manifest's report is unchanged by revision 2
+/// ([`EXPORT_RULES_REVISION`]). Rule numbers never move: a revision appends
+/// rules and may only widen what an existing rule admits.
+pub const PROFILE_REVISION: u32 = 2;
 
 /// The verdict of one rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,10 +240,16 @@ pub struct ProfileReport {
     pub profile: String,
     /// True when no rule failed.
     pub conforms: bool,
-    /// The profile revision the checker applied ([`PROFILE_REVISION`]).
-    /// Absent (read as 0) in a report written before revision 1.
+    /// The profile revision whose rules this report applied: the last
+    /// revision that changed the rules of the manifest's kind
+    /// ([`EXPORT_RULES_REVISION`] for an export, [`PROFILE_REVISION`] for a
+    /// frame). Absent (read as 0) in a report written before revision 1.
     #[serde(default)]
     pub revision: u32,
+    /// The manifest kind, for a kind other than the export sidecar:
+    /// [`KIND_DISCLOSED_FRAME`]. Absent for an export.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub kind: Option<String>,
     /// Whether a trust anchor was supplied (rule 6).
     pub anchored: bool,
     /// Set when the witness binding names a later profile than this build
@@ -353,7 +406,51 @@ pub struct ProfileView {
     /// none.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub time_stamps: Vec<TimeStampView>,
+    /// The PNG a frame manifest is embedded in, as rules 11 and 25 to 29
+    /// read it ([`inspect_png`]). Absent, and left out of the JSON (so an
+    /// export view reads as it did before revision 2), for a sidecar.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub frame: Option<FrameView>,
 }
+
+/// What the frame rules read from the PNG itself (rules 11, 25 to 29):
+/// deterministic for a given file, so the frame fixture can pin it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameView {
+    /// The chunk types, in file order.
+    pub chunks: Vec<String>,
+    /// The `IHDR` fields, when the header parses.
+    pub ihdr: Option<crate::png_chunks::Ihdr>,
+    /// The one `caBX` chunk: offset and the bytes it occupies (length field,
+    /// type, data, CRC). Absent unless there is exactly one.
+    pub manifest_chunk: Option<ByteRange>,
+    /// Lowercase hex SHA-256 over every byte of the PNG outside the manifest
+    /// chunk: what the hard binding must equal (rule 11).
+    pub sha256_outside_manifest_chunk: Option<String>,
+    /// What keeps the file from being a frame's PNG (rule 25).
+    pub png_problems: Vec<String>,
+    /// Chunks outside IHDR, caBX, IDAT and IEND (rule 26).
+    pub metadata_chunks: Vec<String>,
+    /// Lowercase hex SHA-256 of the decoded RGB24 pixels (rule 28).
+    pub pixel_sha256: Option<String>,
+    /// Why the pixels did not decode, when they did not.
+    pub pixel_error: Option<String>,
+}
+
+/// A byte range in a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ByteRange {
+    /// First byte.
+    pub start: usize,
+    /// Number of bytes.
+    pub length: usize,
+}
+
+/// The text that stands, in a frame view, for an action's ingredient
+/// reference hash equal to the claim's own hashed URI for that ingredient
+/// (which the reader validated). The crate salts every assertion box, so the
+/// hash itself would make the view differ on every signing.
+pub const HASH_EQUALS_CLAIM_REFERENCE: &str = "=claim";
 
 /// What the rules need besides the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +522,18 @@ pub fn inspect_with(
     tsa_anchor_pem: Option<&str>,
     detached: Option<&[u8]>,
 ) -> Result<ProfileView> {
+    let reader = Reader::from_context(reader_context(anchor_pem)?)
+        .with_manifest_data_and_stream(
+            manifest_bytes,
+            "application/json",
+            Cursor::new(bundle_bytes),
+        )
+        .map_err(|e| anyhow!("C2PA manifest unreadable: {e}"))?;
+    view_from_reader(&reader, manifest_bytes, detached, tsa_anchor_pem)
+}
+
+/// A reader context: trust judged against `anchor_pem` when given.
+fn reader_context(anchor_pem: Option<&str>) -> Result<Context> {
     let settings_json = match anchor_pem {
         Some(anchor) => serde_json::json!({
             "trust": { "user_anchors": anchor },
@@ -435,17 +544,19 @@ pub fn inspect_with(
     let settings = Settings::new()
         .with_json(&settings_json.to_string())
         .map_err(|e| anyhow!("C2PA settings rejected: {e}"))?;
-    let context = Context::new()
+    Context::new()
         .with_settings(settings)
-        .map_err(|e| anyhow!("C2PA context rejected: {e}"))?;
-    let reader = Reader::from_context(context)
-        .with_manifest_data_and_stream(
-            manifest_bytes,
-            "application/json",
-            Cursor::new(bundle_bytes),
-        )
-        .map_err(|e| anyhow!("C2PA manifest unreadable: {e}"))?;
+        .map_err(|e| anyhow!("C2PA context rejected: {e}"))
+}
 
+/// The view of what `reader` read; `manifest_bytes` is the JUMBF store
+/// (the sidecar, or a frame's `caBX` data) the time stamps are read from.
+fn view_from_reader(
+    reader: &Reader,
+    manifest_bytes: &[u8],
+    detached: Option<&[u8]>,
+    tsa_anchor_pem: Option<&str>,
+) -> Result<ProfileView> {
     let detailed: Value = serde_json::from_str(&reader.detailed_json())
         .map_err(|e| anyhow!("C2PA report unreadable: {e}"))?;
     let active = detailed["active_manifest"]
@@ -526,7 +637,117 @@ pub fn inspect_with(
             detached,
             tsa_anchor_pem,
         )?,
+        frame: None,
     })
+}
+
+/// Read a frame manifest embedded in a PNG (profile v1 revision 2, the
+/// frame kind, spec §13) and reduce it to a [`ProfileView`] whose `frame`
+/// holds what the frame rules read from the PNG itself: its chunk layout
+/// ([`crate::png_chunks::frame_structure`]), the hash outside the manifest
+/// chunk and the SHA-256 of the decoded pixels. An error means the reader
+/// could not read a manifest in the file at all.
+#[cfg(feature = "c2pa-media")]
+pub fn inspect_png(
+    png_bytes: &[u8],
+    anchor_pem: Option<&str>,
+    tsa_anchor_pem: Option<&str>,
+) -> Result<ProfileView> {
+    use crate::png_chunks;
+    let structure = png_chunks::frame_structure(png_bytes);
+    let reader = Reader::from_context(reader_context(anchor_pem)?)
+        .with_stream(crate::c2pa_media::FRAME_FORMAT, Cursor::new(png_bytes))
+        .map_err(|e| anyhow!("C2PA manifest unreadable: {e}"))?;
+    let store = png_chunks::manifest_store(png_bytes, &structure)
+        .ok_or_else(|| anyhow!("the PNG holds no single caBX manifest chunk"))?;
+    let mut view = view_from_reader(&reader, store, None, tsa_anchor_pem)?;
+
+    // An action's ingredient reference carries the salted box hash: keep
+    // the verdict (equal to the claim's own reference, which the reader
+    // validated) in place of the bytes, so the view is deterministic.
+    let detailed: Value = serde_json::from_str(&reader.detailed_json()).unwrap_or(Value::Null);
+    let claim = &detailed["manifests"][&view.manifest_label]["claim"];
+    let claim_hashes: BTreeMap<String, String> = ["created_assertions", "gathered_assertions"]
+        .iter()
+        .flat_map(|k| claim[*k].as_array().cloned().unwrap_or_default())
+        .filter_map(|r| {
+            Some((
+                r["url"].as_str()?.to_string(),
+                r["hash"].as_str()?.to_string(),
+            ))
+        })
+        .collect();
+    for (label, value) in view.assertion_store.iter_mut() {
+        if !is_actions(base_label(label)) {
+            continue;
+        }
+        for action in value
+            .get_mut("actions")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            // `get_mut`, not `IndexMut`: indexing a missing key would
+            // insert a null into the view.
+            let refs = action
+                .get_mut("parameters")
+                .and_then(|p| p.get_mut("ingredients"))
+                .and_then(Value::as_array_mut);
+            for r in refs.into_iter().flatten() {
+                let url = r["url"].as_str().unwrap_or_default().to_string();
+                if let Some(h) = r.get_mut("hash") {
+                    if claim_hashes.get(&url).map(String::as_str) == h.as_str() {
+                        *h = Value::String(HASH_EQUALS_CLAIM_REFERENCE.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let (pixel_sha256, pixel_error) = match crate::c2pa_media::decode_png_rgb24(png_bytes) {
+        Ok((_, _, pixels)) => (Some(hex::encode(Sha256::digest(&pixels[..]))), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    view.frame = Some(FrameView {
+        chunks: structure.chunk_types.clone(),
+        ihdr: structure.ihdr,
+        manifest_chunk: structure
+            .manifest_chunk
+            .map(|(start, length)| ByteRange { start, length }),
+        sha256_outside_manifest_chunk: structure
+            .manifest_chunk
+            .and_then(|(start, length)| png_chunks::sha256_outside(png_bytes, start, length))
+            .map(hex::encode),
+        png_problems: structure.problems.clone(),
+        metadata_chunks: structure.metadata_chunks.clone(),
+        pixel_sha256,
+        pixel_error,
+    });
+    Ok(view)
+}
+
+/// [`inspect_png`] then [`check_view`]: every rule of the frame kind. A
+/// detached time stamp is not admitted on a frame (rule 15 reads the one on
+/// the claim signature), so `inputs.detached_time_stamp` must be `None`.
+#[cfg(feature = "c2pa-media")]
+pub fn check_png(png_bytes: &[u8], inputs: &CheckInputs<'_>) -> Result<ProfileReport> {
+    if inputs.detached_time_stamp.is_some() {
+        return Err(anyhow!(
+            "a detached time stamp is not admitted on a frame; its time stamp, if any, is on \
+             the claim signature"
+        ));
+    }
+    let view = inspect_png(png_bytes, inputs.anchor_pem, inputs.tsa_anchor_pem)?;
+    Ok(check_view(
+        &view,
+        &CheckContext {
+            bundle_sha256: Sha256::digest(png_bytes).into(),
+            anchored: inputs.anchor_pem.is_some(),
+            device_key: inputs.device_key.copied(),
+            tsa_anchored: inputs.tsa_anchor_pem.is_some(),
+            now_unix: now_unix(),
+        },
+    ))
 }
 
 /// [`inspect`] then [`check_view`].
@@ -864,6 +1085,10 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         return ProfileReport {
             profile: PROFILE_ID.to_string(),
             revision: PROFILE_REVISION,
+            kind: view
+                .frame
+                .as_ref()
+                .map(|_| KIND_DISCLOSED_FRAME.to_string()),
             conforms: false,
             anchored: ctx.anchored,
             newer_profile: Some(newer),
@@ -891,6 +1116,14 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     // The witness binding (rule 22), read first: rules 5, 7, 9 and 17 use it.
     let witness = store_by_base(&|b| b == WITNESS_ASSERTION_LABEL_V2);
     let binding: Option<WitnessBindingV2> = match witness.as_slice() {
+        [(_, v)] => serde_json::from_value((*v).clone()).ok(),
+        _ => None,
+    };
+    // The manifest kind is the asset's: a view read from a PNG is a frame.
+    let frame_view = view.frame.as_ref();
+    let is_frame = frame_view.is_some();
+    let frame_assertions = store_by_base(&|b| b == FRAME_ASSERTION_LABEL);
+    let frame: Option<FrameAssertion> = match frame_assertions.as_slice() {
         [(_, v)] => serde_json::from_value((*v).clone()).ok(),
         _ => None,
     };
@@ -1054,9 +1287,10 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     }
     r.check(7, p7, "kernel generator, bound version");
     // 8
+    let title = if is_frame { FRAME_TITLE } else { PROFILE_TITLE };
     r.check(
         8,
-        if view.title.as_deref() == Some(PROFILE_TITLE) {
+        if view.title.as_deref() == Some(title) {
             vec![]
         } else {
             vec![format!("title {:?}", view.title)]
@@ -1064,8 +1298,26 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         "fixed title",
     );
     // 9
-    let p9 = match (&binding, &hard_hash) {
+    // A frame's id derives from the unseal record and the pixels' SHA-256
+    // (its data hash is not known before the manifest is embedded).
+    let id_source: Option<Vec<u8>> = if is_frame {
+        frame
+            .as_ref()
+            .and_then(|f| hex32(&f.frame_sha256))
+            .map(|h| h.to_vec())
+    } else {
+        hard_hash.clone()
+    };
+    let derive = |receipt: &[u8; 32], other: &[u8; 32]| {
+        if is_frame {
+            derive_frame_instance_uuid(receipt, other)
+        } else {
+            derive_instance_uuid(receipt, other)
+        }
+    };
+    let p9 = match (&binding, &id_source) {
         (None, _) => vec![NO_BINDING.to_string()],
+        (_, None) if is_frame => vec![NO_FRAME.to_string()],
         (_, None) => vec!["no single readable c2pa.hash.data to derive from".to_string()],
         (Some(b), Some(h)) => {
             let mut p = Vec::new();
@@ -1074,7 +1326,7 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
                 <[u8; 32]>::try_from(h.as_slice()),
             ) {
                 (Some(receipt), Ok(bundle)) => {
-                    let uuid = derive_instance_uuid(&receipt, &bundle);
+                    let uuid = derive(&receipt, &bundle);
                     if view.instance_id != format!("xmp.iid:{uuid}") {
                         p.push("instanceID is not the derived instance id".to_string());
                     }
@@ -1113,8 +1365,39 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         "one c2pa.hash.data",
     );
     // 11
-    let p11 = match hard.as_slice() {
-        [(_, v)] => {
+    let p11 = match (hard.as_slice(), frame_view) {
+        ([(_, v)], Some(f)) => {
+            let mut p = Vec::new();
+            if v.get("alg").and_then(Value::as_str) != Some("sha256") {
+                p.push("alg is not sha256".to_string());
+            }
+            if v.get("name").and_then(Value::as_str) != Some(FRAME_HARD_BINDING_NAME) {
+                p.push("name is not the embedded-manifest name".to_string());
+            }
+            let exclusions: Vec<(u64, u64)> = v["exclusions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|e| {
+                    (
+                        e["start"].as_u64().unwrap_or(u64::MAX),
+                        e["length"].as_u64().unwrap_or(u64::MAX),
+                    )
+                })
+                .collect();
+            let chunk = f.manifest_chunk.map(|c| (c.start as u64, c.length as u64));
+            if chunk.is_none() || exclusions != chunk.into_iter().collect::<Vec<_>>() {
+                p.push(format!(
+                    "exclusions {exclusions:?}, not exactly the manifest chunk {chunk:?}"
+                ));
+            }
+            match (&hard_hash, &f.sha256_outside_manifest_chunk) {
+                (Some(h), Some(want)) if hex::encode(h) == *want => {}
+                _ => p.push("hash is not SHA-256 of the PNG outside its manifest chunk".into()),
+            }
+            p
+        }
+        ([(_, v)], None) => {
             let mut p = Vec::new();
             if v.get("alg").and_then(Value::as_str) != Some("sha256") {
                 p.push("alg is not sha256".to_string());
@@ -1134,7 +1417,15 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         }
         _ => vec!["no single c2pa.hash.data (rule 10)".to_string()],
     };
-    r.check(11, p11, "SHA-256 of the whole bundle");
+    r.check(
+        11,
+        p11,
+        if is_frame {
+            "SHA-256 of the whole PNG but its manifest chunk"
+        } else {
+            "SHA-256 of the whole bundle"
+        },
+    );
     // 12-15
     let named = |pred: fn(&str) -> bool| -> Vec<String> {
         labels
@@ -1195,7 +1486,8 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
                 || is_time_stamp(b)
                 || is_ingredient(b)
                 || is_actions(b)
-                || b == WITNESS_ASSERTION_LABEL_V2)
+                || b == WITNESS_ASSERTION_LABEL_V2
+                || (is_frame && b == FRAME_ASSERTION_LABEL))
         })
         .map(|l| format!("assertion {l}"))
         .collect();
@@ -1225,6 +1517,30 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         let mut p = Vec::new();
         match actions.first() {
             None => p.push("no c2pa.actions.v2 with actions".to_string()),
+            Some(a) if is_frame => {
+                if a["action"].as_str() != Some("c2pa.opened") {
+                    p.push("first action is not c2pa.opened".to_string());
+                }
+                let params = a["parameters"].as_object();
+                let mut keys: Vec<&str> = params
+                    .map(|o| o.keys().map(String::as_str).collect())
+                    .unwrap_or_default();
+                keys.sort_unstable();
+                if keys != ["ingredients", RULESET_HASH_PARAM] {
+                    p.push(format!("opened parameters {keys:?}"));
+                }
+                let rh = params
+                    .and_then(|o| o.get(RULESET_HASH_PARAM))
+                    .and_then(Value::as_str);
+                match &binding {
+                    None => p.push(NO_BINDING.to_string()),
+                    Some(b) => {
+                        if rh != Some(b.ruleset_hash.as_str()) {
+                            p.push("ruleset_hash is not the bound ruleset_hash".to_string());
+                        }
+                    }
+                }
+            }
             Some(a) => {
                 if a["action"].as_str() != Some("c2pa.created") {
                     p.push("first action is not c2pa.created".to_string());
@@ -1254,7 +1570,15 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         }
         p
     };
-    r.check(17, p17, "c2pa.created bound to ruleset_hash");
+    r.check(
+        17,
+        p17,
+        if is_frame {
+            "c2pa.opened bound to ruleset_hash"
+        } else {
+            "c2pa.created bound to ruleset_hash"
+        },
+    );
     let p18 = {
         let mut p = Vec::new();
         if actions_store.len() != 1 {
@@ -1264,9 +1588,11 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         }
         for (i, a) in actions.iter().enumerate() {
             let name = a["action"].as_str().unwrap_or("");
-            let allowed: &[&str] = match (i, name) {
-                (0, "c2pa.created") => &["action", "digitalSourceType", "parameters"],
-                (_, "c2pa.redacted") => &["action", "reason", "changes"],
+            let allowed: &[&str] = match (i, name, is_frame) {
+                (0, "c2pa.created", false) => &["action", "digitalSourceType", "parameters"],
+                (0, "c2pa.opened", true) => &["action", "parameters"],
+                (1, "c2pa.converted", true) => &["action"],
+                (_, "c2pa.redacted", _) => &["action", "reason", "changes"],
                 _ => {
                     p.push(format!("action {i} {name:?} is outside the profile"));
                     continue;
@@ -1280,6 +1606,9 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
                     }
                 }
             }
+        }
+        if is_frame && actions.get(1).and_then(|a| a["action"].as_str()) != Some("c2pa.converted") {
+            p.push("the second action is not c2pa.converted".to_string());
         }
         p
     };
@@ -1416,13 +1745,30 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
             };
             let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
             keys.sort_unstable();
+            if o.get("relationship").and_then(Value::as_str) != Some("parentOf") {
+                p.push("ingredient relationship is not parentOf".to_string());
+            }
+            if is_frame {
+                // The manifest-less form the `c2pa` crate writes for an
+                // ingredient it can link an action to (spec §13).
+                if keys != ["instanceID", "relationship"] {
+                    p.push(format!(
+                        "ingredient keys {keys:?} (only relationship and instanceID)"
+                    ));
+                }
+                if !o
+                    .get("instanceID")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.strip_prefix("xmp.iid:").is_some_and(is_uuid))
+                {
+                    p.push("ingredient instanceID is not xmp.iid:<uuid>".to_string());
+                }
+                continue;
+            }
             if keys != ["claimSignature", "relationship"] {
                 p.push(format!(
                     "ingredient keys {keys:?} (only relationship and claimSignature)"
                 ));
-            }
-            if o.get("relationship").and_then(Value::as_str) != Some("parentOf") {
-                p.push("ingredient relationship is not parentOf".to_string());
             }
             let cs = o.get("claimSignature").and_then(Value::as_object);
             let cs_ok = cs.is_some_and(|c| {
@@ -1442,22 +1788,174 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     r.check(
         23,
         p23,
-        &format!("{} ingredient(s), by hash only", ingredients.len()),
+        &if is_frame {
+            format!(
+                "{} ingredient(s), by derived instance id",
+                ingredients.len()
+            )
+        } else {
+            format!("{} ingredient(s), by hash only", ingredients.len())
+        },
     );
 
     // 24
     check_time_stamps(&mut r, stamps, ctx);
 
+    // 25-29: the frame kind only.
+    if let Some(f) = frame_view {
+        check_frame(
+            &mut r,
+            f,
+            &FrameRuleInputs {
+                frame: frame.as_ref(),
+                frame_count: frame_assertions.len(),
+                binding: binding.as_ref(),
+                ingredients: &ingredients,
+                actions: &actions,
+            },
+        );
+    }
+
     let conforms = r.out.iter().all(|o| o.verdict != Verdict::Fail);
     ProfileReport {
         profile: PROFILE_ID.to_string(),
-        revision: PROFILE_REVISION,
+        revision: if is_frame {
+            PROFILE_REVISION
+        } else {
+            EXPORT_RULES_REVISION
+        },
+        kind: frame_view.map(|_| KIND_DISCLOSED_FRAME.to_string()),
         conforms,
         anchored: ctx.anchored,
         newer_profile: None,
         rules: r.out,
         time_stamps: view.time_stamps.clone(),
     }
+}
+
+const NO_FRAME: &str = "no readable org.securacv.disclosed_frame_v1 (rule 27)";
+
+/// What rules 25 to 29 read besides the PNG facts.
+struct FrameRuleInputs<'a> {
+    frame: Option<&'a FrameAssertion>,
+    frame_count: usize,
+    binding: Option<&'a WitnessBindingV2>,
+    ingredients: &'a [(&'a String, Option<&'a Value>)],
+    actions: &'a [Value],
+}
+
+/// Rules 25 to 29, the frame kind's (spec §13).
+fn check_frame(r: &mut Rules, f: &FrameView, i: &FrameRuleInputs<'_>) {
+    // 25
+    r.check(
+        25,
+        f.png_problems.clone(),
+        "IHDR, caBX, IDAT, IEND; CRCs intact; 8-bit RGB",
+    );
+    // 26
+    r.check(
+        26,
+        f.metadata_chunks
+            .iter()
+            .map(|c| format!("chunk {c}"))
+            .collect(),
+        "no metadata chunk",
+    );
+    // 27
+    let mut p27 = Vec::new();
+    match i.frame {
+        None => p27.push(format!(
+            "{} frame assertion(s), none well-formed (exactly the profile's fields)",
+            i.frame_count
+        )),
+        Some(fa) => {
+            if i.frame_count != 1 {
+                p27.push(format!("{} frame assertions", i.frame_count));
+            }
+            if fa.format != crate::c2pa_export::FRAME_FORMAT_PNG {
+                p27.push(format!("format {:?}", fa.format));
+            }
+            if fa.pixel_format != crate::c2pa_export::PIXEL_FORMAT_RGB24 {
+                p27.push(format!("pixel_format {:?}", fa.pixel_format));
+            }
+            if !is_lower_hex(&fa.frame_sha256, 64) {
+                p27.push("frame_sha256 is not 64 lowercase hex".to_string());
+            }
+            match f.ihdr {
+                Some(h) if (h.width, h.height) == (fa.width, fa.height) => {}
+                h => p27.push(format!(
+                    "declared {}x{}, the PNG header {:?}",
+                    fa.width,
+                    fa.height,
+                    h.map(|h| (h.width, h.height))
+                )),
+            }
+        }
+    }
+    r.check(27, p27, "format, pixel format and size declared, the PNG's");
+    // 28
+    let p28 = match (i.frame, &f.pixel_sha256) {
+        (None, _) => vec![NO_FRAME.to_string()],
+        (_, None) => vec![format!(
+            "the pixels do not decode: {}",
+            f.pixel_error.as_deref().unwrap_or("unknown")
+        )],
+        (Some(fa), Some(px)) if *px == fa.frame_sha256 => vec![],
+        (Some(_), Some(_)) => vec!["the decoded pixels do not hash to frame_sha256".to_string()],
+    };
+    r.check(28, p28, "decoded pixels hash to frame_sha256");
+    // 29
+    let mut p29 = Vec::new();
+    match i.binding {
+        None => p29.push(NO_BINDING.to_string()),
+        Some(b) => {
+            if b.auth_mode != "break_glass" {
+                p29.push(format!("auth_mode {:?}, not break_glass", b.auth_mode));
+            }
+            match i.ingredients {
+                [(label, v)] => {
+                    let want = hex32(&b.receipt_entry_hash)
+                        .map(|h| crate::c2pa_export::derive_parent_instance_id(&h));
+                    let got = v.and_then(|v| v.get("instanceID")).and_then(Value::as_str);
+                    if want.is_none() || got != want.as_deref() {
+                        p29.push(
+                            "the ingredient's instanceID is not derived from the bound unseal \
+                             record (receipt_entry_hash)"
+                                .to_string(),
+                        );
+                    }
+                    let refs: Vec<&Value> = i
+                        .actions
+                        .first()
+                        .and_then(|a| a["parameters"]["ingredients"].as_array())
+                        .map(|a| a.iter().collect())
+                        .unwrap_or_default();
+                    let names = |r: &&Value| {
+                        r["url"].as_str().is_some_and(|u| {
+                            u.rsplit_once("c2pa.assertions/").map(|(_, l)| l)
+                                == Some(label.as_str())
+                        }) && r["hash"].as_str() == Some(HASH_EQUALS_CLAIM_REFERENCE)
+                    };
+                    if refs.len() != 1 || !refs.iter().all(names) {
+                        p29.push(
+                            "the first action does not open exactly the parent ingredient by \
+                             the claim's own hashed reference"
+                                .to_string(),
+                        );
+                    }
+                }
+                other => p29.push(format!(
+                    "{} ingredients, not exactly one parent",
+                    other.len()
+                )),
+            }
+        }
+    }
+    r.check(
+        29,
+        p29,
+        "parent named from the unseal record, opened by the first action",
+    );
 }
 
 /// Rule 24: every time stamp present is held to what it must cover, to its
@@ -1773,6 +2271,110 @@ pub mod fixture {
         }
         Ok(problems)
     }
+
+    /// Width of the frame fixture's synthetic test pattern.
+    #[cfg(feature = "c2pa-media")]
+    pub const FRAME_WIDTH: u32 = 48;
+    /// Height of the frame fixture's synthetic test pattern.
+    #[cfg(feature = "c2pa-media")]
+    pub const FRAME_HEIGHT: u32 = 32;
+
+    /// The frame fixture's inputs, every hash derived from a label (the
+    /// unseal record and its commitment are labels, not a real unseal).
+    #[cfg(feature = "c2pa-media")]
+    pub fn frame_inputs() -> crate::c2pa_media::FrameInputs {
+        let h = |tag: &str| -> [u8; 32] { Sha256::digest(tag.as_bytes()).into() };
+        crate::c2pa_media::FrameInputs {
+            unsealed_entry_hash: h("c2pa_witness_profile_v1 frame fixture unsealed entry"),
+            plaintext_commitment: h("c2pa_witness_profile_v1 frame fixture plaintext commitment"),
+            ruleset_id: RULESET_ID.to_string(),
+            ruleset_hash: h(RULESET_ID),
+            kernel_version: KERNEL_VERSION.to_string(),
+        }
+    }
+
+    /// A freshly rendered frame fixture PNG, its view, and the CA and
+    /// device key it is checked against.
+    #[cfg(feature = "c2pa-media")]
+    fn fresh_frame() -> Result<(Vec<u8>, String, [u8; 32], ProfileView)> {
+        let creds = credentials_from_seed(SEED)?;
+        let pixels = crate::c2pa_media::test_pattern(FRAME_WIDTH, FRAME_HEIGHT);
+        let png = crate::c2pa_media::render_disclosed_frame(
+            &pixels,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            &creds,
+            &frame_inputs(),
+        )?;
+        let view = inspect_png(&png, Some(&creds.ca_cert_pem), None)?;
+        Ok((png, creds.ca_cert_pem, creds.device_public_key, view))
+    }
+
+    #[cfg(feature = "c2pa-media")]
+    fn frame_report(png: &[u8], ca_pem: &str, device_key: &[u8; 32]) -> Result<ProfileReport> {
+        check_png(
+            png,
+            &CheckInputs {
+                anchor_pem: Some(ca_pem),
+                device_key: Some(device_key),
+                tsa_anchor_pem: None,
+                detached_time_stamp: None,
+            },
+        )
+    }
+
+    /// The disclosed-frame fixture,
+    /// `spec/fixtures/c2pa_witness_profile_v1_frame/` (profile v1 revision
+    /// 2, spec §13): `frame.png`, the renderer's output over a synthetic
+    /// test pattern under [`SEED`] and [`frame_inputs`]; `view.json`, its
+    /// reading anchored on the seed's device CA; `report.json`, the
+    /// checker's report, also held to the seed's device key. The assertion
+    /// salts and the signature differ on every signing, so the bytes are
+    /// not pinned; the view is (the action's ingredient reference reads as
+    /// [`HASH_EQUALS_CLAIM_REFERENCE`]).
+    #[cfg(feature = "c2pa-media")]
+    pub fn write_frame_fixture(dir: &Path) -> Result<()> {
+        let (png, ca_pem, device_key, view) = fresh_frame()?;
+        let report = frame_report(&png, &ca_pem, &device_key)?;
+        if !report.conforms {
+            return Err(anyhow!("frame fixture outside the profile"));
+        }
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("frame.png"), &png)?;
+        std::fs::write(dir.join("view.json"), pretty(&view)?)?;
+        std::fs::write(dir.join("report.json"), pretty(&report)?)?;
+        Ok(())
+    }
+
+    /// Every way the committed frame fixture in `dir` differs from what this
+    /// build produces; empty when it is current.
+    #[cfg(feature = "c2pa-media")]
+    pub fn check_frame_fixture(dir: &Path) -> Result<Vec<String>> {
+        let read =
+            |name: &str| std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"));
+        let mut problems = Vec::new();
+        let (_, ca_pem, device_key, view) = fresh_frame()?;
+        let committed_view = read("view.json")?;
+        if pretty(&view)? != committed_view {
+            problems.push("view.json: a freshly rendered frame reads differently".to_string());
+        }
+        let png = read("frame.png")?;
+        let committed = inspect_png(&png, Some(&ca_pem), None)?;
+        if pretty(&committed)? != committed_view {
+            problems.push("frame.png: does not read to view.json".to_string());
+        }
+        let report = frame_report(&png, &ca_pem, &device_key)?;
+        if !report.conforms {
+            problems.push(format!(
+                "frame.png: outside the profile: {}",
+                report.failures().join("; ")
+            ));
+        }
+        if pretty(&report)? != read("report.json")? {
+            problems.push("report.json: not the checker's report on frame.png".to_string());
+        }
+        Ok(problems)
+    }
 }
 
 #[cfg(test)]
@@ -1910,7 +2512,9 @@ mod tests {
         let view = good_view();
         let report = check_view(&view, &ctx());
         assert!(report.conforms, "{:#?}", report.failures());
-        assert_eq!(report.rules.len(), RULES.len());
+        assert_eq!(report.rules.len(), EXPORT_RULE_COUNT);
+        assert_eq!(report.revision, EXPORT_RULES_REVISION);
+        assert_eq!(report.kind, None);
         for (rule, (n, name, _)) in report.rules.iter().zip(RULES) {
             assert_eq!((rule.number, rule.name.as_str()), (n, name));
             assert_eq!(rule.verdict, Verdict::Pass, "{name}: {}", rule.detail);

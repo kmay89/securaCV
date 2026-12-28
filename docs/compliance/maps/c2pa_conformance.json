@@ -39,7 +39,7 @@
       "clause": "generator: manifest profile",
       "clause_verified": false,
       "requirement": "A generator's manifests follow a stated profile.",
-      "mechanism": "The witness-manifest profile v1: export sidecars follow 24 numbered rules (revision 1), the writer checks its own output, and the c2pa_profile checker refuses a manifest whose signed content, as the C2PA reader reports it, is outside them (compiled under the c2pa-export feature).",
+      "mechanism": "The witness-manifest profile v1: export sidecars follow 24 numbered rules and disclosed frames 29 (revision 2), the writer checks its own output, and the c2pa_profile checker refuses a manifest whose signed content, as the C2PA reader reports it, is outside them (compiled under the c2pa-export feature).",
       "status": "structural",
       "evidence": [
         {
@@ -125,17 +125,29 @@
       "clause": "generator: media assets",
       "clause_verified": false,
       "requirement": "Media assets carry their own manifests.",
-      "mechanism": "Manifests on frames disclosed through an unseal.",
-      "status": "designed",
+      "mechanism": "break_glass unseal --c2pa-png renders a frame the vault released under a quorum to a lossless PNG with an embedded C2PA manifest, signed under the device-derived certificate and bound to the unseal's device-signed record by a manifest-less parent ingredient; the frame kind of the witness-manifest profile (revision 2, rules 25 to 29) is checked by the writer and by c2pa_profile check --png (compiled under the c2pa-media feature).",
+      "status": "structural",
       "evidence": [
+        {
+          "kind": "test",
+          "path": "tests/c2pa_media.rs",
+          "test": "unseal_writes_a_conforming_frame_png"
+        },
+        {
+          "kind": "code",
+          "path": "src/c2pa_media.rs",
+          "symbol": "pub fn render_disclosed_frame("
+        },
+        {
+          "kind": "doc",
+          "path": "spec/c2pa_witness_profile_v1.md"
+        },
         {
           "kind": "design",
           "path": "docs/design/c2pa_export.md"
         }
       ],
-      "depends_on": [
-        "item6:CC4"
-      ]
+      "limits": "Single frames as PNG, from break_glass unseal only; no clip or JPEG carries a manifest. The parent is named by a derived instance id, not by claim-signature hash (the c2pa crate 0.92 cannot write that for a manifest-less ingredient). No stock validator has read a frame manifest. Its tests run under --features c2pa-media."
     },
     {
       "id": "typed-redactions",

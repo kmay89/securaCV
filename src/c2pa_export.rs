@@ -109,6 +109,68 @@ const DEVICE_CA_BINDING_DOMAIN: &[u8] = b"securacv:c2pa:device-ca-binding:v1";
 /// Domain of the derived manifest instance id.
 const INSTANCE_ID_DOMAIN: &[u8] = b"securacv:c2pa:instance-id:v1";
 
+/// Label of the frame assertion (profile v1 revision 2, the disclosed-frame
+/// kind; `crate::c2pa_media` writes it). Not `….disclosed_frame.v1`: the
+/// `c2pa` crate reads a trailing `.vN` as a version suffix (the reason the
+/// witness assertion is `witness_v2`).
+pub const FRAME_ASSERTION_LABEL: &str = "org.securacv.disclosed_frame_v1";
+/// The fixed title of every frame manifest (rule 8, frame kind).
+pub const FRAME_TITLE: &str = "SecuraCV disclosed frame";
+/// The one media format a frame manifest is embedded in.
+pub const FRAME_FORMAT_PNG: &str = "image/png";
+/// The one pixel layout a disclosed frame has: 8-bit R, G, B, row-major,
+/// no padding (what `src/ingest` normalizes every backend to).
+pub const PIXEL_FORMAT_RGB24: &str = "rgb24";
+/// The name the `c2pa` crate gives the `c2pa.hash.data` it writes for an
+/// embedded PNG manifest (rule 11, frame kind).
+pub const FRAME_HARD_BINDING_NAME: &str = "jumbf manifest";
+/// Domain of a frame manifest's derived instance id.
+const FRAME_INSTANCE_ID_DOMAIN: &[u8] = b"securacv:c2pa:frame-instance-id:v1";
+/// Domain of a frame's parent ingredient id (the sealed original).
+const SEALED_PARENT_DOMAIN: &[u8] = b"securacv:c2pa:sealed-parent:v1";
+
+/// `org.securacv.disclosed_frame_v1`: exactly these fields (rule 27).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisclosedFrame {
+    /// Always [`FRAME_FORMAT_PNG`].
+    pub format: String,
+    /// Always [`PIXEL_FORMAT_RGB24`].
+    pub pixel_format: String,
+    /// Width in pixels; equals the PNG header's.
+    pub width: u32,
+    /// Height in pixels; equals the PNG header's.
+    pub height: u32,
+    /// Lowercase hex SHA-256 of the RGB24 pixels: the bytes `break_glass
+    /// unseal` wrote to `<envelope>.raw`, whose handoff sidecar names the
+    /// same SHA-256 as its `file.sha256` (rule 28).
+    pub frame_sha256: String,
+}
+
+/// A frame manifest's instance id: `derived_uuid` over the `Unsealed`
+/// row's entry hash and the pixels' SHA-256, under its own domain. The same
+/// release of the same pixels always yields the same id.
+pub fn derive_frame_instance_uuid(
+    unsealed_entry_hash: &[u8; 32],
+    frame_sha256: &[u8; 32],
+) -> String {
+    derived_uuid(
+        FRAME_INSTANCE_ID_DOMAIN,
+        &[unsealed_entry_hash, frame_sha256],
+    )
+}
+
+/// A frame's parent ingredient `instanceID`: `xmp.iid:<uuid>`, the uuid
+/// derived from the `Unsealed` row's entry hash alone. It names the sealed
+/// original as the device recorded its release; the ingredient carries no
+/// manifest.
+pub fn derive_parent_instance_id(unsealed_entry_hash: &[u8; 32]) -> String {
+    format!(
+        "xmp.iid:{}",
+        derived_uuid(SEALED_PARENT_DOMAIN, &[unsealed_entry_hash])
+    )
+}
+
 /// HKDF domain-separation contexts. Versioned so a future scheme change can
 /// coexist with the old one instead of silently changing keys.
 const HKDF_INFO_LEAF: &[u8] = b"securacv:c2pa:signing:v1";
@@ -133,7 +195,7 @@ pub struct C2paCredentials {
     /// manifest names (`crate::c2pa_profile`, rule 5).
     pub device_ca_binding: [u8; 64],
     /// PKCS#8 PEM of the leaf private key (zeroized on drop).
-    key_pem: Zeroizing<String>,
+    pub(crate) key_pem: Zeroizing<String>,
 }
 
 impl C2paCredentials {
@@ -311,11 +373,20 @@ pub fn device_ca_binding_message(ca_sha256: &[u8; 32]) -> Vec<u8> {
 /// disclosure always yields the same id, and a different receipt or
 /// different bundle bytes a different one.
 pub fn derive_instance_uuid(receipt_entry_hash: &[u8; 32], bundle_sha256: &[u8; 32]) -> String {
+    derived_uuid(INSTANCE_ID_DOMAIN, &[receipt_entry_hash, bundle_sha256])
+}
+
+/// `SHA-256(domain || 0x00 || parts...)[0..16]` in the UUID version-4 shape
+/// (version nibble 4, variant bits `10`), lowercase and hyphenated: every
+/// derived id the profile uses ([`derive_instance_uuid`], and the frame
+/// kind's instance and parent ids in `crate::c2pa_media`).
+pub(crate) fn derived_uuid(domain: &[u8], parts: &[&[u8; 32]]) -> String {
     let mut h = Sha256::new();
-    h.update(INSTANCE_ID_DOMAIN);
+    h.update(domain);
     h.update([0u8]);
-    h.update(receipt_entry_hash);
-    h.update(bundle_sha256);
+    for p in parts {
+        h.update(p);
+    }
     let d = h.finalize();
     let mut b = [0u8; 16];
     b.copy_from_slice(&d[..16]);
@@ -684,9 +755,9 @@ pub struct ClaimTimeStamp {
 /// has signed (the C2PA v2 countersignature form, `sigTst2`), passing the
 /// COSE `CounterSignature` structure over the signature; this signer sends
 /// its SHA-256 and hands the reply back for the crate to embed.
-struct StampingSigner {
-    inner: c2pa::BoxedSigner,
-    request: TimeStampRequester,
+pub(crate) struct StampingSigner {
+    pub(crate) inner: c2pa::BoxedSigner,
+    pub(crate) request: TimeStampRequester,
 }
 
 impl c2pa::Signer for StampingSigner {

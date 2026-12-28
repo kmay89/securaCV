@@ -361,7 +361,9 @@ precise times. Profile v1 has 24 numbered rules, checked by `c2pa_profile`
 behind the off-by-default `c2pa-export` feature; revision 1 admits one
 optional RFC 3161 time stamp beside the signed content (on the claim
 signature, or detached over the sidecar bytes), checked by rule 24 against
-a pinned TSA certificate. The checker reads what a
+a pinned TSA certificate; revision 2 adds a second kind, the *disclosed
+frame* (below), with rules 25 to 29, and leaves an export's 24 rules and
+report as they were. The checker reads what a
 C2PA reader reports, not bytes the signature does not cover, and it can say
 whose device a sidecar is from only when given that device's key
 (`export_verify` gives it the key the bundle's receipt verified under). One
@@ -370,6 +372,18 @@ fixture on a schedule and is held to a committed record of what it displays;
 no other validator, and no other manifest, has been tried.
 → [`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md),
 [design](design/c2pa_export.md)
+
+**Disclosed frame** — A raw frame the vault released under a quorum (a
+trustee-approved token redeemed, the envelope decrypted, a device-signed
+`Unsealed` record written first), and, with `break_glass unseal
+--c2pa-png` (feature `c2pa-media`), the lossless PNG of it that carries an
+embedded C2PA manifest: the profile's frame kind. Its manifest names the
+`Unsealed` record as its receipt, opens a manifest-less *parent* ingredient
+named from that record (the sealed original), and declares the SHA-256 of
+the pixels; the PNG holds no metadata chunk. `c2pa_profile check --png`
+checks one. No stock validator has read one yet.
+→ [`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md) §13,
+[design](design/c2pa_export.md) §2.9
 
 **CAWG identity assertion** — The Creator Assertions Working Group's
 assertion that names a person in a C2PA manifest. SecuraCV's design names

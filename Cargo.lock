@@ -5653,6 +5653,7 @@ dependencies = [
  "ml-dsa",
  "ml-kem",
  "ouroboros",
+ "png",
  "proptest",
  "qrcodegen",
  "rand 0.10.5",
