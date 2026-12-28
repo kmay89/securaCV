@@ -30,6 +30,7 @@ use crate::c2pa_export::{
     CLAIM_GENERATOR_NAME, DIGITAL_SOURCE_TYPE, HARD_BINDING_NAME, PROFILE_ID, PROFILE_TITLE,
     REDACTION_REASONS, REGION_RANGE_TYPES, RULESET_HASH_PARAM, WITNESS_ASSERTION_LABEL_V2,
 };
+use crate::c2pa_time_stamp::{self, TimeStampView};
 use anyhow::{anyhow, Result};
 use c2pa::{settings::Settings, Context, Reader};
 use ed25519_dalek::Signature;
@@ -42,7 +43,7 @@ use std::io::Cursor;
 /// Every profile rule: number, stable failure name, one-line statement. The
 /// spec's §9 table and the checker's output use exactly these numbers and
 /// names; the spec words some statements at more length.
-pub const RULES: [(u8, &str, &str); 23] = [
+pub const RULES: [(u8, &str, &str); 24] = [
     (1, "single_manifest", "the store holds exactly one manifest"),
     (2, "claim_v2", "the claim is a C2PA v2 claim"),
     (
@@ -96,7 +97,7 @@ pub const RULES: [(u8, &str, &str); 23] = [
     (
         15,
         "countersignature_absent",
-        "no time-stamp assertion and no signature time (the RFC 3161 slot is empty in v1)",
+        "at most one time stamp: one RFC 3161 token in sigTst2 on the claim signature, or one detached; no time-stamp assertion",
     ),
     (
         16,
@@ -138,7 +139,19 @@ pub const RULES: [(u8, &str, &str); 23] = [
         "ingredient_by_hash_only",
         "at most one ingredient: parentOf, by claim-signature hash only",
     ),
+    (
+        24,
+        "time_stamp_checked",
+        "a time stamp present covers its bytes, its TSA signature checks, its genTime is in bounds; with a TSA anchor, its TSA chains to it",
+    ),
 ];
+
+/// The profile revision this checker implements. Revision 1 (item 6's CC3)
+/// admits one RFC 3161 time stamp (rules 15 and 24,
+/// `spec/c2pa_witness_profile_v1.md` §12); every manifest that conformed to
+/// revision 0 conforms to revision 1. Rule numbers never move: a revision
+/// appends rules and may only widen what an existing rule admits.
+pub const PROFILE_REVISION: u32 = 1;
 
 /// The verdict of one rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +162,8 @@ pub enum Verdict {
     Pass,
     /// The rule is broken: the manifest is outside the profile.
     Fail,
-    /// Rule 6 only, when no anchor was supplied: not a failure, and not a
+    /// Rule 6, when no anchor was supplied, and rule 24, when a time stamp
+    /// is present but no TSA anchor was supplied: not a failure, and not a
     /// claim of trust either.
     NotAnchored,
     /// Rule 5 only, when no device key was supplied: the device-CA binding
@@ -179,6 +193,10 @@ pub struct ProfileReport {
     pub profile: String,
     /// True when no rule failed.
     pub conforms: bool,
+    /// The profile revision the checker applied ([`PROFILE_REVISION`]).
+    /// Absent (read as 0) in a report written before revision 1.
+    #[serde(default)]
+    pub revision: u32,
     /// Whether a trust anchor was supplied (rule 6).
     pub anchored: bool,
     /// Set when the witness binding names a later profile than this build
@@ -188,6 +206,85 @@ pub struct ProfileReport {
     pub newer_profile: Option<String>,
     /// Every rule, in number order.
     pub rules: Vec<RuleOutcome>,
+    /// The time stamps rule 24 read (on the claim signature, or detached),
+    /// as the checker saw them. Empty, and left out of the JSON, when there
+    /// is none.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub time_stamps: Vec<TimeStampView>,
+}
+
+impl ProfileReport {
+    /// Rule 24's verdict, when the report has one.
+    pub fn time_stamp_verdict(&self) -> Option<Verdict> {
+        self.rules
+            .iter()
+            .find(|r| r.number == 24)
+            .map(|r| r.verdict)
+    }
+
+    /// The time-stamp line: one line saying whether the manifest carries a
+    /// time stamp, its `genTime` and TSA, and how far it was checked. It
+    /// says "checked against the pinned TSA certificate" when rule 24 passed
+    /// anchored, never "verified": a TSA signs with RSA or ECDSA over X.509.
+    pub fn time_stamp_line(&self) -> String {
+        let verdict = self.time_stamp_verdict();
+        let Some(ts) = self.time_stamps.first() else {
+            return "time stamp: none (no RFC 3161 token on the claim signature and none \
+                    supplied detached; the profile does not require one)"
+                .to_string();
+        };
+        let place = if ts.placement == crate::c2pa_time_stamp::PLACEMENT_DETACHED {
+            "detached, over the sidecar bytes"
+        } else {
+            "on the claim signature"
+        };
+        let (when, tsa) = match &ts.token {
+            Some(t) => (
+                iso_gen_time(&t.gen_time),
+                format!(
+                    "TSA {:?}{}",
+                    t.tsa_common_name.as_deref().unwrap_or("(no common name)"),
+                    t.tsa_signer_sha256
+                        .as_deref()
+                        .map(|h| format!(", signer certificate sha256:{}…", &h[..16]))
+                        .unwrap_or_default()
+                ),
+            ),
+            None => ("unreadable".to_string(), "TSA unknown".to_string()),
+        };
+        let more = if self.time_stamps.len() > 1 {
+            format!(" (and {} more: rule 15)", self.time_stamps.len() - 1)
+        } else {
+            String::new()
+        };
+        let state = match verdict {
+            Some(Verdict::Pass) => "checked against the pinned TSA certificate".to_string(),
+            Some(Verdict::NotAnchored) => "TSA not anchored: the token's signature checks \
+                 under the certificate it carries, and no TSA anchor was given to pin it"
+                .to_string(),
+            _ => "FAILED (rule 24)".to_string(),
+        };
+        format!("time stamp: genTime {when}, {tsa}, {place}{more} — {state}")
+    }
+}
+
+/// `YYYYMMDDHHMMSS[.f]Z` as `YYYY-MM-DDTHH:MM:SS[.f]Z`; anything else as is.
+fn iso_gen_time(g: &str) -> String {
+    let b = g.as_bytes();
+    if b.len() >= 15 && b[..14].iter().all(u8::is_ascii_digit) && g.is_ascii() {
+        format!(
+            "{}-{}-{}T{}:{}:{}{}",
+            &g[0..4],
+            &g[4..6],
+            &g[6..8],
+            &g[8..10],
+            &g[10..12],
+            &g[12..14],
+            &g[14..]
+        )
+    } else {
+        g.to_string()
+    }
 }
 
 impl ProfileReport {
@@ -250,6 +347,12 @@ pub struct ProfileView {
     pub validation_state: String,
     /// The crate's failure codes for the active manifest.
     pub failure_codes: Vec<String>,
+    /// Every RFC 3161 time stamp on the claim signature, then a detached
+    /// one when supplied (rules 15 and 24). Empty, and left out of the JSON
+    /// (so a view written before revision 1 reads the same), when there is
+    /// none.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub time_stamps: Vec<TimeStampView>,
 }
 
 /// What the rules need besides the view.
@@ -265,6 +368,34 @@ pub struct CheckContext {
     /// manifest names for itself, and rule 5 reads
     /// [`Verdict::NotPinned`].
     pub device_key: Option<[u8; 32]>,
+    /// Whether a TSA anchor was supplied to the time-stamp check (rule 24).
+    pub tsa_anchored: bool,
+    /// The checker's clock (Unix seconds): rule 24 refuses a `genTime` more
+    /// than [`MAX_FUTURE_SKEW_S`](crate::c2pa_time_stamp::MAX_FUTURE_SKEW_S)
+    /// past it.
+    pub now_unix: i64,
+}
+
+/// Everything [`check_manifest_with`] takes besides the two files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CheckInputs<'a> {
+    /// The device CA (PEM) to judge trust against (rule 6).
+    pub anchor_pem: Option<&'a str>,
+    /// The device key to hold rule 5 to.
+    pub device_key: Option<&'a [u8; 32]>,
+    /// The TSA anchor (PEM) to hold a time stamp's TSA to (rule 24).
+    pub tsa_anchor_pem: Option<&'a str>,
+    /// A detached time stamp over the sidecar bytes (a `TimeStampResp` or a
+    /// bare token, DER), when one is supplied.
+    pub detached_time_stamp: Option<&'a [u8]>,
+}
+
+/// The checker's clock, Unix seconds.
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// The code the reader reports for a chain not rooted in a supplied anchor;
@@ -280,6 +411,19 @@ pub fn inspect(
     manifest_bytes: &[u8],
     bundle_bytes: &[u8],
     anchor_pem: Option<&str>,
+) -> Result<ProfileView> {
+    inspect_with(manifest_bytes, bundle_bytes, anchor_pem, None, None)
+}
+
+/// [`inspect`], and the time stamps: every token on the claim signature,
+/// then `detached` (a token over the sidecar bytes) when given, each checked
+/// against `tsa_anchor_pem` when given (`crate::c2pa_time_stamp`).
+pub fn inspect_with(
+    manifest_bytes: &[u8],
+    bundle_bytes: &[u8],
+    anchor_pem: Option<&str>,
+    tsa_anchor_pem: Option<&str>,
+    detached: Option<&[u8]>,
 ) -> Result<ProfileView> {
     let settings_json = match anchor_pem {
         Some(anchor) => serde_json::json!({
@@ -377,6 +521,11 @@ pub fn inspect(
             .unwrap_or("Invalid")
             .to_string(),
         failure_codes,
+        time_stamps: crate::c2pa_time_stamp::view_time_stamps(
+            manifest_bytes,
+            detached,
+            tsa_anchor_pem,
+        )?,
     })
 }
 
@@ -394,13 +543,38 @@ pub fn check_manifest(
     anchor_pem: Option<&str>,
     device_key: Option<&[u8; 32]>,
 ) -> Result<ProfileReport> {
-    let view = inspect(manifest_bytes, bundle_bytes, anchor_pem)?;
+    check_manifest_with(
+        manifest_bytes,
+        bundle_bytes,
+        &CheckInputs {
+            anchor_pem,
+            device_key,
+            ..CheckInputs::default()
+        },
+    )
+}
+
+/// [`inspect_with`] then [`check_view`], with every input the rules take.
+pub fn check_manifest_with(
+    manifest_bytes: &[u8],
+    bundle_bytes: &[u8],
+    inputs: &CheckInputs<'_>,
+) -> Result<ProfileReport> {
+    let view = inspect_with(
+        manifest_bytes,
+        bundle_bytes,
+        inputs.anchor_pem,
+        inputs.tsa_anchor_pem,
+        inputs.detached_time_stamp,
+    )?;
     Ok(check_view(
         &view,
         &CheckContext {
             bundle_sha256: Sha256::digest(bundle_bytes).into(),
-            anchored: anchor_pem.is_some(),
-            device_key: device_key.copied(),
+            anchored: inputs.anchor_pem.is_some(),
+            device_key: inputs.device_key.copied(),
+            tsa_anchored: inputs.tsa_anchor_pem.is_some(),
+            now_unix: now_unix(),
         },
     ))
 }
@@ -689,10 +863,12 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     if let Some(newer) = newer_profile(view) {
         return ProfileReport {
             profile: PROFILE_ID.to_string(),
+            revision: PROFILE_REVISION,
             conforms: false,
             anchored: ctx.anchored,
             newer_profile: Some(newer),
             rules: Vec::new(),
+            time_stamps: Vec::new(),
         };
     }
     let mut r = Rules { out: Vec::new() };
@@ -970,11 +1146,43 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     r.check(12, named(is_metadata), "no metadata");
     r.check(13, named(is_thumbnail), "no thumbnail");
     r.check(14, named(is_soft_binding), "no soft binding");
+    // 15: at most one time stamp, and only where revision 1 admits one.
     let mut p15 = named(is_time_stamp);
-    if let Some(t) = &view.signature_time {
-        p15.push(format!("signature time {t}"));
+    let stamps = &view.time_stamps;
+    if stamps.len() > 1 {
+        p15.push(format!(
+            "{} time stamps (at most one: on the claim signature, or detached)",
+            stamps.len()
+        ));
     }
-    r.check(15, p15, "countersignature slot empty");
+    for ts in stamps {
+        if let Some(h) = ts
+            .header
+            .as_deref()
+            .filter(|h| *h != c2pa_time_stamp::HEADER_V2)
+        {
+            p15.push(format!(
+                "a token under {h} (a v2 claim's time stamp is {})",
+                c2pa_time_stamp::HEADER_V2
+            ));
+        }
+    }
+    let embedded = stamps
+        .iter()
+        .any(|t| t.placement == c2pa_time_stamp::PLACEMENT_CLAIM_SIGNATURE);
+    if let (Some(t), false) = (&view.signature_time, embedded) {
+        p15.push(format!(
+            "signature time {t} with no token on the claim signature the checker reads"
+        ));
+    }
+    let ok15 = match stamps.first() {
+        None => "no time stamp".to_string(),
+        Some(t) if t.placement == c2pa_time_stamp::PLACEMENT_DETACHED => {
+            "one time stamp, detached".to_string()
+        }
+        Some(_) => "one time stamp, sigTst2 on the claim signature".to_string(),
+    };
+    r.check(15, p15, &ok15);
     // 16
     let mut p16: Vec<String> = labels
         .iter()
@@ -1237,13 +1445,111 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
         &format!("{} ingredient(s), by hash only", ingredients.len()),
     );
 
+    // 24
+    check_time_stamps(&mut r, stamps, ctx);
+
     let conforms = r.out.iter().all(|o| o.verdict != Verdict::Fail);
     ProfileReport {
         profile: PROFILE_ID.to_string(),
+        revision: PROFILE_REVISION,
         conforms,
         anchored: ctx.anchored,
         newer_profile: None,
         rules: r.out,
+        time_stamps: view.time_stamps.clone(),
+    }
+}
+
+/// Rule 24: every time stamp present is held to what it must cover, to its
+/// TSA signature, to the `genTime` bounds and, with a TSA anchor, to that
+/// anchor. With no time stamp there is nothing to check, and the rule
+/// passes: the profile does not require one.
+fn check_time_stamps(r: &mut Rules, stamps: &[TimeStampView], ctx: &CheckContext) {
+    use c2pa_time_stamp::{EARLIEST_GEN_TIME_UNIX, MAX_FUTURE_SKEW_S, PLACEMENT_DETACHED};
+    if stamps.is_empty() {
+        r.put(
+            24,
+            Verdict::Pass,
+            "no time stamp (optional; nothing to check)",
+        );
+        return;
+    }
+    let mut p = Vec::new();
+    for (i, ts) in stamps.iter().enumerate() {
+        let what = if ts.placement == PLACEMENT_DETACHED {
+            format!("time stamp {i} (detached)")
+        } else {
+            format!("time stamp {i} (claim signature)")
+        };
+        let Some(t) = &ts.token else {
+            p.push(format!(
+                "{what} unreadable: {}",
+                ts.unreadable.as_deref().unwrap_or("no token")
+            ));
+            continue;
+        };
+        if !ts.covers() {
+            let covered = if ts.placement == PLACEMENT_DETACHED {
+                "the sidecar bytes"
+            } else {
+                "the claim signature"
+            };
+            // The verifier stops at the imprint, so its signature and trust
+            // verdicts say the same thing again: one problem, not three.
+            p.push(format!("{what} covers other bytes, not {covered}"));
+            continue;
+        }
+        if ts.signature != "validated" {
+            p.push(format!(
+                "{what}: the TSA signature does not check ({})",
+                ts.signature
+            ));
+        }
+        match t.gen_time_unix {
+            None => p.push(format!("{what}: genTime {:?} does not parse", t.gen_time)),
+            Some(g) if g < EARLIEST_GEN_TIME_UNIX => p.push(format!(
+                "{what}: genTime {} is before 2026-01-01T00:00:00Z, the earliest a profile \
+                 manifest can be signed",
+                t.gen_time
+            )),
+            Some(g) if g > ctx.now_unix.saturating_add(MAX_FUTURE_SKEW_S) => p.push(format!(
+                "{what}: genTime {} is more than {MAX_FUTURE_SKEW_S} s past this checker's clock",
+                t.gen_time
+            )),
+            Some(_) => {}
+        }
+        if ctx.tsa_anchored && ts.tsa_trust.as_deref() != Some("trusted") {
+            p.push(format!(
+                "{what}: the TSA does not chain to the supplied TSA anchor ({})",
+                ts.tsa_trust.as_deref().unwrap_or("not checked")
+            ));
+        }
+    }
+    if !p.is_empty() {
+        r.put(24, Verdict::Fail, p.join("; "));
+        return;
+    }
+    let gen = stamps
+        .iter()
+        .filter_map(|t| t.token.as_ref())
+        .map(|t| t.gen_time.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if ctx.tsa_anchored {
+        r.put(
+            24,
+            Verdict::Pass,
+            format!("genTime {gen}; the TSA chains to the supplied TSA anchor"),
+        );
+    } else {
+        r.put(
+            24,
+            Verdict::NotAnchored,
+            format!(
+                "genTime {gen}; time stamp present, TSA not anchored: no TSA anchor supplied \
+                 (not a failure, not a trust claim)"
+            ),
+        );
     }
 }
 
@@ -1357,6 +1663,116 @@ pub mod fixture {
         }
         Ok(problems)
     }
+
+    /// The time-stamped fixture, `spec/fixtures/c2pa_witness_profile_v1_time_stamp/`
+    /// (profile v1 revision 1, spec §12), beside the base fixture `base`
+    /// (whose `bundle.json` and `manifest.c2pa` it reads and never writes):
+    ///
+    /// - `manifest.c2pa`: the profile writer's output over the base
+    ///   `bundle.json`, under the same seed and inputs, its claim signature
+    ///   time-stamped by a throwaway test TSA;
+    /// - `tsa_anchor.pem`: that TSA's root certificate (its key was
+    ///   discarded when the fixture was written);
+    /// - `detached.tsr`: the same TSA's reply over SHA-256 of the base
+    ///   fixture's `manifest.c2pa`, which stays byte-identical;
+    /// - `view.json`, `report.json`, `detached_report.json`: the checker's
+    ///   reading, anchored on the seed's device CA and on `tsa_anchor.pem`.
+    ///
+    /// A token carries the TSA's clock, so the fixture cannot be re-signed
+    /// to the same view; [`check_time_stamped_fixture`] checks that the
+    /// committed files still read and check to the committed JSON. It is
+    /// written by an ignored test in `tests/c2pa_time_stamp.rs`, which runs
+    /// a local TSA under `openssl`.
+    pub fn write_time_stamped_fixture(
+        dir: &Path,
+        base: &Path,
+        time_stamp: &crate::c2pa_export::ClaimTimeStamp,
+    ) -> Result<()> {
+        let bundle = std::fs::read(base.join("bundle.json"))?;
+        let base_manifest = std::fs::read(base.join("manifest.c2pa"))?;
+        let creds = credentials_from_seed(SEED)?;
+        let manifest = crate::c2pa_export::sign_export_sidecar_time_stamped(
+            &bundle,
+            &creds,
+            &inputs(),
+            time_stamp,
+        )?;
+        let (digest, _) = c2pa_time_stamp::detached_request(&base_manifest);
+        let detached = (time_stamp.request)(&digest)?;
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
+        std::fs::write(dir.join("tsa_anchor.pem"), &time_stamp.tsa_anchor_pem)?;
+        std::fs::write(dir.join("detached.tsr"), &detached)?;
+        let (view, report, detached_report) = time_stamped_readings(dir, base)?;
+        if !report.conforms || !detached_report.conforms {
+            return Err(anyhow!("time-stamped fixture outside the profile"));
+        }
+        std::fs::write(dir.join("view.json"), pretty(&view)?)?;
+        std::fs::write(dir.join("report.json"), pretty(&report)?)?;
+        std::fs::write(dir.join("detached_report.json"), pretty(&detached_report)?)?;
+        Ok(())
+    }
+
+    /// The view and report of the time-stamped manifest, and the report of
+    /// the base manifest with the detached token, as this build reads them.
+    fn time_stamped_readings(
+        dir: &Path,
+        base: &Path,
+    ) -> Result<(ProfileView, ProfileReport, ProfileReport)> {
+        let read = |d: &Path, name: &str| {
+            std::fs::read(d.join(name)).map_err(|e| anyhow!("read {name}: {e}"))
+        };
+        let bundle = read(base, "bundle.json")?;
+        let base_manifest = read(base, "manifest.c2pa")?;
+        let manifest = read(dir, "manifest.c2pa")?;
+        let tsa_anchor = String::from_utf8(read(dir, "tsa_anchor.pem")?)?;
+        let detached = read(dir, "detached.tsr")?;
+        let creds = credentials_from_seed(SEED)?;
+        let device_key = creds.device_public_key;
+        let view = inspect_with(
+            &manifest,
+            &bundle,
+            Some(&creds.ca_cert_pem),
+            Some(&tsa_anchor),
+            None,
+        )?;
+        let anchored = |detached_time_stamp| CheckInputs {
+            anchor_pem: Some(&creds.ca_cert_pem),
+            device_key: Some(&device_key),
+            tsa_anchor_pem: Some(&tsa_anchor),
+            detached_time_stamp,
+        };
+        let report = check_manifest_with(&manifest, &bundle, &anchored(None))?;
+        let detached_report =
+            check_manifest_with(&base_manifest, &bundle, &anchored(Some(&detached)))?;
+        Ok((view, report, detached_report))
+    }
+
+    /// Every way the committed time-stamped fixture in `dir` differs from
+    /// what this build reads; empty when it is current.
+    pub fn check_time_stamped_fixture(dir: &Path, base: &Path) -> Result<Vec<String>> {
+        let (view, report, detached_report) = time_stamped_readings(dir, base)?;
+        let mut problems = Vec::new();
+        for (name, value, ok) in [
+            ("view.json", pretty(&view)?, true),
+            ("report.json", pretty(&report)?, report.conforms),
+            (
+                "detached_report.json",
+                pretty(&detached_report)?,
+                detached_report.conforms,
+            ),
+        ] {
+            let committed =
+                std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"))?;
+            if value != committed {
+                problems.push(format!("{name}: the committed files read differently"));
+            }
+            if !ok {
+                problems.push(format!("{name}: outside the profile"));
+            }
+        }
+        Ok(problems)
+    }
 }
 
 #[cfg(test)]
@@ -1412,6 +1828,8 @@ mod tests {
             bundle_sha256: Sha256::digest(BUNDLE).into(),
             anchored: true,
             device_key: Some(device_key()),
+            tsa_anchored: false,
+            now_unix: now_unix(),
         }
     }
 
@@ -1938,6 +2356,106 @@ mod tests {
         let mut view = good_view();
         view.signature_time = Some("2026-12-26T13:00:00+00:00".to_string());
         assert_view_only(&view, "countersignature_absent");
+    }
+
+    /// A view carrying one token on the claim signature, as `inspect_with`
+    /// reports a good one: it covers, its signature checks, its TSA chains
+    /// to the supplied anchor, and its genTime is the checker's now.
+    fn stamped_view() -> ProfileView {
+        let mut view = good_view();
+        let imprint = hex::encode(h("countersignature"));
+        let now = now_unix();
+        view.signature_time = Some("2026-12-28T10:15:07+00:00".to_string());
+        view.time_stamps = vec![TimeStampView {
+            placement: c2pa_time_stamp::PLACEMENT_CLAIM_SIGNATURE.to_string(),
+            header: Some(c2pa_time_stamp::HEADER_V2.to_string()),
+            expected_imprint: imprint.clone(),
+            token: Some(c2pa_time_stamp::TokenFacts {
+                gen_time: "20261228101507Z".to_string(),
+                gen_time_unix: Some(now),
+                imprint,
+                serial_hex: "02".to_string(),
+                policy_oid: "1.3.6.1.4.1.13762.3".to_string(),
+                tsa_signer_sha256: Some(hex::encode(h("tsa cert"))),
+                tsa_common_name: Some("Test TSA".to_string()),
+            }),
+            unreadable: None,
+            signature: "validated".to_string(),
+            tsa_trust: Some("trusted".to_string()),
+        }];
+        view
+    }
+
+    fn tsa_ctx() -> CheckContext {
+        CheckContext {
+            tsa_anchored: true,
+            ..ctx()
+        }
+    }
+
+    #[test]
+    fn rule_24_a_good_token_passes_anchored_and_reads_not_anchored_without() {
+        let view = stamped_view();
+        let report = check_view(&view, &tsa_ctx());
+        assert!(report.conforms, "{:#?}", report.failures());
+        assert_eq!(report.time_stamp_verdict(), Some(Verdict::Pass));
+        assert!(report
+            .time_stamp_line()
+            .contains("genTime 2026-12-28T10:15:07Z, TSA \"Test TSA\""));
+        let report = check_view(&view, &ctx());
+        assert!(report.conforms);
+        assert_eq!(report.time_stamp_verdict(), Some(Verdict::NotAnchored));
+    }
+
+    #[test]
+    fn rule_15_two_time_stamps_or_a_v1_header() {
+        let mut view = stamped_view();
+        let second = view.time_stamps[0].clone();
+        view.time_stamps.push(second);
+        assert_only(&check_view(&view, &tsa_ctx()), "countersignature_absent");
+        let mut view = stamped_view();
+        view.time_stamps[0].header = Some(c2pa_time_stamp::HEADER_V1.to_string());
+        assert_only(&check_view(&view, &tsa_ctx()), "countersignature_absent");
+    }
+
+    #[test]
+    fn rule_24_each_way_a_token_is_refused() {
+        type Alter = fn(&mut TimeStampView, i64);
+        let cases: [(&str, Alter); 6] = [
+            ("covers other bytes", |t, _| {
+                t.expected_imprint = hex::encode(h("other"))
+            }),
+            ("the TSA signature does not check", |t, _| {
+                t.signature = "timeStamp.untrusted".to_string()
+            }),
+            ("before 2026-01-01", |t, _| {
+                t.token.as_mut().unwrap().gen_time_unix =
+                    Some(c2pa_time_stamp::EARLIEST_GEN_TIME_UNIX - 1)
+            }),
+            ("past this checker's clock", |t, now| {
+                t.token.as_mut().unwrap().gen_time_unix = Some(now + 601)
+            }),
+            ("does not chain to the supplied TSA anchor", |t, _| {
+                t.tsa_trust = Some("timeStamp.untrusted".to_string())
+            }),
+            ("unreadable", |t, _| {
+                t.token = None;
+                t.unreadable = Some("DER: truncated".to_string());
+            }),
+        ];
+        for (want, alter) in cases {
+            let mut view = stamped_view();
+            let now = now_unix();
+            alter(&mut view.time_stamps[0], now);
+            let report = check_view(&view, &tsa_ctx());
+            assert_only(&report, "time_stamp_checked");
+            assert!(
+                report.rules[23].detail.contains(want),
+                "{want}: {}",
+                report.rules[23].detail
+            );
+            assert!(report.time_stamp_line().ends_with("FAILED (rule 24)"));
+        }
     }
 
     #[test]

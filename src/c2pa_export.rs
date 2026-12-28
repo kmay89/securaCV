@@ -25,7 +25,11 @@
 //!   but not on the public trust list; verifiers given the device CA (or the
 //!   seed) validate to full trust. The hash-chained witness log remains the
 //!   root of trust either way (Principle 4).
-//! - **Fully offline**: no timestamp authority, no HTTP backend compiled in.
+//! - **Offline by default**: no HTTP backend is compiled into the `c2pa`
+//!   crate, and it never contacts a TSA. An export asks for a claim time
+//!   stamp only when the operator names an anchor-policy TSA
+//!   ([`sign_export_sidecar_time_stamped`], `export_events --c2pa-tsa`), and
+//!   the request goes through the kernel's own RFC 3161 client.
 //!
 //! A custom witness assertion binds the manifest to the witness chain by
 //! embedding the signed export-receipt entry hash, so the C2PA layer and the
@@ -594,16 +598,43 @@ pub(crate) fn sign_definition(
     extra: &[(String, serde_json::Value)],
     hard_bindings: usize,
 ) -> Result<Vec<u8>> {
+    sign_definition_with(
+        bundle_bytes,
+        credentials,
+        definition,
+        extra,
+        hard_bindings,
+        None,
+    )
+}
+
+/// [`sign_definition`], with the claim signature time-stamped through
+/// `requester` when one is given.
+pub(crate) fn sign_definition_with(
+    bundle_bytes: &[u8],
+    credentials: &C2paCredentials,
+    definition: serde_json::Value,
+    extra: &[(String, serde_json::Value)],
+    hard_bindings: usize,
+    requester: Option<TimeStampRequester>,
+) -> Result<Vec<u8>> {
     let signer = create_signer::from_keys(
         credentials.cert_chain_pem.as_bytes(),
         credentials.key_pem.as_bytes(),
         SigningAlg::Ed25519,
-        None, // no timestamp authority: signing stays fully offline
+        None, // the crate never contacts a TSA itself; see `StampingSigner`
     )
     .map_err(|e| anyhow!("C2PA signer construction failed: {e}"))?;
 
     // The builder signs with the signer its context carries.
-    let mut builder = Builder::from_context(Context::new().with_signer(signer))
+    let context = match requester {
+        None => Context::new().with_signer(signer),
+        Some(request) => Context::new().with_signer(StampingSigner {
+            inner: signer,
+            request,
+        }),
+    };
+    let mut builder = Builder::from_context(context)
         .with_definition(definition.to_string())
         .map_err(|e| anyhow!("C2PA manifest definition rejected: {e}"))?;
     builder.set_no_embed(true);
@@ -628,6 +659,125 @@ pub(crate) fn sign_definition(
     builder
         .sign_embeddable("application/c2pa")
         .map_err(|e| anyhow!("C2PA signing failed: {e}"))
+}
+
+/// Asks a Time Stamping Authority to time-stamp a SHA-256 digest and returns
+/// its DER `TimeStampResp`. The kernel's own client is
+/// [`kernel_tsa_requester`] (feature `tsa`); tests pass a local TSA. Nothing
+/// in the `c2pa` crate contacts a TSA: the C2PA signer hands this function
+/// the digest of what it wants stamped, and that is the only network path.
+pub type TimeStampRequester = std::sync::Arc<dyn Fn(&[u8; 32]) -> Result<Vec<u8>> + Send + Sync>;
+
+/// What [`sign_export_sidecar_time_stamped`] needs: a requester, and the TSA
+/// anchor (PEM) the token it brings back must chain to.
+#[derive(Clone)]
+pub struct ClaimTimeStamp {
+    /// Fetches the token.
+    pub request: TimeStampRequester,
+    /// The TSA anchor the writer checks the token against before it writes
+    /// it (profile rule 24, anchored).
+    pub tsa_anchor_pem: String,
+}
+
+/// A C2PA signer that time-stamps its claim signature through a
+/// [`TimeStampRequester`]. The `c2pa` crate asks for the time stamp after it
+/// has signed (the C2PA v2 countersignature form, `sigTst2`), passing the
+/// COSE `CounterSignature` structure over the signature; this signer sends
+/// its SHA-256 and hands the reply back for the crate to embed.
+struct StampingSigner {
+    inner: c2pa::BoxedSigner,
+    request: TimeStampRequester,
+}
+
+impl c2pa::Signer for StampingSigner {
+    fn sign(&self, data: &[u8]) -> c2pa::Result<Vec<u8>> {
+        self.inner.sign(data)
+    }
+    fn alg(&self) -> SigningAlg {
+        self.inner.alg()
+    }
+    fn certs(&self) -> c2pa::Result<Vec<Vec<u8>>> {
+        self.inner.certs()
+    }
+    fn reserve_size(&self) -> usize {
+        self.inner.reserve_size() + crate::c2pa_time_stamp::TIME_STAMP_RESERVE
+    }
+    fn send_timestamp_request(
+        &self,
+        message: &[u8],
+        _context: &Context,
+    ) -> Option<c2pa::Result<Vec<u8>>> {
+        let digest: [u8; 32] = Sha256::digest(message).into();
+        Some((self.request)(&digest).map_err(|e| c2pa::Error::OtherError(e.into())))
+    }
+}
+
+/// [`sign_export_sidecar`], with the claim signature carrying an RFC 3161
+/// time stamp (profile v1 revision 1, `spec/c2pa_witness_profile_v1.md`
+/// §12). The manifest is checked against every rule, with rule 24 anchored
+/// on `time_stamp.tsa_anchor_pem`: a token that does not cover the claim
+/// signature, or whose TSA does not chain to that anchor, is an error and no
+/// manifest is returned. The caller decides what to do then;
+/// `export_events` writes the sidecar without a token and says so.
+pub fn sign_export_sidecar_time_stamped(
+    bundle_bytes: &[u8],
+    credentials: &C2paCredentials,
+    inputs: &ProfileInputs,
+    time_stamp: &ClaimTimeStamp,
+) -> Result<Vec<u8>> {
+    let (definition, extra) = profile_definition(bundle_bytes, credentials, inputs)?;
+    let manifest = sign_definition_with(
+        bundle_bytes,
+        credentials,
+        definition,
+        &extra,
+        1,
+        Some(time_stamp.request.clone()),
+    )?;
+    let report = crate::c2pa_profile::check_manifest_with(
+        &manifest,
+        bundle_bytes,
+        &crate::c2pa_profile::CheckInputs {
+            anchor_pem: Some(&credentials.ca_cert_pem),
+            device_key: Some(&credentials.device_public_key),
+            tsa_anchor_pem: Some(&time_stamp.tsa_anchor_pem),
+            detached_time_stamp: None,
+        },
+    )?;
+    if !report.conforms {
+        return Err(anyhow!(
+            "refusing to write a time-stamped manifest outside the witness-manifest profile \
+             v1: {}",
+            report.failures().join("; ")
+        ));
+    }
+    if report.time_stamp_verdict() != Some(crate::c2pa_profile::Verdict::Pass) {
+        return Err(anyhow!(
+            "the time-stamped manifest carries no token checked against the TSA anchor"
+        ));
+    }
+    Ok(manifest)
+}
+
+/// The kernel's RFC 3161 client as a [`TimeStampRequester`]: a fresh nonce,
+/// `crate::tsa::build_request` (certificate requested), a POST through
+/// `crate::tsa::fetch_timestamp` (https unless `allow_http`), and the reply
+/// held to the digest, the nonce and, when given, the anchor policy entry's
+/// `cert_sha256` pins (`crate::c2pa_time_stamp::check_reply`) before the
+/// C2PA signer sees it. Network use is this call and nothing else.
+#[cfg(feature = "tsa")]
+pub fn kernel_tsa_requester(
+    url: String,
+    allow_http: bool,
+    cert_sha256_pins: Vec<String>,
+) -> TimeStampRequester {
+    std::sync::Arc::new(move |digest: &[u8; 32]| {
+        let nonce = crate::tsa::random_nonce();
+        let query = crate::tsa::build_request(digest, Some(&nonce), true);
+        let reply = crate::tsa::fetch_timestamp(&url, &query, allow_http)?;
+        crate::c2pa_time_stamp::check_reply(&reply, digest, Some(&nonce), &cert_sha256_pins)?;
+        Ok(reply)
+    })
 }
 
 /// Outcome of verifying a sidecar manifest against bundle bytes.

@@ -115,6 +115,17 @@ struct Args {
     #[arg(long, value_name = "PATH", requires = "c2pa_manifest")]
     #[cfg(feature = "c2pa-export")]
     c2pa_anchor: Option<String>,
+    /// The TSA anchor (PEM) the sidecar's time stamp must chain to (profile
+    /// rule 24). Without it a time stamp is checked but reads "TSA not
+    /// anchored".
+    #[arg(long, value_name = "PATH", requires = "c2pa_manifest")]
+    #[cfg(feature = "c2pa-export")]
+    c2pa_tsa_anchor: Option<String>,
+    /// A detached time stamp over the sidecar bytes (`<sidecar>.tsr`: a DER
+    /// TimeStampResp or a bare token), checked with the sidecar.
+    #[arg(long, value_name = "PATH", requires = "c2pa_manifest")]
+    #[cfg(feature = "c2pa-export")]
+    c2pa_time_stamp: Option<String>,
 }
 
 #[derive(ValueEnum, Clone, Debug)]
@@ -418,12 +429,32 @@ fn main() -> Result<()> {
         // passes only if the device that signed the receipt vouched for
         // that anchor's CA. (Unanchored, that device is the database's own
         // key, and the last line of the run says so.)
+        let tsa_anchor_pem = args
+            .c2pa_tsa_anchor
+            .as_ref()
+            .map(|p| {
+                std::fs::read_to_string(p)
+                    .map_err(|e| anyhow!("failed to read C2PA TSA anchor {}: {}", p, e))
+            })
+            .transpose()?;
+        let detached = args
+            .c2pa_time_stamp
+            .as_ref()
+            .map(|p| {
+                std::fs::read(p).map_err(|e| anyhow!("failed to read C2PA time stamp {}: {}", p, e))
+            })
+            .transpose()?;
         if report.binding_v2.is_some() {
-            let profile = witness_kernel::c2pa_profile::check_manifest(
+            let device_key = receipt_signer.to_bytes();
+            let profile = witness_kernel::c2pa_profile::check_manifest_with(
                 &manifest_bytes,
                 &bundle_bytes,
-                Some(&anchor_pem),
-                Some(&receipt_signer.to_bytes()),
+                &witness_kernel::c2pa_profile::CheckInputs {
+                    anchor_pem: Some(&anchor_pem),
+                    device_key: Some(&device_key),
+                    tsa_anchor_pem: tsa_anchor_pem.as_deref(),
+                    detached_time_stamp: detached.as_deref(),
+                },
             )?;
             if !profile.conforms {
                 return Err(anyhow!(
@@ -437,6 +468,12 @@ fn main() -> Result<()> {
                  the device-CA binding held to the key this receipt was checked under)",
                 witness_kernel::c2pa_profile::RULES.len()
             );
+            println!("c2pa: {}", profile.time_stamp_line());
+        } else if detached.is_some() || tsa_anchor_pem.is_some() {
+            return Err(anyhow!(
+                "a C2PA time stamp is checked only on a profile manifest; this sidecar predates \
+                 the profile"
+            ));
         } else {
             println!(
                 "c2pa: pre-profile (v1) manifest — read as before; the witness-manifest profile \

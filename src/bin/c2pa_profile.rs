@@ -3,7 +3,9 @@
 //!
 //! ```sh
 //! c2pa_profile check --manifest export.json.c2pa --bundle export.json \
-//!     [--anchor device_ca.pem] [--public-key <hex>] [--json]
+//!     [--anchor device_ca.pem] [--public-key <hex>] \
+//!     [--tsa-anchor tsa_ca.pem] [--time-stamp export.json.c2pa.tsr] [--json]
+//! c2pa_profile time-stamp-query --manifest export.json.c2pa [--out export.json.c2pa.tsq]
 //! c2pa_profile rules
 //! c2pa_profile fixture [--dir spec/fixtures/c2pa_witness_profile_v1] [--check]
 //! ```
@@ -22,12 +24,21 @@
 //! which anyone's manifest does). `export_verify --c2pa-manifest` always has
 //! both: it requires an anchor, and it takes the device key from the receipt
 //! chain it has just checked (the key this bundle's receipt verified under).
+//!
+//! A time stamp (profile v1 revision 1, rules 15 and 24) is either an RFC
+//! 3161 token on the claim signature or a detached token over the sidecar
+//! bytes (`--time-stamp`). Without `--tsa-anchor`, rule 24 reads "not
+//! anchored": the token covers what it must and its signature checks under
+//! the certificate it carries, which nothing pinned. The run ends with the
+//! time-stamp line, which says which. `time-stamp-query` writes the RFC 3161
+//! request for a detached token (the offline flow; no network here).
 
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use witness_kernel::c2pa_profile::{self, fixture, Verdict, RULES};
+use witness_kernel::c2pa_time_stamp;
 
 #[derive(Parser)]
 #[command(
@@ -56,9 +67,28 @@ enum Cmd {
         /// --public-key` takes it, to hold the device-CA binding to (rule 5).
         #[arg(long, value_name = "HEX")]
         public_key: Option<String>,
+        /// The TSA anchor (PEM: the TSA's CA, or its certificate) a time
+        /// stamp's TSA must chain to (rule 24).
+        #[arg(long, value_name = "PEM")]
+        tsa_anchor: Option<PathBuf>,
+        /// A detached time stamp over the sidecar bytes: a DER
+        /// `TimeStampResp` (`.tsr`) or a bare token.
+        #[arg(long, value_name = "FILE")]
+        time_stamp: Option<PathBuf>,
         /// Print the report as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Write the RFC 3161 request for a detached time stamp over the
+    /// sidecar's bytes (no nonce, certificate requested). Submit it to a TSA
+    /// from any machine and keep the reply beside the sidecar.
+    TimeStampQuery {
+        /// The sidecar manifest (`<bundle>.c2pa`).
+        #[arg(long)]
+        manifest: PathBuf,
+        /// Where to write the request (default `<manifest>.tsq`).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// List the profile rules: number, failure name, statement.
     Rules,
@@ -70,6 +100,15 @@ enum Cmd {
         /// Compare instead of writing; exit 1 on any difference.
         #[arg(long)]
         check: bool,
+        /// With --check: also check the time-stamped fixture (spec §12),
+        /// which reads the base fixture's bundle and manifest. It is written
+        /// only by the ignored test in `tests/c2pa_time_stamp.rs` (a local
+        /// TSA under openssl), never by this command.
+        #[arg(
+            long,
+            default_value = "spec/fixtures/c2pa_witness_profile_v1_time_stamp"
+        )]
+        time_stamp_dir: PathBuf,
     },
 }
 
@@ -81,16 +120,51 @@ fn run(args: Args) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::TimeStampQuery { manifest, out } => {
+            let manifest_bytes = std::fs::read(&manifest)?;
+            let (digest, query) = c2pa_time_stamp::detached_request(&manifest_bytes);
+            let out = out.unwrap_or_else(|| {
+                let mut name = manifest.file_name().unwrap_or_default().to_os_string();
+                name.push(".tsq");
+                manifest.with_file_name(name)
+            });
+            std::fs::write(&out, &query)?;
+            let reply = {
+                let mut name = manifest.file_name().unwrap_or_default().to_os_string();
+                name.push(".tsr");
+                manifest.with_file_name(name)
+            };
+            println!(
+                "time-stamp query for sha256:{} (the sidecar's bytes) written to {}",
+                hex::encode(digest),
+                out.display()
+            );
+            println!(
+                "submit it from any machine, e.g.:\n  curl -s -H 'Content-Type: \
+                 application/timestamp-query' --data-binary @{} <TSA URL> > {}\nthen check it: \
+                 c2pa_profile check --manifest {} --bundle <bundle> --time-stamp {} \
+                 --tsa-anchor <TSA CA PEM>",
+                out.display(),
+                reply.display(),
+                manifest.display(),
+                reply.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Check {
             manifest,
             bundle,
             anchor,
             public_key,
+            tsa_anchor,
+            time_stamp,
             json,
         } => {
             let manifest_bytes = std::fs::read(&manifest)?;
             let bundle_bytes = std::fs::read(&bundle)?;
             let anchor_pem = anchor.map(std::fs::read_to_string).transpose()?;
+            let tsa_anchor_pem = tsa_anchor.map(std::fs::read_to_string).transpose()?;
+            let detached = time_stamp.map(std::fs::read).transpose()?;
             let device_key: Option<[u8; 32]> = public_key
                 .map(|text| {
                     hex::decode(text.trim())
@@ -104,11 +178,15 @@ fn run(args: Args) -> Result<ExitCode> {
                         })
                 })
                 .transpose()?;
-            let report = match c2pa_profile::check_manifest(
+            let report = match c2pa_profile::check_manifest_with(
                 &manifest_bytes,
                 &bundle_bytes,
-                anchor_pem.as_deref(),
-                device_key.as_ref(),
+                &c2pa_profile::CheckInputs {
+                    anchor_pem: anchor_pem.as_deref(),
+                    device_key: device_key.as_ref(),
+                    tsa_anchor_pem: tsa_anchor_pem.as_deref(),
+                    detached_time_stamp: detached.as_deref(),
+                },
             ) {
                 Ok(r) => r,
                 Err(e) => {
@@ -163,6 +241,7 @@ fn run(args: Args) -> Result<ExitCode> {
                 say(format!(
                     "verdict: conforms to securacv-c2pa-witness-profile:v1 ({trust}; {pin})"
                 ));
+                say(report.time_stamp_line());
                 Ok(ExitCode::SUCCESS)
             } else {
                 eprintln!(
@@ -172,11 +251,26 @@ fn run(args: Args) -> Result<ExitCode> {
                 Ok(ExitCode::from(1))
             }
         }
-        Cmd::Fixture { dir, check } => {
+        Cmd::Fixture {
+            dir,
+            check,
+            time_stamp_dir,
+        } => {
             if check {
-                let problems = fixture::check_fixture(&dir)?;
+                let mut problems = fixture::check_fixture(&dir)?;
+                if time_stamp_dir.exists() {
+                    problems.extend(
+                        fixture::check_time_stamped_fixture(&time_stamp_dir, &dir)?
+                            .into_iter()
+                            .map(|p| format!("{}: {p}", time_stamp_dir.display())),
+                    );
+                }
                 if problems.is_empty() {
-                    println!("c2pa_profile fixture: current ({})", dir.display());
+                    println!(
+                        "c2pa_profile fixture: current ({}, {})",
+                        dir.display(),
+                        time_stamp_dir.display()
+                    );
                     Ok(ExitCode::SUCCESS)
                 } else {
                     for p in &problems {
@@ -184,7 +278,10 @@ fn run(args: Args) -> Result<ExitCode> {
                     }
                     eprintln!(
                         "regenerate: python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py && \
-                         cargo run --features c2pa-export --bin c2pa_profile -- fixture"
+                         cargo run --features c2pa-export --bin c2pa_profile -- fixture; then \
+                         the time-stamped one (it covers the base manifest): \
+                         SECURACV_WRITE_TIME_STAMP_FIXTURE=1 cargo test --features c2pa-export \
+                         --test c2pa_time_stamp -- --ignored write_time_stamped_fixture"
                     );
                     Ok(ExitCode::from(1))
                 }

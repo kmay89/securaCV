@@ -15,6 +15,9 @@
 //! holds only that it never reads as anchored), and the C2PA test, which
 //! drives `export_verify` alone because `log_verify` has no sidecar flags.
 
+#[cfg(feature = "c2pa-export")]
+mod common;
+
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -788,5 +791,102 @@ fn after_a_rotation_a_sidecar_is_held_to_the_key_that_signed_its_receipt() -> Re
         &src,
     );
     assert_refused_on_the_device_ca_binding(&out, src.name);
+    Ok(())
+}
+
+/// A detached RFC 3161 time stamp over the sidecar bytes (profile v1
+/// revision 1): checked with the sidecar, and the run says what it was
+/// checked against in its time-stamp line. A token over other bytes is
+/// refused. No network: a local TSA under openssl mints the token.
+#[cfg(feature = "c2pa-export")]
+#[test]
+fn c2pa_time_stamp_is_checked_and_named_in_one_line() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir()?;
+    let Some(root) = common::SharedRoot::new(&temp.path().join("tsa-root")) else {
+        eprintln!("skipping: openssl not available");
+        return Ok(());
+    };
+    let tsa = common::ThrowawayTsa::new_under_shared_root(
+        &temp.path().join("tsa"),
+        "SecuraCV Test TSA",
+        &root,
+    )
+    .expect("openssl present");
+    let (db, bundle) = make_db_and_bundle(
+        &temp.path().join("genuine"),
+        GENUINE_SEED,
+        "zone:front",
+        None,
+    )?;
+    let (manifest, _) = sign_sidecar(&bundle, GENUINE_SEED)?;
+    let sidecar = std::fs::read(&manifest)?;
+    let good = temp.path().join("good.tsr");
+    std::fs::write(&good, tsa.mint_response(&Sha256::digest(&sidecar).into()).0)?;
+    let wrong = temp.path().join("wrong.tsr");
+    let bundle_bytes = std::fs::read(&bundle)?;
+    std::fs::write(
+        &wrong,
+        tsa.mint_response(&Sha256::digest(&bundle_bytes).into()).0,
+    )?;
+    let manifest = manifest.to_string_lossy().to_string();
+    let ca = root.ca_path();
+    let good = good.to_string_lossy().to_string();
+    let wrong = wrong.to_string_lossy().to_string();
+
+    let line = |out: &Output| {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("c2pa: time stamp:"))
+            .map(str::to_string)
+    };
+    let go = |name: &'static str, extra: &[&str]| {
+        let mut args = vec![
+            "--c2pa-manifest",
+            &manifest,
+            "--device-key-seed",
+            GENUINE_SEED,
+        ];
+        args.extend_from_slice(extra);
+        run(
+            env!("CARGO_BIN_EXE_export_verify"),
+            &db,
+            Some(bundle.as_path()),
+            &KeySource::new(name, &args),
+        )
+    };
+
+    let out = go("no time stamp", &[]);
+    assert_eq!(export_verdict(&out), Verdict::Anchored);
+    assert!(
+        line(&out).is_some_and(|l| l.starts_with("c2pa: time stamp: none")),
+        "{}",
+        transcript("export_verify", &out)
+    );
+    let out = go(
+        "anchored time stamp",
+        &["--c2pa-time-stamp", &good, "--c2pa-tsa-anchor", &ca],
+    );
+    assert_eq!(export_verdict(&out), Verdict::Anchored);
+    let l = line(&out).unwrap_or_default();
+    assert!(
+        l.contains("detached, over the sidecar bytes")
+            && l.ends_with("checked against the pinned TSA certificate"),
+        "{}",
+        transcript("export_verify", &out)
+    );
+    let out = go("unanchored time stamp", &["--c2pa-time-stamp", &good]);
+    assert_eq!(export_verdict(&out), Verdict::Anchored);
+    assert!(line(&out).is_some_and(|l| l.contains("TSA not anchored")));
+    let out = go(
+        "a time stamp over the bundle, not the sidecar",
+        &["--c2pa-time-stamp", &wrong, "--c2pa-tsa-anchor", &ca],
+    );
+    assert_eq!(export_verdict(&out), Verdict::Refused);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("time_stamp_checked"),
+        "{}",
+        transcript("export_verify", &out)
+    );
     Ok(())
 }
