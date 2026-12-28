@@ -7,9 +7,15 @@ so these tests pin the half that can be wrong without it: the committed
 record is the reduction of the committed captures; the workflow's pin is the
 record's pin; the anchor is the device CA the signed witness assertion names;
 the command lines are the ones the record describes (a stand-in tool
-answers them); and a moved display fails while the parts that change run to
-run (explanation prose, the signer library's version, a generated trust
-list URI) do not.
+answers them); and a moved display fails, in each of the three displays and
+through main()'s exit status, while the parts that change run to run
+(explanation prose, the signer library's version, a generated trust list
+URI) do not.
+
+main() appends a run summary to $GITHUB_STEP_SUMMARY. The variable is out of
+the environment while this module runs (setUpModule), so a test that drives
+main() with a stand-in tool cannot write one into the summary of the job
+that runs these tests; the one test of the summary points it at its own file.
 
 Run:  python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 """
@@ -73,6 +79,68 @@ def quiet(fn, *a):
         return fn(*a)
 
 
+def heard(fn, *a):
+    """(return value, stdout, stderr) of fn(*a)."""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = fn(*a)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def stand_in(tmp: Path, captures_dir: Path | None = None, version: str | None = None) -> tuple[str, Path]:
+    """A c2patool stand-in: it answers --version, and each of the three reads
+    with the display of that name in captures_dir. It logs each argv to the
+    returned path, and beside that log what it found when it ran: the trust
+    anchor it was handed (<log>.anchor), and per read whether the --settings
+    file existed and what stood in its directory (<log>.settings). It refuses
+    to run with a C2PATOOL_* variable set."""
+    log = tmp / "argv.jsonl"
+    fake = tmp / "c2patool"
+    fake.write_text(
+        "#!" + sys.executable + " -I\n"
+        "import json, os, sys\n"
+        "if any(k.startswith('C2PATOOL_') for k in os.environ): sys.exit(3)\n"
+        f"CAP = {str(captures_dir or interop.CAPTURES)!r}\n"
+        f"LOG = {str(log)!r}\n"
+        "a = sys.argv[1:]\n"
+        "open(LOG, 'a').write(json.dumps(a) + '\\n')\n"
+        "if a == ['--version']:\n"
+        f"    print({version or 'c2patool ' + record()['pinned_version']!r}); sys.exit(0)\n"
+        "if '--trust_anchors' in a:\n"
+        "    open(LOG + '.anchor', 'w').write(open(a[a.index('--trust_anchors') + 1]).read())\n"
+        "if '--settings' in a:\n"
+        "    p = a[a.index('--settings') + 1]\n"
+        "    seen = [os.path.exists(p), sorted(os.listdir(os.path.dirname(p)))]\n"
+        "    open(LOG + '.settings', 'a').write(json.dumps(seen) + '\\n')\n"
+        "run = 'detailed' if '-d' in a else 'anchored' if 'trust' in a else 'unanchored'\n"
+        "sys.stdout.write(open(CAP + '/' + run + '.json').read())\n",
+        encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    return str(fake), log
+
+
+def displays_dir(tmp: Path, caps: dict) -> Path:
+    """caps written out as the three display files a stand-in answers from."""
+    d = tmp / "displays"
+    d.mkdir()
+    for run in interop.RUNS:
+        (d / f"{run}.json").write_text(caps[run]["stdout"], encoding="utf-8")
+    return d
+
+
+_RUNNER_SUMMARY = None
+
+
+def setUpModule():
+    global _RUNNER_SUMMARY
+    _RUNNER_SUMMARY = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+
+def tearDownModule():
+    if _RUNNER_SUMMARY is not None:
+        os.environ["GITHUB_STEP_SUMMARY"] = _RUNNER_SUMMARY
+
+
 class TheCommittedRecord(unittest.TestCase):
     def test_record_is_the_reduction_of_the_captures(self):
         rec = record()
@@ -102,6 +170,23 @@ class TheCommittedRecord(unittest.TestCase):
         if not rec["confirmed"]:
             self.assertTrue(rec["note"].startswith("UNCONFIRMED"))
 
+    def test_confirmed_says_version_txt_names_the_pinned_tool_and_no_more(self):
+        pin = record()["pinned_version"]
+        caps = captures()
+        for version, want in ((f"c2patool {pin}", True), ("c2patool 0.0.1", False),
+                              (f"c2patool {pin} patched", False), ("c2pa 0.92.10 Reader", False), ("", False)):
+            caps["version"] = version
+            rec = interop.build_record(caps, view(), pin)
+            self.assertIs(rec["confirmed"], want, version)
+            self.assertEqual(rec["observed_with"], version)
+            if not want:
+                # The note says what the script knows (what version.txt names),
+                # not a story about where the captures came from.
+                self.assertTrue(rec["note"].startswith("UNCONFIRMED"), version)
+                self.assertIn(repr(version), rec["note"])
+                self.assertIn(f"c2patool {pin}", rec["note"])
+                self.assertNotIn("Reader output", rec["note"])
+
 
 class TheAnchor(unittest.TestCase):
     def test_anchor_is_the_device_ca_the_witness_assertion_names(self):
@@ -111,6 +196,8 @@ class TheAnchor(unittest.TestCase):
         der = __import__("base64").b64decode(body)
         self.assertEqual(hashlib.sha256(der).hexdigest(),
                          v["assertion_store"][interop.WITNESS_LABEL]["device_ca_sha256"])
+        self.assertEqual(der.hex(), v["cert_chain"][1])
+        self.assertNotEqual(der.hex(), v["cert_chain"][0])
 
     def test_a_ca_the_assertion_does_not_name_is_refused(self):
         v = view()
@@ -157,6 +244,92 @@ class WhatFailsAndWhatDoesNot(unittest.TestCase):
                          {"exit": 1, "unreadable": "Error: Format for <repo>/x is unrecognized"})
         self.assertTrue(diffs(caps))
 
+    def test_the_unanchored_display_is_compared(self):
+        found = diffs(edit(captures(), "unanchored", lambda d: d.update(validation_state="Trusted")))
+        self.assertTrue(any(x.startswith("displays.unanchored.validation_state") for x in found), found)
+
+        def trusted_after_all(d):
+            d["validation_results"]["activeManifest"]["failure"] = []
+            d["validation_status"] = []
+        found = diffs(edit(captures(), "unanchored", trusted_after_all))
+        self.assertTrue(any(x.startswith("displays.unanchored.failure") for x in found), found)
+        self.assertTrue(any(x.startswith("displays.unanchored.validation_status") for x in found), found)
+
+    def test_the_detailed_display_is_compared(self):
+        def fail(d):
+            d["validation_results"]["activeManifest"]["failure"].append({"code": "claimSignature.mismatch"})
+        for change, field in (
+                (fail, "failure"),
+                (lambda d: d["validation_results"]["activeManifest"]["success"].pop(), "success"),
+                (lambda d: d.update(validation_state="Valid"), "validation_state"),
+                (lambda d: active(d)["signature"].update(issuer="Someone Else"), "signature.issuer"),
+                (lambda d: active(d)["signature"].update(alg="es256"), "signature.alg"),
+                (lambda d: active(d)["claim"].update({"dc:title": "other"}), "title"),
+                (lambda d: active(d)["claim"]["created_assertions"].pop(), "created_assertions"),
+                (lambda d: active(d)["assertion_store"].pop(interop.WITNESS_LABEL), "assertion_store")):
+            found = diffs(edit(captures(), "detailed", change))
+            self.assertTrue(any(x.startswith(f"displays.detailed.{field}:") for x in found), (field, found))
+
+    def test_a_status_entry_that_is_not_an_object_is_a_difference(self):
+        # Where the record expects no failure code, a code written as a bare
+        # string must not read as "none".
+        def bare(d):
+            d["validation_results"]["activeManifest"]["failure"] = ["assertion.dataHash.mismatch"]
+        found = diffs(edit(captures(), "anchored", bare))
+        self.assertTrue(any(x.startswith("displays.anchored.failure") for x in found), found)
+        found = diffs(edit(captures(), "anchored", lambda d: d.update(validation_status=["general.error"])))
+        self.assertTrue(any(x.startswith("displays.anchored.validation_status") for x in found), found)
+
+        def not_a_list(d):
+            d["validation_results"]["activeManifest"]["failure"] = {"code": "assertion.dataHash.mismatch"}
+        found = diffs(edit(captures(), "anchored", not_a_list))
+        self.assertTrue(any(x.startswith("displays.anchored.failure") for x in found), found)
+        found = diffs(edit(captures(), "detailed", bare))
+        self.assertTrue(any(x.startswith("displays.detailed.failure") for x in found), found)
+        self.assertEqual(interop.codes(None), [])
+        self.assertEqual(interop.codes([{"code": "b"}, {"code": "a"}]), ["a", "b"])
+        self.assertEqual(interop.codes([{"explanation": "no code"}]), ['not a status object: {"explanation": "no code"}'])
+
+    def test_an_extra_entry_that_is_not_an_object_is_a_difference(self):
+        # The same rule for the two other lists the reduction walks: an entry
+        # it cannot read is shown, not dropped.
+        found = diffs(edit(captures(), "anchored", lambda d: active(d)["assertions"].append("c2pa.thumbnail.claim")))
+        self.assertTrue(any(x.startswith("displays.anchored.assertion_labels") for x in found), found)
+        found = diffs(edit(captures(), "anchored",
+                           lambda d: active(d)["claim_generator_info"].append("another generator")))
+        self.assertTrue(any(x.startswith("displays.anchored.claim_generator_info") for x in found), found)
+        # (The detailed display shows the claim's one generator as an object.)
+        def two(d):
+            claim = active(d)["claim"]
+            claim["claim_generator_info"] = [claim["claim_generator_info"], "another generator"]
+        found = diffs(edit(captures(), "detailed", two))
+        self.assertTrue(any(x.startswith("displays.detailed.claim_generator_info") for x in found), found)
+        found = diffs(edit(captures(), "detailed", lambda d: active(d)["claim"].update(claim_generator_info="a string")))
+        self.assertTrue(any(x.startswith("displays.detailed.claim_generator_info") for x in found), found)
+        self.assertEqual(interop.generator_info(None), [])
+        self.assertEqual(interop.generator_info({"name": "n", interop.SIGNER_LIB_KEY: "1"}), [{"name": "n"}])
+
+    def test_a_display_of_another_shape_is_recorded_not_crashed_on(self):
+        for run, change in (
+                ("anchored", lambda d: d.update(manifests=["a list"])),
+                ("anchored", lambda d: d.update(validation_results=["a list"])),
+                ("anchored", lambda d: d["validation_results"].update(activeManifest=["a list"])),
+                ("anchored", lambda d: d["manifests"].update({d["active_manifest"]: "a string"})),
+                ("anchored", lambda d: active(d).update(assertions={"a": "mapping"})),
+                ("anchored", lambda d: active(d).update(signature_info=["a list"])),
+                ("unanchored", lambda d: d.update(active_manifest=["a list"])),
+                ("detailed", lambda d: active(d).update(claim=["a list"])),
+                ("detailed", lambda d: active(d)["claim"].update(created_assertions=[None])),
+                ("detailed", lambda d: active(d).update(signature="a string")),
+                ("detailed", lambda d: active(d).update(assertion_store=["a list"]))):
+            caps = edit(captures(), run, change)
+            rec = interop.build_record(caps, view(), record()["pinned_version"])    # does not raise
+            self.assertTrue(interop.compare(record(), rec), (run, rec["displays"][run]))
+        caps = edit(captures(), "anchored", lambda d: d.update(manifests=["a list"]))
+        shown = interop.build_record(caps, view(), record()["pinned_version"])["displays"]["anchored"]
+        self.assertEqual(sorted(shown), ["exit", "unreadable"])
+        self.assertIn("a shape this script does not read", shown["unreadable"])
+
     def test_what_changes_run_to_run_is_not_compared(self):
         def churn(d):
             for items in d["validation_results"]["activeManifest"].values():
@@ -174,23 +347,8 @@ class TheCommandLines(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.argv_log = Path(self.tmp.name) / "argv.jsonl"
-        fake = Path(self.tmp.name) / "c2patool"
-        fake.write_text(
-            "#!" + sys.executable + " -I\n"
-            "import json, os, sys\n"
-            "if any(k.startswith('C2PATOOL_') for k in os.environ): sys.exit(3)\n"
-            f"CAP = {str(interop.CAPTURES)!r}\n"
-            f"LOG = {str(self.argv_log)!r}\n"
-            "a = sys.argv[1:]\n"
-            "open(LOG, 'a').write(json.dumps(a) + '\\n')\n"
-            "if a == ['--version']:\n"
-            f"    print('c2patool {record()['pinned_version']}'); sys.exit(0)\n"
-            "run = 'detailed' if '-d' in a else 'anchored' if 'trust' in a else 'unanchored'\n"
-            "sys.stdout.write(open(CAP + '/' + run + '.json').read())\n",
-            encoding="utf-8")
-        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-        self.fake = str(fake)
+        self.dir = Path(self.tmp.name)
+        self.fake, self.argv_log = stand_in(self.dir)
 
     def test_live_run_matches_and_saves_what_it_saw(self):
         save = Path(self.tmp.name) / "saved"
@@ -224,11 +382,102 @@ class TheCommandLines(unittest.TestCase):
         for run in interop.RUNS:
             self.assertEqual((save / f"{run}.json").read_text(),
                              (interop.CAPTURES / f"{run}.json").read_text())
+        # What the tool found when it ran (the checks above read the paths
+        # after the work directory is gone): no settings file, and nothing
+        # beside where one would be but the anchor this script wrote.
+        seen = [json.loads(ln) for ln in Path(str(self.argv_log) + ".settings").read_text().splitlines()]
+        self.assertEqual(seen, [[False, ["device_ca.pem"]]] * 3)
+        # The trust anchor the tool was handed is the device CA, whole.
+        handed = Path(str(self.argv_log) + ".anchor").read_text()
+        self.assertEqual(handed, interop.anchor_pem(view()))
+        der = __import__("base64").b64decode("".join(handed.strip().splitlines()[1:-1]))
+        self.assertEqual(der.hex(), view()["cert_chain"][1])
 
     def test_a_tool_off_the_pin_fails(self):
-        text = Path(self.fake).read_text().replace(f"c2patool {record()['pinned_version']}", "c2patool 0.0.1")
-        Path(self.fake).write_text(text)
-        self.assertEqual(quiet(interop.main, ["--c2patool", self.fake]), 1)
+        self.assertNotIn("GITHUB_STEP_SUMMARY", os.environ)    # setUpModule; see the module docstring
+        fake, _ = stand_in(self.dir, version="c2patool 0.0.1")
+        rc, out, err = heard(interop.main, ["--c2patool", fake])
+        self.assertEqual(rc, 1)
+        self.assertIn("the record pins c2patool", err)
+        self.assertNotIn("matches the record", out)
+
+    def test_a_display_that_moved_fails_the_run(self):
+        # Through main(), which is what the job runs: compare() finding the
+        # difference is not enough if the exit status does not carry it.
+        for run, field in (("anchored", "displays.anchored.validation_state"),
+                           ("unanchored", "displays.unanchored.validation_state"),
+                           ("detailed", "displays.detailed.validation_state")):
+            with tempfile.TemporaryDirectory() as t:
+                moved = displays_dir(Path(t), edit(captures(), run, lambda d: d.update(validation_state="Invalid")))
+                fake, _ = stand_in(Path(t), captures_dir=moved)
+                rc, out, err = heard(interop.main, ["--c2patool", fake])
+            self.assertEqual(rc, 1, run)
+            self.assertIn("the stock display diverges", err)
+            self.assertIn(field, err)
+            self.assertNotIn("matches the record", out)
+        rc, out, err = heard(interop.main, ["--c2patool", self.fake])
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("the display matches the record (anchored: Trusted, unanchored: Valid)", out)
+
+    def test_a_display_of_another_shape_fails_the_run_and_is_kept(self):
+        caps = edit(captures(), "anchored", lambda d: d.update(manifests=["a list"]))
+        fake, _ = stand_in(self.dir, captures_dir=displays_dir(self.dir, caps))
+        save = self.dir / "saved"
+        rc, out, err = heard(interop.main, ["--c2patool", fake, "--save", str(save)])
+        self.assertEqual(rc, 1)
+        self.assertIn("displays.anchored.unreadable", err)
+        self.assertEqual((save / "anchored.json").read_text(), caps["anchored"]["stdout"])
+        self.assertIn("unreadable", json.loads((save / interop.RECORD.name).read_text())["displays"]["anchored"])
+
+    def test_the_captures_are_saved_before_anything_reads_them(self):
+        save = self.dir / "saved"
+        real = interop.build_record
+
+        def breaks(*a, **k):
+            raise RuntimeError("a reduction this script did not foresee")
+        interop.build_record = breaks
+        try:
+            with self.assertRaises(RuntimeError):
+                quiet(interop.main, ["--c2patool", self.fake, "--save", str(save)])
+        finally:
+            interop.build_record = real
+        for run in interop.RUNS:
+            self.assertEqual((save / f"{run}.json").read_text(),
+                             (interop.CAPTURES / f"{run}.json").read_text())
+        self.assertEqual((save / "version.txt").read_text().split(), ["c2patool", record()["pinned_version"]])
+
+    def test_the_run_summary_says_what_ran_and_goes_only_where_it_is_sent(self):
+        pin = record()["pinned_version"]
+        page = self.dir / "summary.md"
+        os.environ["GITHUB_STEP_SUMMARY"] = str(page)
+        try:
+            self.assertEqual(quiet(interop.main, ["--c2patool", self.fake]), 0)
+            text = page.read_text(encoding="utf-8")
+            page.write_text("", encoding="utf-8")
+            moved = displays_dir(self.dir, edit(captures(), "anchored", lambda d: d.update(validation_state="Valid")))
+            fake, _ = stand_in(self.dir, captures_dir=moved)
+            self.assertEqual(quiet(interop.main, ["--c2patool", fake]), 1)
+            after = page.read_text(encoding="utf-8")
+        finally:
+            del os.environ["GITHUB_STEP_SUMMARY"]
+        self.assertIn(f"### c2patool {pin} on the C2PA witness-profile fixture", text)
+        self.assertIn(f"- observed with: `c2patool {pin}` (confirmed: true)", text)
+        self.assertIn("- anchored: **Trusted**, failure codes []", text)
+        self.assertIn("- unanchored: **Valid**, failure codes ['signingCredential.untrusted']", text)
+        self.assertIn("- differences from the committed record: 0", text)
+        self.assertIn("- anchored: **Valid**", after)
+        self.assertIn("  - `displays.anchored.validation_state: recorded \"Trusted\", now \"Valid\"`", after)
+
+    def test_an_unconfirmed_record_passes_with_a_warning(self):
+        rec = record()
+        rec.update(confirmed=False, observed_with="a stand-in")
+        path = self.dir / "record.json"
+        path.write_text(interop.pretty(rec), encoding="utf-8")
+        rc, out, err = heard(interop.main, ["--c2patool", self.fake, "--record", str(path)])
+        self.assertEqual(rc, 0)
+        self.assertIn("warning: the record is unconfirmed ('a stand-in')", err)
+        rc, out, err = heard(interop.main, ["--c2patool", self.fake])
+        self.assertNotIn("unconfirmed", err)
 
 
 if __name__ == "__main__":
