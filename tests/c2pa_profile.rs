@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use witness_kernel::c2pa_profile::{fixture, RULES};
+use witness_kernel::c2pa_profile::{self, fixture, RULES};
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("spec/fixtures/c2pa_witness_profile_v1")
@@ -61,7 +61,8 @@ fn binary_passes_the_fixture_anchored_and_unanchored() {
             && stdout.contains("device-CA binding held to the supplied device key"),
         "{stdout}"
     );
-    for (n, name, _) in RULES {
+    // An export is checked by rules 1 to 24; 25 to 29 are the frame kind's.
+    for (n, name, _) in RULES.iter().take(c2pa_profile::EXPORT_RULE_COUNT) {
         assert!(
             stdout.contains(&format!("{n:>2} {name:<24} pass")),
             "rule {n} {name}: {stdout}"
