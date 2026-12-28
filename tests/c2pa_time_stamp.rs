@@ -595,16 +595,22 @@ fn the_fixture_check_names_only_the_directories_it_read() {
     };
     let both = run(&dir);
     assert!(
-        both.contains(&format!("current ({}, {})", base.display(), dir.display())),
+        both.contains(&format!("current ({}, {}", base.display(), dir.display())),
         "{both}"
     );
-    assert!(!both.contains("not checked"), "{both}");
+    // A build without c2pa-media says the frame fixture was not checked;
+    // what matters here is the time-stamped one.
+    assert!(
+        !both.contains("time-stamped fixture was not checked"),
+        "{both}"
+    );
 
     let temp = tempfile::tempdir().unwrap();
     let missing = temp.path().join("not-there");
     let one = run(&missing);
     assert!(
-        one.contains(&format!("current ({});", base.display())),
+        one.contains(&format!("current ({}", base.display()))
+            && !one.contains(&dir.display().to_string()),
         "{one}"
     );
     assert!(
