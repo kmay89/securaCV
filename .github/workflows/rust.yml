@@ -175,9 +175,8 @@ jobs:
       run: cargo test --features pqc-signatures,pqc-vault
     # c2pa-export tests actually execute here (not just compile-gate): the
     # sidecar sign/verify round-trip and tamper rejection are security
-    # behavior, same rationale as the adapter job.
-    - name: Clippy (c2pa-export)
-      run: cargo clippy --all-targets --features c2pa-export -- -D warnings
+    # behavior, same rationale as the adapter job. (Clippy for this feature
+    # runs once, with the other optional features', in optional-features.)
     - name: Test with C2PA export feature
       run: cargo test --features c2pa-export
     # The profile fixture (spec/c2pa_witness_profile_v1.md §10): the
