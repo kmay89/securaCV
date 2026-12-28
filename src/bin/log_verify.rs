@@ -66,7 +66,9 @@ struct Args {
     /// UI mode for stderr progress (auto|plain|pretty)
     #[arg(long, default_value = "auto", value_name = "MODE")]
     ui: String,
-    /// Signature verification mode (compat = Ed25519 OR PQ, strict = Ed25519 AND PQ)
+    /// Signature verification mode. The Ed25519 signature is required in both;
+    /// strict also requires the post-quantum one, compat checks it only when
+    /// the entry carries one and a PQ public key is given or stored
     #[arg(long, value_enum, default_value = "compat")]
     sig_mode: SignatureModeArg,
     /// PQ public key (hex-encoded)

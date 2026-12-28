@@ -25,7 +25,9 @@ struct Args {
     #[arg(long, value_name = "PATH")]
     bundle: String,
 
-    /// Signature verification mode (compat = Ed25519 OR PQ, strict = Ed25519 AND PQ).
+    /// Signature verification mode. The Ed25519 signature is required in both;
+    /// strict also requires the post-quantum one, compat checks it only when
+    /// the envelope carries one and its PQ public key.
     #[arg(long, value_enum, default_value = "compat")]
     sig_mode: SignatureModeArg,
 
