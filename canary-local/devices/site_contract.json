@@ -131,6 +131,7 @@
     "/feed.xml",
     "/humans.txt",
     "/kernel-status.json",
+    "/lab-stages.json",
     "/llms-full.txt",
     "/llms.txt",
     "/mascot.png",
