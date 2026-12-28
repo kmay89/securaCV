@@ -88,6 +88,20 @@ jobs:
       # confirming run they are what to commit (to
       # spec/fixtures/c2pa_witness_profile_v1/interop_c2patool/, then
       # `python3 -I scripts/c2pa_interop.py --from <that dir> --write`).
+      # The same captures, in the log: an artifact expires and some readers
+      # cannot fetch artifact storage, but the job log is served by the API.
+      - name: Print what c2patool displayed
+        if: success() || failure()
+        run: |
+          for f in c2pa-interop-out/*; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"
+            echo "----- BEGIN $(basename "$f") -----"
+            cat "$f"
+            echo
+            echo "----- END $(basename "$f") -----"
+            echo "::endgroup::"
+          done
       - name: Upload what c2patool displayed
         if: success() || failure()
         uses: actions/upload-artifact@v7
