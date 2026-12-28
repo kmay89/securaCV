@@ -751,12 +751,25 @@ pub fn sign_export_sidecar_time_stamped(
             report.failures().join("; ")
         ));
     }
-    if report.time_stamp_verdict() != Some(crate::c2pa_profile::Verdict::Pass) {
+    if !carries_checked_claim_time_stamp(&report) {
         return Err(anyhow!(
             "the time-stamped manifest carries no token checked against the TSA anchor"
         ));
     }
     Ok(manifest)
+}
+
+/// Whether a report shows exactly one time stamp, on the claim signature,
+/// whose TSA chained to the supplied TSA anchor, with rule 24 passing.
+/// Rule 24's verdict alone does not say so: a time stamp is optional, so
+/// the rule also passes a manifest that carries none.
+fn carries_checked_claim_time_stamp(report: &crate::c2pa_profile::ProfileReport) -> bool {
+    let [only] = report.time_stamps.as_slice() else {
+        return false;
+    };
+    only.placement == crate::c2pa_time_stamp::PLACEMENT_CLAIM_SIGNATURE
+        && only.tsa_trust.as_deref() == Some("trusted")
+        && report.time_stamp_verdict() == Some(crate::c2pa_profile::Verdict::Pass)
 }
 
 /// The kernel's RFC 3161 client as a [`TimeStampRequester`]: a fresh nonce,
@@ -997,6 +1010,36 @@ mod tests {
         assert_eq!(v2.profile, PROFILE_ID);
         assert_eq!(v2.ruleset_hash, hex::encode(h("ruleset")));
         assert_eq!(report.title.as_deref(), Some(PROFILE_TITLE));
+    }
+
+    #[test]
+    fn a_manifest_with_no_token_is_not_a_time_stamped_one() {
+        // Rule 24 passes a manifest that carries no time stamp (one is
+        // optional), with or without a TSA anchor. The time-stamped writer's
+        // own acceptance check must not read that pass as "stamped".
+        let creds = credentials_from_seed(SEED).expect("credentials");
+        let bundle = br#"{"artifact":{"batches":[]},"note":"test bundle"}"#;
+        let manifest = sign_export_sidecar(bundle, &creds, &test_inputs()).expect("sign sidecar");
+        let report = crate::c2pa_profile::check_manifest_with(
+            &manifest,
+            bundle,
+            &crate::c2pa_profile::CheckInputs {
+                anchor_pem: Some(&creds.ca_cert_pem),
+                device_key: Some(&creds.device_public_key),
+                // Any certificate: with no token there is nothing to chain.
+                tsa_anchor_pem: Some(&creds.ca_cert_pem),
+                detached_time_stamp: None,
+            },
+        )
+        .expect("check");
+        assert!(report.conforms, "{:?}", report.failures());
+        assert!(report.time_stamps.is_empty());
+        assert_eq!(
+            report.time_stamp_verdict(),
+            Some(crate::c2pa_profile::Verdict::Pass),
+            "rule 24 passes with nothing to check"
+        );
+        assert!(!carries_checked_claim_time_stamp(&report));
     }
 
     #[test]

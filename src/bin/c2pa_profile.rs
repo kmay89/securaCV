@@ -258,7 +258,8 @@ fn run(args: Args) -> Result<ExitCode> {
         } => {
             if check {
                 let mut problems = fixture::check_fixture(&dir)?;
-                if time_stamp_dir.exists() {
+                let time_stamped = time_stamp_dir.exists();
+                if time_stamped {
                     problems.extend(
                         fixture::check_time_stamped_fixture(&time_stamp_dir, &dir)?
                             .into_iter()
@@ -266,11 +267,22 @@ fn run(args: Args) -> Result<ExitCode> {
                     );
                 }
                 if problems.is_empty() {
-                    println!(
-                        "c2pa_profile fixture: current ({}, {})",
-                        dir.display(),
-                        time_stamp_dir.display()
-                    );
+                    // Name only what was read: a directory that is not there
+                    // was not checked, and the line says so.
+                    if time_stamped {
+                        println!(
+                            "c2pa_profile fixture: current ({}, {})",
+                            dir.display(),
+                            time_stamp_dir.display()
+                        );
+                    } else {
+                        println!(
+                            "c2pa_profile fixture: current ({}); the time-stamped fixture was \
+                             not checked, {} does not exist",
+                            dir.display(),
+                            time_stamp_dir.display()
+                        );
+                    }
                     Ok(ExitCode::SUCCESS)
                 } else {
                     for p in &problems {

@@ -132,6 +132,13 @@ jobs:
     - name: Install libseccomp
       uses: ./.github/actions/setup-libseccomp
       timeout-minutes: 5
+    # The TSA, time-stamp, court-export and hand-off tests mint their
+    # certificates and tokens with the openssl CLI and return early, green,
+    # when it is not on PATH. That is for a developer's machine: here, a
+    # runner image without it fails this step instead of passing them all
+    # untested (the pinned image above is due to move).
+    - name: openssl is on PATH (the tests that need it skip without it)
+      run: openssl version
     - name: Rustfmt
       run: cargo fmt --check
     - name: Clippy
@@ -390,6 +397,13 @@ jobs:
     - name: Install libseccomp
       uses: ./.github/actions/setup-libseccomp
       timeout-minutes: 5
+    # The TSA, time-stamp, court-export and hand-off tests mint their
+    # certificates and tokens with the openssl CLI and return early, green,
+    # when it is not on PATH. That is for a developer's machine: here, a
+    # runner image without it fails this step instead of passing them all
+    # untested (the pinned image above is due to move).
+    - name: openssl is on PATH (the tests that need it skip without it)
+      run: openssl version
     - name: Clippy (ingest-esp32)
       run: cargo clippy --all-targets --features ingest-esp32 -- -D warnings
     - name: Clippy (adapters)
