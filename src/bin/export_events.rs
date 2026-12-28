@@ -256,6 +256,52 @@ fn main() -> Result<()> {
         zone_policy: ZonePolicy::default(),
     };
 
+    // --c2pa: the sidecar is checked against the witness-manifest profile
+    // when it is signed, and that is after the export has appended its
+    // receipt and spent its token. Whatever the check could refuse because
+    // of a flag (a ruleset id the profile does not admit) is found here
+    // first, by signing and checking a manifest that carries this run's
+    // strings over stand-in bytes: a bad flag spends nothing and records
+    // nothing, as for the declared context above.
+    #[cfg(feature = "c2pa-export")]
+    let c2pa_inputs = |receipt_entry_hash: [u8; 32], artifact_hash: [u8; 32]| {
+        witness_kernel::c2pa_export::ProfileInputs {
+            receipt_entry_hash,
+            artifact_hash,
+            auth_mode: if args.self_export {
+                witness_kernel::c2pa_export::AuthMode::SelfExport
+            } else {
+                witness_kernel::c2pa_export::AuthMode::BreakGlass
+            },
+            ruleset_id: cfg.ruleset_id.clone(),
+            ruleset_hash: cfg.ruleset_hash,
+            kernel_version: cfg.kernel_version.clone(),
+            // An event export removes nothing after the fact, so it declares
+            // no redaction.
+            redactions: Vec::new(),
+        }
+    };
+    #[cfg(feature = "c2pa-export")]
+    if args.c2pa {
+        use witness_kernel::c2pa_export;
+        let stage = ui.stage("Check C2PA profile inputs");
+        let checked = c2pa_export::credentials_from_seed(&cfg.device_key_seed)
+            .and_then(|credentials| {
+                c2pa_export::sign_export_sidecar(
+                    b"{}",
+                    &credentials,
+                    &c2pa_inputs([0; 32], [0; 32]),
+                )
+            })
+            .map_err(|e| {
+                anyhow!(
+                    "refusing to export: with these flags the C2PA sidecar could not be \
+                     written ({e}); nothing was exported"
+                )
+            });
+        stage.end(checked)?;
+    }
+
     let window = resolve_window(&args)?;
     let output_path: std::path::PathBuf = match &args.output_dir {
         Some(dir) => {
@@ -371,21 +417,12 @@ fn main() -> Result<()> {
         let credentials = c2pa_export::credentials_from_seed(&cfg.device_key_seed)?;
         // Profile v1 (spec/c2pa_witness_profile_v1.md): the writer checks
         // its own output against every profile rule and refuses on a miss.
-        // An event export removes nothing after the fact, so it declares no
-        // redaction.
-        let inputs = c2pa_export::ProfileInputs {
-            receipt_entry_hash: bundle.receipt_entry.entry_hash,
-            artifact_hash: bundle.receipt_entry.receipt.artifact_hash,
-            auth_mode: if args.self_export {
-                c2pa_export::AuthMode::SelfExport
-            } else {
-                c2pa_export::AuthMode::BreakGlass
-            },
-            ruleset_id: cfg.ruleset_id.clone(),
-            ruleset_hash: cfg.ruleset_hash,
-            kernel_version: cfg.kernel_version.clone(),
-            redactions: Vec::new(),
-        };
+        // The flags were already held to it before the export (above); what
+        // can still fail here is the signing itself.
+        let inputs = c2pa_inputs(
+            bundle.receipt_entry.entry_hash,
+            bundle.receipt_entry.receipt.artifact_hash,
+        );
         let manifest = c2pa_export::sign_export_sidecar(&json, &credentials, &inputs)?;
         let sidecar_path = {
             let mut name = output_path.file_name().unwrap_or_default().to_os_string();
