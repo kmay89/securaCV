@@ -636,8 +636,9 @@ upstream fix lets the ignore go.
   in a manifest changed, and each lockfile passes `cargo metadata --locked`.
   `cargo update -p zbus@5.18.0 --precise 5.19.1` had also moved fifteen
   edges of other packages in each lockfile to an older `windows-sys` or
-  `getrandom` already in it. Those were put back: an edge cargo chooses
-  again is not part of the fix (`.github/RELEASE_LESSONS.md`, 2026-12-12).
+  `getrandom` already in it. Those were put back
+  (`scripts/lock_put_back.py`): an edge cargo chooses again is not part of
+  the fix (`.github/RELEASE_LESSONS.md`, 2026-12-12).
 - **4.4.0 is compiled into nothing, and has no fixed release.** It is the
   last release of the 4 line (crates.io index, 2026-12-28). The Flasher's
   lockfile lists it under `secret-service` 4.0.0, the asynchronous Secret

@@ -43,9 +43,19 @@ def ignores(rel: str) -> set[str]:
     return {e["id"] if isinstance(e, dict) else e for e in doc.get("advisories", {}).get("ignore", [])}
 
 
-def version_tuple(version: str) -> tuple[int, ...]:
-    """`5.19.1` -> (5, 19, 1). A pre-release or build suffix is dropped."""
-    return tuple(int(part) for part in version.split("+")[0].split("-")[0].split("."))
+def version_tuple(version: str) -> tuple[int, ...] | None:
+    """`5.19.1` -> (5, 19, 1); build metadata is dropped. None for a
+    pre-release, which no patched range here matches: `5.19.1-rc.1` comes
+    before 5.19.1, and a range written without a pre-release tag (`^5.19.1`,
+    `>=6.9.0`) takes none in the semver matching RustSec's `patched` uses,
+    not even `6.10.0-rc.1`."""
+    core, dash, _ = version.split("+")[0].partition("-")
+    return None if dash else tuple(int(part) for part in core.split("."))
+
+
+def is_patched(scope: dict, version: str) -> bool:
+    numbers = version_tuple(version)
+    return numbers is not None and scope["patched"](numbers)
 
 
 def locked_versions(lock_text: str, crate: str) -> list[str]:
@@ -74,7 +84,7 @@ def scope_problems(ignored: set[str], locks: dict[str, str], scoped: dict = SCOP
             for version in locked_versions(text, crate):
                 if unbuilt.get(directory) == version:
                     continue
-                if not scope["patched"](version_tuple(version)):
+                if not is_patched(scope, version):
                     problems.append(
                         f"{directory}/Cargo.lock holds {crate} {version}, which {advisory} names "
                         f"(patched: {scope['patched_text']}). The ignore entry is for {named} only "

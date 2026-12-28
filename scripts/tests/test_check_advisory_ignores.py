@@ -55,10 +55,20 @@ class Patched(unittest.TestCase):
                               ("6.10.0", True), ("7.0.0", True)]:
             with self.subTest(version=version):
                 self.assertEqual(patched(cai.version_tuple(version)), want)
+                self.assertEqual(cai.is_patched(cai.SCOPED[ADVISORY], version), want)
 
-    def test_a_suffix_does_not_change_the_version(self):
+    def test_build_metadata_does_not_change_the_version(self):
         self.assertEqual(cai.version_tuple("5.19.1+meta"), (5, 19, 1))
-        self.assertEqual(cai.version_tuple("6.9.0-rc.1"), (6, 9, 0))
+        self.assertTrue(cai.is_patched(cai.SCOPED[ADVISORY], "5.19.1+meta"))
+
+    def test_a_pre_release_is_never_the_patched_release(self):
+        # 5.19.1-rc.1 comes before the fix, and RustSec's ranges carry no
+        # pre-release tag, so they match no pre-release at all.
+        for version in ("5.19.1-rc.1", "5.19.2-alpha.1", "6.9.0-rc.1", "6.10.0-rc.1",
+                        "7.0.0-beta.2", "5.19.1-rc.1+meta"):
+            with self.subTest(version=version):
+                self.assertIsNone(cai.version_tuple(version))
+                self.assertFalse(cai.is_patched(cai.SCOPED[ADVISORY], version))
 
 
 class Scope(unittest.TestCase):
@@ -92,6 +102,12 @@ class Scope(unittest.TestCase):
         locks["."] = lock(("zbus", "6.8.0"))
         (problem,) = self.problems(locks)
         self.assertIn("./Cargo.lock holds zbus 6.8.0", problem)
+
+    def test_a_pre_release_of_the_fix_is_an_unpatched_copy(self):
+        locks = today()
+        locks[LAB] = lock(("zbus", "5.19.1-rc.1"))
+        (problem,) = self.problems(locks)
+        self.assertIn(f"{LAB}/Cargo.lock holds zbus 5.19.1-rc.1", problem)
 
     def test_the_entry_cannot_outlive_its_copy(self):
         locks = today()

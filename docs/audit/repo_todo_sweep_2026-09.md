@@ -5818,23 +5818,21 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   crates.io index and `cargo tree` (2026-12-28). Found when the weekly
   audit failed on main (2026-12-28).
 - [ ] **CI42 [code] A lockfile edge that `cargo update` re-chose reaches a
-  pull request unnoticed unless its author reads the diff for it.** When a
-  crate accepts two releases a lockfile holds (`syn = ">=2, <4"`, a
-  `windows-sys` range), `cargo update -p <one crate>` may point that
-  crate's edge at the other one, in a change that says it bumped something
-  else (`.github/RELEASE_LESSONS.md`, 2026-12-12). Seen on 2026-11-24
-  (#1994), three times on 2026-12-12 and twice on 2026-12-28: in the `zbus`
-  fix, where the edges were put back by a script that is not in the tree,
-  and in #2125, whose first `zbus` bump kept them. To do: commit that
-  put-back as a tool with tests (the lockfile as it was, the lockfile cargo
-  wrote, and the result: cargo's package entries, with every surviving
-  package's old edges unless an edge names a package that is gone), then a
-  report-only step on a pull request's lockfile diff that lists the edges
-  moved between two releases both lockfiles hold. Not a failing gate yet:
-  why cargo chooses a locked edge again was not traced, and Dependabot's
-  bumps would have to pass it (the four read on 2026-12-12 moved no such
-  edge; that is four). Found while fixing the dependency audit
-  (2026-12-28).
+  pull request unnoticed unless its author runs the tool that puts it
+  back.** When a crate accepts two releases a lockfile holds (`syn = ">=2,
+  <4"`, a `windows-sys` range), `cargo update -p <one crate>` may point
+  that crate's edge at the other one, in a change that says it bumped
+  something else (`.github/RELEASE_LESSONS.md`, 2026-12-12). Seen on
+  2026-11-24 (#1994), three times on 2026-12-12 and twice on 2026-12-28: in
+  the `zbus` fix, and in #2125, whose first `zbus` bump kept the edges.
+  `scripts/lock_put_back.py` puts such edges back and `--check` lists them
+  without writing. To do: a report-only step on a pull request's lockfile
+  diff that runs `--check` against the base and annotates what it lists.
+  Not a failing gate yet: why cargo chooses a locked edge again was not
+  traced, the tool cannot tell a re-chosen edge from one moved on purpose,
+  and Dependabot's bumps would have to pass it (the four read on
+  2026-12-12 moved no such edge; that is four). Found while fixing the
+  dependency audit (2026-12-28).
 
 ---
 

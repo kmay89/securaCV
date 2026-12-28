@@ -30,8 +30,21 @@
   asks cargo whether any target compiles the copy (every edge kind, every
   feature); `desktop-hub-core.yml` runs it on each change to the Flasher's
   crate, so turning on keyring's async backend fails a job instead of
-  passing a silenced audit. Twenty-two tests pin the verdicts, and that a
-  workflow asks cargo about every copy the script calls unbuilt.
+  passing a silenced audit. A pre-release (`5.19.1-rc.1`) is never the
+  patched release: the advisory's ranges match none. Twenty-four tests pin
+  the verdicts, and that a workflow asks cargo about every copy the script
+  calls unbuilt.
+- **The put-back is a tool.** `scripts/lock_put_back.py` reads a lockfile as
+  it was (a git revision) and as `cargo update` left it, and keeps cargo's
+  lockfile with one difference: a package in both keeps each edge it had,
+  as long as the package that edge named is still there. It prints every
+  edge it puts back, asks `cargo metadata --locked` whether the result is
+  accepted, and takes its change back if not; `--check` only reports. It
+  refuses any lockfile it cannot first read back byte for byte. From main's
+  lockfiles and cargo's own output for this bump it writes the two
+  lockfiles committed here. It cannot tell a re-chosen edge from one moved
+  on purpose, which is why it prints the list. Thirty-four tests, one of
+  which reads all seven lockfiles in the tree through it.
 
 ### The time-stamped writer counts the token it asked for, a time stamp is held to outliving its TSA's certificates, and a runner without `openssl` fails instead of passing the tests that need it
 
