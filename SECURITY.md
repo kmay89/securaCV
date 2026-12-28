@@ -610,6 +610,66 @@ upstream fix lets the ignore go.
   `ecdsa` 0.17.0 was under `p256`, which the advisory does not name.
 - **No ignore entry.** A fixed release was reachable in every lockfile.
 
+### Group 11 — `zbus` (RUSTSEC-2026-0724, Medium) — FIXED by a bump where it is built; the Flasher's unbuilt 4.4.0 NOT COMPILED, IGNORED for that copy only
+
+- **What the audit said.** RUSTSEC-2026-0724, dated 2026-12-26, against
+  `zbus`: "A message with an unknown header field can cut a program off from
+  D-Bus"; 5.5 (medium); patched in `^5.19.1` and `>=6.9.0`. It is filed as a
+  vulnerability, so `cargo audit` exits non-zero: the weekly `audit.yml` run
+  on main failed on it on 2026-12-28, and so did each pull request that
+  touched a lockfile that day. Nothing beyond that title is described here.
+  - `zbus` 5.18.0 in the Flasher's lockfile (`desktop/src-tauri`) and the
+    Lab app's (`desktop-lab/src-tauri`).
+  - `zbus` 4.4.0 in the Flasher's lockfile.
+- **5.18.0 was compiled in, on Linux only.** In both apps `zbus` 5 sits
+  under `notify-rust` 4.18.0, which `tauri-plugin-notification` 2.8.1 uses,
+  and under `tauri-plugin-opener` 2.7.3. `cargo tree --locked -e normal
+  --target <triple> -i zbus@5.19.1` prints that tree for the Linux targets
+  and nothing for the Windows and macOS ones (2026-12-28). Whether a message
+  of the kind the title names could reach either app was not analyzed: the
+  fixed release was one lockfile bump away.
+- **Fix: `zbus` 5.19.1 in both lockfiles.** 5.19.1 requires `zvariant`
+  `^5.15.0`, so the bump is a family: `zbus` and `zbus_macros` 5.19.1,
+  `zvariant` and `zvariant_derive` 5.15.1, `zvariant_utils` 4.2.0, and one
+  new package, `zcheapstr` 1.4.0, which `zvariant` 5.15 requires. Those
+  entries and the edges that name them are all that changed; no dependency
+  in a manifest changed, and each lockfile passes `cargo metadata --locked`.
+  `cargo update -p zbus@5.18.0 --precise 5.19.1` had also moved fifteen
+  edges of other packages in each lockfile to an older `windows-sys` or
+  `getrandom` already in it. Those were put back: an edge cargo chooses
+  again is not part of the fix (`.github/RELEASE_LESSONS.md`, 2026-12-12).
+- **4.4.0 is compiled into nothing, and has no fixed release.** It is the
+  last release of the 4 line (crates.io index, 2026-12-28). The Flasher's
+  lockfile lists it under `secret-service` 4.0.0, the asynchronous Secret
+  Service backend of `keyring` 3.6.3. The Flasher uses the synchronous one
+  (`dbus-secret-service`). The other is in the lockfile because keyring's
+  `crypto-rust` feature names it through a weak dependency
+  (`secret-service?/crypto-rust`), and cargo writes such a dependency's
+  tree into the lockfile whether or not anything turns it on. `cargo tree
+  --locked --all-features --target all -i zbus@4.4.0` prints nothing in
+  `desktop/src-tauri`, for every kind of edge (2026-12-28). No lockfile
+  change removes it: `keyring` 3 requires `secret-service ^4` and `zbus
+  ^4`, and 4.0.0 is the only `secret-service` 4 release. `keyring` 4 is
+  laid out differently (a core crate and one store crate per platform), so
+  taking it changes the Flasher's secret store on three platforms, two of
+  which have no CI here. `desktop/src-tauri/Cargo.toml` says why that move
+  is its own change; the backlog holds it as decision CI41.
+- **Ignore entry: yes, for that one copy.**
+  [`.cargo/audit.toml`](.cargo/audit.toml) and [`deny.toml`](deny.toml)
+  ignore RUSTSEC-2026-0724, with the reasoning above. An ignore entry is by
+  advisory, not by copy: left alone it would also hide a `zbus` 5 below
+  5.19.1 in any lockfile, and it would stay silent the day something turned
+  keyring's async backend on. Two checks hold it to what it is for.
+  `scripts/check_advisory_ignores.py`, in `audit.yml`, fails when any
+  tracked lockfile holds a `zbus` that is neither patched nor that copy, and
+  when the copy is gone, so the entry cannot outlive it. The same script
+  with `--built desktop/src-tauri` asks cargo the `cargo tree` question
+  above; `desktop-hub-core.yml` runs it on every change to the Flasher's
+  crate, so a manifest or lockfile that starts compiling 4.4.0 fails there.
+- **The released apps are not fixed by this.** A lockfile bump reaches
+  people only in a build. The newest Flasher and Lab releases (0.12.8 and
+  0.4.4) are from 2026-11-17, before the advisory and its fix.
+
 ## Non-goals
 
 The following are explicitly out of scope:

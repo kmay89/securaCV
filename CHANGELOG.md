@@ -1,6 +1,38 @@
 # Changelog
 
 ## [Unreleased]
+### The dependency audit passes again: `zbus` 5.19.1 in both desktop apps, and the one copy that has no fix and is never built is ignored by name, with two checks that keep the exception that narrow
+
+- **What failed.** RUSTSEC-2026-0724 (`zbus`, 2026-12-26, medium: "A message
+  with an unknown header field can cut a program off from D-Bus") turned
+  `audit.yml` red on main's weekly run of 2026-12-28 and on every pull
+  request that touched a lockfile. It named `zbus` 5.18.0 in the Flasher's
+  and the Lab's lockfiles, and `zbus` 4.4.0 in the Flasher's.
+- **The copies the apps compile are fixed.** Both lockfiles take `zbus`
+  5.19.1, with the family it requires (`zbus_macros` 5.19.1, `zvariant` and
+  `zvariant_derive` 5.15.1, `zvariant_utils` 4.2.0, and the new `zcheapstr`
+  1.4.0). Nothing else moves: `cargo update` had also re-pointed fifteen
+  unrelated edges in each lockfile to an older `windows-sys` or `getrandom`,
+  and those were put back. On Linux only; the Windows and macOS builds
+  compile no `zbus`. The released apps (Flasher 0.12.8, Lab 0.4.4) are not
+  changed by a lockfile: the fix reaches people in each app's next release.
+- **The copy with no fix is not compiled, and the audit now says so by
+  name.** `zbus` 4.4.0 is the last release of its line. It is in the
+  Flasher's lockfile because `keyring` 3 names its async backend through a
+  weak feature reference; the Flasher uses the sync backend, and cargo
+  compiles 4.4.0 on no target. `.cargo/audit.toml` and `deny.toml` ignore
+  the advisory for that reason, and `SECURITY.md` (Group 11) has the
+  analysis. Moving to `keyring` 4 is backlog decision CI41.
+- **An ignore entry is by advisory, so two checks hold it to the copy.**
+  `scripts/check_advisory_ignores.py` now also fails when any tracked
+  lockfile holds a `zbus` that is neither patched nor that copy, and when
+  the copy is gone and the entry has outlived it. Its new `--built` mode
+  asks cargo whether any target compiles the copy (every edge kind, every
+  feature); `desktop-hub-core.yml` runs it on each change to the Flasher's
+  crate, so turning on keyring's async backend fails a job instead of
+  passing a silenced audit. Twenty-two tests pin the verdicts, and that a
+  workflow asks cargo about every copy the script calls unbuilt.
+
 ### The time-stamped writer counts the token it asked for, a time stamp is held to outliving its TSA's certificates, and a runner without `openssl` fails instead of passing the tests that need it
 
 - **A check that could not fire for the case it names.**
