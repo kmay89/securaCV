@@ -1671,12 +1671,12 @@ pub mod fixture {
     /// - `manifest.c2pa`: the profile writer's output over the base
     ///   `bundle.json`, under the same seed and inputs, its claim signature
     ///   time-stamped by a throwaway test TSA;
-    /// - `tsa_anchor.pem`: that TSA's root certificate (its key was
+    /// - `tsa_anchor.crt`: that TSA's root certificate, PEM (its key was
     ///   discarded when the fixture was written);
     /// - `detached.tsr`: the same TSA's reply over SHA-256 of the base
     ///   fixture's `manifest.c2pa`, which stays byte-identical;
     /// - `view.json`, `report.json`, `detached_report.json`: the checker's
-    ///   reading, anchored on the seed's device CA and on `tsa_anchor.pem`.
+    ///   reading, anchored on the seed's device CA and on `tsa_anchor.crt`.
     ///
     /// A token carries the TSA's clock, so the fixture cannot be re-signed
     /// to the same view; [`check_time_stamped_fixture`] checks that the
@@ -1701,7 +1701,7 @@ pub mod fixture {
         let detached = (time_stamp.request)(&digest)?;
         std::fs::create_dir_all(dir)?;
         std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
-        std::fs::write(dir.join("tsa_anchor.pem"), &time_stamp.tsa_anchor_pem)?;
+        std::fs::write(dir.join("tsa_anchor.crt"), &time_stamp.tsa_anchor_pem)?;
         std::fs::write(dir.join("detached.tsr"), &detached)?;
         let (view, report, detached_report) = time_stamped_readings(dir, base)?;
         if !report.conforms || !detached_report.conforms {
@@ -1725,7 +1725,7 @@ pub mod fixture {
         let bundle = read(base, "bundle.json")?;
         let base_manifest = read(base, "manifest.c2pa")?;
         let manifest = read(dir, "manifest.c2pa")?;
-        let tsa_anchor = String::from_utf8(read(dir, "tsa_anchor.pem")?)?;
+        let tsa_anchor = String::from_utf8(read(dir, "tsa_anchor.crt")?)?;
         let detached = read(dir, "detached.tsr")?;
         let creds = credentials_from_seed(SEED)?;
         let device_key = creds.device_public_key;
