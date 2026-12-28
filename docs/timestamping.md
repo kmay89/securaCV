@@ -193,6 +193,23 @@ itself — not just the chain it came from — to a point in time.
 evidence-envelope format; it may be anchored as a `digest`, but it is not
 what a court kit looks for.
 
+### The C2PA sidecar's time stamp
+
+A Content Credentials sidecar (`export_events --c2pa`) can carry its own
+RFC 3161 token, in the C2PA form, on its claim signature: `--c2pa-tsa NAME
+--c2pa-tsa-policy anchor-policy.json` asks the policy entry `NAME` through
+this same client (its `url`, `allow_http`, `ca`, `cert_sha256` pins), with a
+fresh nonce, at export time. It is the export's one network request, and it
+is opt-in per export: unlike `anchor-all`, a request at export is tied to an
+export, so the TSA learns that one happened then. The offline alternative is
+a detached token over the sidecar's file bytes, requested with
+`c2pa_profile time-stamp-query --manifest export.json.c2pa` (or `log_anchor
+query --file export.json.c2pa`, the same request without a database row)
+and submitted whenever and from wherever the operator chooses. Both are
+checked by the C2PA profile's rule 24 against a pinned TSA certificate; the
+design is [`design/c2pa_export.md`](design/c2pa_export.md) §2.8 and the rule
+[`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md) §12.
+
 ## Two TSAs and the anchor policy
 
 An **anchor policy** is a format-tagged JSON file the operator writes once.

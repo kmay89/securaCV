@@ -36,6 +36,7 @@ on:
       # the stdlib-only generator's --check both read it.
       - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
       - 'spec/fixtures/c2pa_witness_profile_v1/**'
+      - 'spec/fixtures/c2pa_witness_profile_v1_time_stamp/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -81,6 +82,7 @@ on:
       # the stdlib-only generator's --check both read it.
       - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
       - 'spec/fixtures/c2pa_witness_profile_v1/**'
+      - 'spec/fixtures/c2pa_witness_profile_v1_time_stamp/**'
       - 'spec/fhir/**'
       # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
       # seeds and asserts each equals the fixture byte for byte.
@@ -188,6 +190,12 @@ jobs:
       run: python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py --check
     - name: C2PA profile fixture is current (Rust writer and checker)
       run: cargo run --features c2pa-export --bin c2pa_profile -- fixture --check
+    # The time stamp on the claim signature (profile revision 1, spec §12):
+    # export_events --c2pa-tsa end to end through the kernel's TSA client,
+    # against a local openssl TSA on loopback. Only this pairing of features
+    # compiles that test; the rest of the file ran in the step above.
+    - name: Test the C2PA time stamp through the kernel TSA client
+      run: cargo test --features c2pa-export,tsa --test c2pa_time_stamp
     # The SIEM projection: its goldens, the alarm's exit status and the
     # source test (no insertion-time column, no clock or network call) only
     # compile with the feature, so they run here.
@@ -419,6 +427,8 @@ jobs:
       run: cargo clippy --all-targets --features ingest-v4l2 -- -D warnings
     - name: Clippy (c2pa-export)
       run: cargo clippy --all-targets --features c2pa-export -- -D warnings
+    - name: Clippy (c2pa-export, tsa)
+      run: cargo clippy --all-targets --features c2pa-export,tsa -- -D warnings
     - name: Clippy (bridge-homekit)
       run: cargo clippy --all-targets --features bridge-homekit -- -D warnings
     # The bridge surface is the kernel's egress boundary, and its tests assert

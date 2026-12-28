@@ -4,7 +4,9 @@
 Written by `sign_export_sidecar` in `src/c2pa_export.rs` (`export_events
 --c2pa`, Cargo feature `c2pa-export`, off by default), checked by
 `src/c2pa_profile.rs` and the `c2pa_profile` binary, and pinned by the
-fixture in `spec/fixtures/c2pa_witness_profile_v1/` (§10). The design record
+fixture in `spec/fixtures/c2pa_witness_profile_v1/` (§10). **Revision 1**
+(§12, item 6's CC3) admits one RFC 3161 time stamp and adds rule 24; every
+manifest that conformed before it still conforms. The design record
 is [`docs/design/c2pa_export.md`](../docs/design/c2pa_export.md); the target
 it delivers is the "C2PA witness-manifest profile" bullet of
 [`quorum_unseal_v2.md`](quorum_unseal_v2.md) §5.
@@ -52,6 +54,11 @@ chain. Three limits follow, and v1 closes none of them.
 - *Time written another way.* Rule 21 is a scan of the assertions for the
   key names and the one date-time form §8 lists. It does not show that no
   time is encoded some other way.
+- *What a time stamp shows.* Rule 24 (§12) shows that a TSA saw the claim
+  signature, or the sidecar bytes, no later than its `genTime`, by the TSA's
+  clock. It does not show when any witnessed event happened, and it does not
+  evaluate the TSA's standing (a qualified or public status is the relying
+  party's to judge).
 
 ## 1. Shape
 
@@ -219,11 +226,12 @@ ingredient has been signed and read back by a C2PA reader yet.
 - **No thumbnail** of any kind (rule 13).
 - **No soft binding** (rule 14): a watermark or fingerprint is a
   content-comparable correlation substrate (Invariants II and IV).
-- **The RFC 3161 countersignature slot is empty in v1** (rule 15): no
-  `c2pa.time-stamp` assertion and no time-stamp token on the signature. The
-  slot is the claim signature's COSE header; item 6's CC3 fills it, with a
-  profile revision that says how it is checked. Until then a time-stamped
-  manifest is outside v1.
+- **At most one time stamp** (rule 15, revision 1, §12): one RFC 3161
+  token in the claim signature's COSE unprotected header `sigTst2`, or one
+  detached token beside the sidecar, and never a `c2pa.time-stamp`
+  assertion. Before revision 1 the slot was empty, and a manifest with no
+  token is still the common case: an export with no TSA configured stays
+  offline and carries none.
 - **No precise time** (rule 21): no field named `when`, `date`, `time`,
   `dateTime`, `timestamp`, `created`, `modified` or `sigTst` (or containing
   `datetime` or `timestamp`) in any assertion, and no string holding a
@@ -257,7 +265,7 @@ The checker reports every rule, in this order, by number and failure name.
 | 12 | `no_metadata` | No EXIF, GPS, IPTC, XMP or other metadata assertion. |
 | 13 | `no_thumbnail` | No thumbnail. |
 | 14 | `no_soft_binding` | No soft binding. |
-| 15 | `countersignature_absent` | No time-stamp assertion and no signature time (the slot is empty in v1). |
+| 15 | `countersignature_absent` | At most one time stamp: one RFC 3161 token in `sigTst2` on the claim signature, or one detached token; no `c2pa.time-stamp` assertion, no `sigTst`, no signature time without a token (revision 1, §12; the name is kept, rule names never change). |
 | 16 | `closed_assertion_set` | No assertion outside §1's set, every assertion referenced, no redacted assertion. |
 | 17 | `created_with_ruleset` | The first action is `c2pa.created` carrying the bound `ruleset_hash`. |
 | 18 | `closed_actions` | One actions assertion; only `c2pa.created` (first, once) and `c2pa.redacted`, with the profile's keys. |
@@ -266,13 +274,17 @@ The checker reports every rule, in this order, by number and failure name.
 | 21 | `no_precise_time` | No time field, and no date-time off a 10-minute boundary, in any assertion (a scan, §8). |
 | 22 | `witness_binding_v2` | Exactly one `org.securacv.witness_v2`, well-formed (§4). |
 | 23 | `ingredient_by_hash_only` | At most one ingredient: `parentOf`, by claim-signature hash only. |
+| 24 | `time_stamp_checked` | A time stamp present covers what it must, its TSA signature checks, its `genTime` is in bounds; with a TSA anchor, its TSA chains to it, and with none, *not anchored* (revision 1, §12). No time stamp passes. |
 
 `c2pa_profile check --manifest M --bundle B [--anchor CA.pem]
-[--public-key HEX] [--json]` exits 0 only when no rule failed, 1 when any
+[--public-key HEX] [--tsa-anchor TSA.pem] [--time-stamp M.tsr] [--json]`
+exits 0 only when no rule failed, 1 when any
 did or when the C2PA reader cannot read the manifest at all, 2 on a usage or
 file error. Exit 0 is not a statement of trust or of identity: without
 `--anchor` rule 6 reads *not anchored*, without `--public-key` rule 5 reads
-*not pinned*, and the verdict line says which of the two were given. The
+*not pinned*, and the verdict line says which of the two were given; the
+time-stamp line after it says whether a time stamp was read and, without
+`--tsa-anchor`, that its TSA is *not anchored*. The
 writer runs the same check, anchored on its own CA and held to its own
 device key, and refuses to return a manifest that fails it.
 `export_verify --c2pa-manifest` runs it on any sidecar that carries the v2
@@ -315,6 +327,11 @@ checks are:
   own is what each run of the job re-establishes, by running the tool and
   failing on any difference (§2.7 of the design note).
 
+The time-stamped case has its own fixture,
+`spec/fixtures/c2pa_witness_profile_v1_time_stamp/` (§12), so this one stays
+byte-identical: `report.json` above is the only file revision 1 rewrote (it
+gained rule 24 and the `revision` field).
+
 The first two run in `rust.yml`. To regenerate:
 `python3 -I spec/fixtures/gen_c2pa_witness_profile_v1.py && cargo run
 --features c2pa-export --bin c2pa_profile -- fixture`.
@@ -333,6 +350,109 @@ The first two run in `rust.yml`. To regenerate:
 - A reader of the earlier assertion finds the v2 assertion by the same
   label prefix and reads its first six fields; the extra fields are
   ignored by such a reader and required by this one.
-- A profile change is a new profile identifier. CAWG co-signing is planned
+- A change to what a manifest's signed content may hold is a new profile
+  identifier. A change that only admits unsigned material beside it (an
+  RFC 3161 token) and appends a rule is a *revision* of the same identifier
+  (§12), carried in the report's `revision`, under which every manifest that
+  conformed still conforms. CAWG co-signing is planned
   as profile v2 ([`docs/compliance/CAWG_COSIGNING.md`](../docs/compliance/CAWG_COSIGNING.md));
   the v1 checker does not admit a `cawg.identity` assertion (rule 16).
+
+## 12. Revision 1: the time stamp (item 6's CC3)
+
+Revision 1 admits one RFC 3161 time stamp and says how it is checked. It is
+a revision of v1, not a new profile: the identifier stays
+`securacv-c2pa-witness-profile:v1` and the report carries `"revision": 1`.
+The reasons, each a property the revision keeps:
+
+- **Nothing signed changes.** A token sits in the claim signature's COSE
+  unprotected header, outside the bytes the claim signature covers, or in
+  a separate file. The claim, its assertions and the witness binding are
+  what they were, so the binding's `profile` field could only change by
+  changing signed content that has not changed.
+- **Every manifest that conformed still conforms.** A manifest with no
+  token passes rule 15 and rule 24 as it passed rule 15 before. Revision 1
+  only widens what rule 15 admits and appends rule 24.
+- **An older checker fails closed.** A revision-0 checker reads a
+  time-stamped manifest as outside v1 (its rule 15), never as conforming
+  with something unread.
+- **`v2` is taken.** CAWG co-signing is planned as profile v2 (§11), and a
+  checker reads a binding that names v2 or later as newer than itself.
+
+Rule numbers never move: a revision appends rules (24) and may only widen
+what an existing rule admits (15), whose failure name is kept.
+
+**Where a time stamp may be.**
+
+- *On the claim signature* (`sigTst2`): the RFC 3161 `TimeStampToken`, in
+  the C2PA v2 countersignature form, in the COSE unprotected header of the
+  claim signature, as the one entry of `tstTokens`. Its message imprint is
+  SHA-256 of the COSE `CounterSignature` structure `["CounterSignature",
+  body_protected, h'', bstr(signature)]`, so it time-stamps the claim
+  signature and, through it, the claim. `export_events --c2pa-tsa NAME`
+  writes it at export through the kernel's own RFC 3161 client, asking the
+  TSA an anchor-policy entry names; the writer checks the token against that
+  entry's CA (and its `cert_sha256` pins) before it writes it.
+- *Detached*: a `TimeStampResp` (or a bare token) over SHA-256 of the exact
+  sidecar file bytes, kept beside it as `<bundle>.c2pa.tsr`. Requesting it
+  needs no key and no network on the hub (`c2pa_profile time-stamp-query`,
+  `log_anchor query --file`, or `openssl ts -query -data <sidecar> -sha256
+  -cert -no_nonce` write the same request); any machine can submit it. It
+  covers every byte of the file, the unsigned `pad` included, and it changes
+  none of them.
+
+Not admitted: a `c2pa.time-stamp` assertion; a token under `sigTst` (the v1
+claim-payload form); more than one token, counting a detached one; a
+signature time the reader reports with no token the checker reads (rule 15).
+
+**Rule 24.** For each token present:
+
+1. its imprint equals the SHA-256 it must carry (of the countersignature
+   structure, or of the sidecar bytes), read by the kernel's DER reader;
+2. its CMS signature checks under the TSA certificate it embeds, and that
+   certificate is valid at `genTime` (the `c2pa` crate's RFC 3161 verifier);
+3. its `genTime` parses and lies between 2026-01-01T00:00:00Z (the fixed
+   `notBefore` of every device credential: no profile manifest is older)
+   and the checker's clock plus 600 s (one bucket, the offset `log_anchor
+   verify` allows without a policy);
+4. with a TSA anchor supplied (`--tsa-anchor`, `--c2pa-tsa-anchor`): the TSA
+   certificate chains to it under the timestamping profile (the
+   `timeStamping` EKU). Without one, the rule reads **not anchored**: the
+   token was checked, its TSA was not pinned. That is never a failure and
+   never a trust claim.
+
+No token passes: the profile does not require one.
+
+**The time-stamp line.** `c2pa_profile check` and `export_verify
+--c2pa-manifest` end with one line: `time stamp: none (…)`, or `time stamp:
+genTime <UTC>, TSA "<common name>", signer certificate sha256:<prefix>…,
+<on the claim signature | detached, over the sidecar bytes>` followed by
+`checked against the pinned TSA certificate`, by `TSA not anchored: …`, or
+by `FAILED (rule 24)`. A TSA signs with RSA or ECDSA over X.509, so the line
+says "checked against", never "verified" (which this project keeps for an
+Ed25519 signature under a pinned key).
+
+**What a time stamp discloses.** The token carries the TSA's `genTime` to
+the second: the time of the export, or of the detached request, not of any
+event (rule 21 still governs the assertions, and the bundle's own times
+stay 10-minute buckets). Asking a TSA at export also tells the TSA, by the
+request's arrival, that something was signed then; unlike `log_anchor
+anchor-all`'s constant per-run requests, an export-time request is tied to
+an export. That is why it is opt-in per export, and why the detached flow
+lets an operator choose when the request leaves (for instance with the
+scheduled anchoring run). The request itself carries a digest and a nonce,
+nothing else.
+
+**The fixture.** `spec/fixtures/c2pa_witness_profile_v1_time_stamp/`:
+`manifest.c2pa` (the writer's output over the base `bundle.json`, its claim
+signature time-stamped by a throwaway test TSA), `tsa_anchor.crt` (that
+TSA's root certificate, PEM; its key was discarded), `detached.tsr` (the
+same TSA's reply over the base fixture's `manifest.c2pa`), and the
+checker's `view.json`, `report.json` and `detached_report.json`, anchored on
+the seed's device CA and on `tsa_anchor.crt`. A token carries the TSA's
+clock, so the manifest cannot be re-signed to the same view: `c2pa_profile
+fixture --check` and `tests/c2pa_time_stamp.rs` check that the committed
+files still read and check to the committed JSON. It is written by an
+ignored test that runs a local TSA under `openssl` (`tests/c2pa_time_stamp.rs`,
+`write_time_stamped_fixture`). The stdlib-only generator does not walk it,
+and no stock validator has read a time-stamped profile manifest.

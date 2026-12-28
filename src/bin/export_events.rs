@@ -141,6 +141,78 @@ struct Args {
     #[cfg(feature = "c2pa-export")]
     #[arg(long, requires = "c2pa", value_name = "PATH")]
     c2pa_anchor_out: Option<std::path::PathBuf>,
+    /// With --c2pa: time-stamp the manifest's claim signature (RFC 3161,
+    /// profile v1 revision 1) through the kernel's TSA client, asking the
+    /// TSA this anchor-policy entry names (needs --c2pa-tsa-policy and a
+    /// build with the `tsa` feature). This is the export's one network
+    /// request; without the flag the export stays offline. If the TSA
+    /// fails, or its token does not check against the entry's CA, the
+    /// sidecar is written without a token and the run says so.
+    #[cfg(feature = "c2pa-export")]
+    #[arg(long, requires_all = ["c2pa", "c2pa_tsa_policy"], value_name = "NAME")]
+    c2pa_tsa: Option<String>,
+    /// The anchor policy (`securacv-anchor-policy:v1`, as `log_anchor
+    /// --policy` reads it) that --c2pa-tsa names an entry of: its url,
+    /// allow_http, CA and cert_sha256 pins.
+    #[cfg(feature = "c2pa-export")]
+    #[arg(long, requires = "c2pa_tsa", value_name = "FILE")]
+    c2pa_tsa_policy: Option<std::path::PathBuf>,
+}
+
+/// The TSA `export_events --c2pa-tsa` asks, resolved from the anchor policy.
+#[cfg(feature = "c2pa-export")]
+struct C2paTsa {
+    name: String,
+    time_stamp: witness_kernel::c2pa_export::ClaimTimeStamp,
+}
+
+/// Find the named entry in the anchor policy, read its CA, and build the
+/// kernel's TSA client for it. Refuses a build without the `tsa` feature:
+/// the `c2pa` crate has no HTTP client of its own, by design.
+#[cfg(feature = "c2pa-export")]
+fn resolve_c2pa_tsa(name: &str, policy_path: &std::path::Path) -> Result<C2paTsa> {
+    let policy = witness_kernel::anchor_policy::load(policy_path)?;
+    let entry = policy.entry(name).ok_or_else(|| {
+        anyhow!(
+            "--c2pa-tsa {name:?}: no such TSA in {} (entries: {})",
+            policy_path.display(),
+            policy
+                .tsas
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
+    let tsa_anchor_pem = std::fs::read_to_string(&entry.ca).map_err(|e| {
+        anyhow!(
+            "--c2pa-tsa {name:?}: cannot read its CA {}: {e}",
+            entry.ca.display()
+        )
+    })?;
+    #[cfg(feature = "tsa")]
+    {
+        Ok(C2paTsa {
+            name: name.to_string(),
+            time_stamp: witness_kernel::c2pa_export::ClaimTimeStamp {
+                request: witness_kernel::c2pa_export::kernel_tsa_requester(
+                    entry.url.clone(),
+                    entry.allow_http,
+                    entry.fingerprint_pins.clone(),
+                ),
+                tsa_anchor_pem,
+            },
+        })
+    }
+    #[cfg(not(feature = "tsa"))]
+    {
+        let _ = tsa_anchor_pem;
+        Err(anyhow!(
+            "--c2pa-tsa: this build has no TSA client (rebuild with --features c2pa-export,tsa); \
+             nothing was exported. Without it, export offline and add a detached time stamp \
+             later (c2pa_profile time-stamp-query)"
+        ))
+    }
 }
 
 /// Resolve --start/--end/--last into a bucket-aligned window (floor start,
@@ -301,6 +373,14 @@ fn main() -> Result<()> {
             });
         stage.end(checked)?;
     }
+    // --c2pa-tsa: the named TSA, its URL and its CA are resolved before
+    // anything is exported, so a wrong name or an unreadable CA spends
+    // nothing. The request itself happens at signing, after the receipt.
+    #[cfg(feature = "c2pa-export")]
+    let c2pa_tsa = match (&args.c2pa_tsa, &args.c2pa_tsa_policy) {
+        (Some(name), Some(policy_path)) => Some(resolve_c2pa_tsa(name, policy_path)?),
+        _ => None,
+    };
 
     let window = resolve_window(&args)?;
     let output_path: std::path::PathBuf = match &args.output_dir {
@@ -411,7 +491,7 @@ fn main() -> Result<()> {
         }
     };
     #[cfg(feature = "c2pa-export")]
-    let c2pa_sidecar: Option<(std::path::PathBuf, String)> = if args.c2pa {
+    let c2pa_sidecar: Option<(std::path::PathBuf, String, Option<String>)> = if args.c2pa {
         use witness_kernel::c2pa_export;
         let stage = ui.stage("Sign C2PA sidecar");
         let credentials = c2pa_export::credentials_from_seed(&cfg.device_key_seed)?;
@@ -423,7 +503,48 @@ fn main() -> Result<()> {
             bundle.receipt_entry.entry_hash,
             bundle.receipt_entry.receipt.artifact_hash,
         );
-        let manifest = c2pa_export::sign_export_sidecar(&json, &credentials, &inputs)?;
+        // With --c2pa-tsa the claim signature is time-stamped; a TSA that
+        // fails costs the token, never the sidecar (the receipt is already
+        // in the log): the plain manifest is written and the run says how
+        // to get a detached token later.
+        let mut time_stamp_note = None;
+        let manifest = match &c2pa_tsa {
+            None => c2pa_export::sign_export_sidecar(&json, &credentials, &inputs)?,
+            Some(tsa) => match c2pa_export::sign_export_sidecar_time_stamped(
+                &json,
+                &credentials,
+                &inputs,
+                &tsa.time_stamp,
+            ) {
+                Ok(m) => {
+                    let report = witness_kernel::c2pa_profile::check_manifest_with(
+                        &m,
+                        &json,
+                        &witness_kernel::c2pa_profile::CheckInputs {
+                            anchor_pem: Some(&credentials.ca_cert_pem),
+                            device_key: Some(&credentials.device_public_key),
+                            tsa_anchor_pem: Some(&tsa.time_stamp.tsa_anchor_pem),
+                            detached_time_stamp: None,
+                        },
+                    )?;
+                    time_stamp_note = Some(format!(
+                        "{} (TSA entry {:?})",
+                        report.time_stamp_line(),
+                        tsa.name
+                    ));
+                    m
+                }
+                Err(e) => {
+                    time_stamp_note = Some(format!(
+                        "time stamp: none — TSA entry {:?} gave no token that checks ({e}); the \
+                         sidecar was written without one. A detached token can be added later: \
+                         c2pa_profile time-stamp-query --manifest <sidecar>",
+                        tsa.name
+                    ));
+                    c2pa_export::sign_export_sidecar(&json, &credentials, &inputs)?
+                }
+            },
+        };
         let sidecar_path = {
             let mut name = output_path.file_name().unwrap_or_default().to_os_string();
             name.push(".c2pa");
@@ -435,7 +556,7 @@ fn main() -> Result<()> {
         }
         let fingerprint = credentials.ca_fingerprint()?;
         stage.done();
-        Some((sidecar_path, fingerprint))
+        Some((sidecar_path, fingerprint, time_stamp_note))
     } else {
         None
     };
@@ -501,7 +622,7 @@ fn main() -> Result<()> {
     );
     println!("  handoff sidecar: {} (mode 0600)", sidecar_path.display());
     #[cfg(feature = "c2pa-export")]
-    if let Some((sidecar_path, ca_fingerprint)) = c2pa_sidecar {
+    if let Some((sidecar_path, ca_fingerprint, time_stamp_note)) = c2pa_sidecar {
         println!(
             "  c2pa: Content Credentials sidecar written to {}",
             sidecar_path.display()
@@ -515,6 +636,9 @@ fn main() -> Result<()> {
                 "  c2pa: trust anchor PEM written to {}",
                 anchor_path.display()
             );
+        }
+        if let Some(note) = time_stamp_note {
+            println!("  c2pa: {note}");
         }
     }
     if args.jitter_s > 0 {
