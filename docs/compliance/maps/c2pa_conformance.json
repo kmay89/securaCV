@@ -11,7 +11,7 @@
       "note": "program documents not fetched (c2pa.org and spec.c2pa.org were unreachable); rows are the generator topics the item-6 profile addresses"
     }
   },
-  "last_reviewed": "2026-11",
+  "last_reviewed": "2026-12",
   "rows": [
     {
       "id": "shipped-sidecar",
@@ -32,24 +32,32 @@
           "symbol": "pub fn sign_export_sidecar("
         }
       ],
-      "limits": "A v0 pre-freeze sidecar; its test runs under --features c2pa-export."
+      "limits": "A sidecar over an export bundle, now written to the witness-manifest profile v1; its test runs under --features c2pa-export."
     },
     {
       "id": "profile-shape",
       "clause": "generator: manifest profile",
       "clause_verified": false,
       "requirement": "A generator's manifests follow a stated profile.",
-      "mechanism": "The witness-manifest profile v1.",
-      "status": "designed",
+      "mechanism": "The witness-manifest profile v1: export sidecars follow 23 numbered rules, the writer checks its own output, and the c2pa_profile checker refuses a manifest outside them (compiled under the c2pa-export feature).",
+      "status": "structural",
       "evidence": [
         {
-          "kind": "design",
-          "path": "docs/design/c2pa_export.md"
+          "kind": "test",
+          "path": "src/c2pa_profile.rs",
+          "test": "writer_output_passes_every_rule_anchored"
+        },
+        {
+          "kind": "code",
+          "path": "src/c2pa_profile.rs",
+          "symbol": "pub fn check_view("
+        },
+        {
+          "kind": "doc",
+          "path": "spec/c2pa_witness_profile_v1.md"
         }
       ],
-      "depends_on": [
-        "item6:CC1"
-      ]
+      "limits": "The profile is our own; no stock validator was run on a profile manifest and the C2PA text was not fetched (CC2 records stock-tool display). Its tests run under --features c2pa-export."
     },
     {
       "id": "stock-validator-interop",

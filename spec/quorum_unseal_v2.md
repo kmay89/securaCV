@@ -358,6 +358,14 @@ carry the owner's **declared** `context.operator`.)*
   thumbnails, no soft bindings, no precise event times. Stock validators
   report *Valid*; relying parties elevate to *Trusted* by pinning the device
   certificate.
+  *(Implemented for export sidecars as profile v1:
+  [`c2pa_witness_profile_v1.md`](c2pa_witness_profile_v1.md) — 23 numbered
+  rules, written by `export_events --c2pa`, checked by `c2pa_profile` and
+  `export_verify`, pinned by a committed fixture. Its RFC 3161 slot is empty
+  until the countersignature lands, typed redactions are written when
+  declared but no privacy filter produces them yet, the ingredient rule is
+  checked but no writer emits one yet, and no stock validator has been run,
+  so "report *Valid*" is the expectation, not an observation.)*
 - Machine **claims** ("person detected") are packaged separately from
   machine **recordings**, with per-ruleset validation sheets keyed to
   `ruleset_hash` (the durable answer to expert-reliability scrutiny of
@@ -376,7 +384,12 @@ carry the owner's **declared** `context.operator`.)*
 5. VSS-Shamir threshold wrap with resharing (§2) — the one large build;
    everything before it makes it meaningful (in progress: the core, share
    envelope and KATs — PR S; nothing is wired).
-6. C2PA profile (§5).
+6. C2PA profile (§5). *(In part: profile v1 — the spec, the device-CA
+   binding, the `org.securacv.witness_v2` assertion, the derived instance
+   id, the `c2pa_profile` checker, the `export_events` and `export_verify`
+   wiring and the fixture — CC1. Stock-validator interop, the claim time
+   stamp, disclosed frames, produced redactions and the court-kit section
+   are still to come.)*
 7. Enterprise-tier projections (FHIR AuditEvent, CAWG, conformance-program
    and qualified-ledger tracking). *(In part: compliance and tracking maps,
    `docs/compliance/`; the FHIR AuditEvent projection, `audit_projection`

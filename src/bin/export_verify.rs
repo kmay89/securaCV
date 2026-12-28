@@ -398,6 +398,33 @@ fn main() -> Result<()> {
         // "Checked above", not "verified": unanchored, that chain was checked
         // against the database's own key, and the final line says so.
         println!("c2pa: witness binding matches this bundle's receipt in the chain checked above");
+        // A manifest that carries the profile's witness binding is held to
+        // every profile rule (spec/c2pa_witness_profile_v1.md); a sidecar
+        // written before the profile carries the v1 binding and is read as
+        // before, with that said out loud.
+        if report.binding_v2.is_some() {
+            let profile = witness_kernel::c2pa_profile::check_manifest(
+                &manifest_bytes,
+                &bundle_bytes,
+                Some(&anchor_pem),
+            )?;
+            if !profile.conforms {
+                return Err(anyhow!(
+                    "TAMPER: C2PA manifest carries the profile v1 binding but is outside the \
+                     profile: {}",
+                    profile.failures().join("; ")
+                ));
+            }
+            println!(
+                "c2pa: verdict: conforms to securacv-c2pa-witness-profile:v1 (all {} rules)",
+                witness_kernel::c2pa_profile::RULES.len()
+            );
+        } else {
+            println!(
+                "c2pa: pre-profile (v1) manifest — read as before; the witness-manifest profile \
+                 is not checked"
+            );
+        }
     }
 
     // Exit 0 on both paths, as log_verify: the label changes what the verdict

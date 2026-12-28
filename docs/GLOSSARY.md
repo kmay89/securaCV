@@ -350,6 +350,18 @@ carries audit records over syslog. Transport is the operator's: SecuraCV
 writes files and never sends.
 → [`compliance/SIEM_PROJECTION.md`](compliance/SIEM_PROJECTION.md)
 
+**C2PA witness-manifest profile** — The frozen list of what a SecuraCV
+export's Content Credentials sidecar contains, and nothing else: one hard
+binding over the whole bundle, `c2pa.created` bound to the `ruleset_hash`,
+typed declared redactions, the `org.securacv.witness_v2` assertion, a
+derived (never random) instance id, and a device CA the witness chain's own
+key vouches for; no EXIF or GPS, no thumbnails, no soft bindings, no
+precise times. Profile v1 has 23 numbered rules, checked by `c2pa_profile`
+behind the off-by-default `c2pa-export` feature; no stock validator has been
+run on one yet.
+→ [`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md),
+[design](design/c2pa_export.md)
+
 **CAWG identity assertion** — The Creator Assertions Working Group's
 assertion that names a person in a C2PA manifest. SecuraCV's design names
 only the person the cited receipt records, as publisher; designed, item 7 CP5.

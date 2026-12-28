@@ -1,0 +1,18 @@
+{
+  "artifact": {
+    "batches": [
+      {
+        "bucket_start_epoch_s": 1798200000,
+        "events": [
+          {
+            "event_type": "boundary_crossing_object_large",
+            "zone_id": "zone:front"
+          }
+        ]
+      }
+    ]
+  },
+  "fixture": "c2pa_witness_profile_v1",
+  "operator_note": "[redacted]",
+  "receipt_entry_hash": "310b5589d860cda5c3bd3e28b3ae9de7494141a843b842748069a1e5eb04f066"
+}

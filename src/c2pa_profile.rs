@@ -1,0 +1,1779 @@
+//! The C2PA witness-manifest profile v1 checker (feature `c2pa-export`).
+//!
+//! Normative text: `spec/c2pa_witness_profile_v1.md`. Every rule there has a
+//! number and a stable failure name, listed once in [`RULES`]; this module
+//! checks a manifest against all of them and reports each verdict.
+//!
+//! The check runs in two layers:
+//!
+//! 1. [`inspect`] hands the manifest and the bundle bytes to the `c2pa`
+//!    crate's reader (signature, hashed-URI and data-hash validation) and
+//!    reduces the result to a [`ProfileView`]: the claim's fields, every
+//!    assertion label and its decoded data, the signature algorithm, the
+//!    certificate chain and the reader's verdict. The view is deterministic
+//!    for a given manifest (the per-assertion salts the crate writes are not
+//!    in it), which is what the committed fixture pins.
+//! 2. [`check_view`] applies the profile rules to the view. It is pure, so
+//!    every rule's negative test mutates a conforms view and checks one
+//!    rule fails.
+//!
+//! [`check_manifest`] runs both. The `c2pa_profile` binary refuses (exit 1)
+//! anything that is not conforms, and anything the reader cannot read.
+//!
+//! What this does not establish: that a stock C2PA validator reads the
+//! manifest the same way. No other validator was run against these rules;
+//! the spec says which C2PA version the rules were written against and what
+//! was not checked.
+
+use crate::c2pa_export::{
+    base64_decode, derive_instance_uuid, device_ca_binding_message, pem_to_der, WitnessBindingV2,
+    CLAIM_GENERATOR_NAME, DIGITAL_SOURCE_TYPE, HARD_BINDING_NAME, PROFILE_ID, PROFILE_TITLE,
+    REDACTION_REASONS, REGION_RANGE_TYPES, RULESET_HASH_PARAM, WITNESS_ASSERTION_LABEL_V2,
+};
+use anyhow::{anyhow, Result};
+use c2pa::{settings::Settings, Context, Reader};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Cursor;
+
+/// Every profile rule: number, stable failure name, one-line statement. The
+/// spec's §9 table and the checker's output use exactly these.
+pub const RULES: [(u8, &str, &str); 23] = [
+    (1, "single_manifest", "the store holds exactly one manifest"),
+    (2, "claim_v2", "the claim is a C2PA v2 claim"),
+    (
+        3,
+        "signature_valid",
+        "the claim signature, hashed URIs and data hash validate",
+    ),
+    (
+        4,
+        "device_chain",
+        "Ed25519, signed by a two-certificate chain: a non-CA leaf issued by a self-signed device CA",
+    ),
+    (
+        5,
+        "device_ca_binding",
+        "the device identity key signed the device CA's SHA-256",
+    ),
+    (
+        6,
+        "anchor_trusted",
+        "with an anchor supplied, the chain validates to Trusted",
+    ),
+    (
+        7,
+        "fixed_generator",
+        "claim_generator_info is the kernel's name and the bound kernel version",
+    ),
+    (8, "fixed_title", "the title is the fixed profile title"),
+    (
+        9,
+        "instance_id_derived",
+        "instanceID and the manifest label carry the derived instance id",
+    ),
+    (
+        10,
+        "single_hard_binding",
+        "exactly one hard binding, and it is c2pa.hash.data",
+    ),
+    (
+        11,
+        "whole_file_binding",
+        "the hard binding is SHA-256 over the whole bundle, no exclusions",
+    ),
+    (
+        12,
+        "no_metadata",
+        "no EXIF, GPS, IPTC, XMP or other metadata assertion",
+    ),
+    (13, "no_thumbnail", "no thumbnail of any kind"),
+    (14, "no_soft_binding", "no soft binding"),
+    (
+        15,
+        "countersignature_absent",
+        "no time-stamp assertion and no signature time (the RFC 3161 slot is empty in v1)",
+    ),
+    (
+        16,
+        "closed_assertion_set",
+        "no assertion outside the profile's set, and no redacted assertion",
+    ),
+    (
+        17,
+        "created_with_ruleset",
+        "the first action is c2pa.created carrying the bound ruleset_hash",
+    ),
+    (
+        18,
+        "closed_actions",
+        "one actions assertion; only c2pa.created (first, once) and c2pa.redacted, with the profile's keys",
+    ),
+    (
+        19,
+        "redaction_typed",
+        "every declared redaction carries a reason from the closed set",
+    ),
+    (
+        20,
+        "redaction_region_map",
+        "every declared redaction carries a region map of admitted range types",
+    ),
+    (
+        21,
+        "no_precise_time",
+        "no time field, and no date-time off a 10-minute boundary, anywhere",
+    ),
+    (
+        22,
+        "witness_binding_v2",
+        "exactly one org.securacv.witness_v2 assertion, well-formed",
+    ),
+    (
+        23,
+        "ingredient_by_hash_only",
+        "at most one ingredient: parentOf, by claim-signature hash only",
+    ),
+];
+
+/// The verdict of one rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Verdict {
+    /// The rule holds.
+    Pass,
+    /// The rule is broken: the manifest is outside the profile.
+    Fail,
+    /// Rule 6 only, when no anchor was supplied: not a failure, and not a
+    /// claim of trust either.
+    NotAnchored,
+}
+
+/// One rule's outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleOutcome {
+    /// Rule number (spec §9).
+    pub number: u8,
+    /// Stable failure name.
+    pub name: String,
+    /// The verdict.
+    pub verdict: Verdict,
+    /// Why, in one line (deterministic for a given manifest).
+    pub detail: String,
+}
+
+/// The checker's report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileReport {
+    /// Always [`PROFILE_ID`].
+    pub profile: String,
+    /// True when no rule failed.
+    pub conforms: bool,
+    /// Whether a trust anchor was supplied (rule 6).
+    pub anchored: bool,
+    /// Set when the witness binding names a later profile than this build
+    /// knows (`securacv-c2pa-witness-profile:v2` or later): such a manifest
+    /// is not checked here, `rules` is empty and `conforms` is false.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub newer_profile: Option<String>,
+    /// Every rule, in number order.
+    pub rules: Vec<RuleOutcome>,
+}
+
+impl ProfileReport {
+    /// `"<number> <name>: <detail>"` for every failed rule.
+    pub fn failures(&self) -> Vec<String> {
+        if let Some(newer) = &self.newer_profile {
+            return vec![format!(
+                "the manifest names {newer}, newer than this build: not checked"
+            )];
+        }
+        self.rules
+            .iter()
+            .filter(|r| r.verdict == Verdict::Fail)
+            .map(|r| format!("{} {}: {}", r.number, r.name, r.detail))
+            .collect()
+    }
+
+    /// The names of the failed rules.
+    pub fn failed_names(&self) -> Vec<&str> {
+        self.rules
+            .iter()
+            .filter(|r| r.verdict == Verdict::Fail)
+            .map(|r| r.name.as_str())
+            .collect()
+    }
+}
+
+/// What the profile rules read from a manifest: deterministic for a given
+/// manifest, so the fixture can pin it. Byte strings the crate reports in
+/// its `b64'…'` form are kept in that form.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileView {
+    /// Number of manifests in the store.
+    pub manifest_count: usize,
+    /// The active manifest's label (`urn:c2pa:<uuid>`).
+    pub manifest_label: String,
+    /// The claim version.
+    pub claim_version: u64,
+    /// The claim's `instanceID`.
+    pub instance_id: String,
+    /// The claim's `dc:title`.
+    pub title: Option<String>,
+    /// The claim's `claim_generator_info`, without the `c2pa` crate's own
+    /// `org.contentauth.c2pa_rs` version key (which the crate adds to every
+    /// claim it writes, and which would tie the fixture to a crate release).
+    pub claim_generator_info: Value,
+    /// Labels of every assertion the claim references, in claim order.
+    pub assertion_refs: Vec<String>,
+    /// Every assertion in the store, by label, decoded.
+    pub assertion_store: BTreeMap<String, Value>,
+    /// The claim's `redacted_assertions`.
+    pub redacted_assertions: Vec<String>,
+    /// The signature algorithm, as the crate names it.
+    pub signature_alg: Option<String>,
+    /// A time on the signature (a time-stamp token), if any.
+    pub signature_time: Option<String>,
+    /// The signing certificate chain, leaf first, hex DER.
+    pub cert_chain: Vec<String>,
+    /// The crate's validation state (`Invalid`, `Valid`, `Trusted`).
+    pub validation_state: String,
+    /// The crate's failure codes for the active manifest.
+    pub failure_codes: Vec<String>,
+}
+
+/// What the rules need besides the view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckContext {
+    /// SHA-256 of the bundle the manifest was read against.
+    pub bundle_sha256: [u8; 32],
+    /// Whether a trust anchor was supplied to the reader.
+    pub anchored: bool,
+}
+
+/// The code the reader reports for a chain not rooted in a supplied anchor;
+/// rule 6 judges trust, so rule 3 sets it aside.
+const UNTRUSTED_CODE: &str = "signingCredential.untrusted";
+
+/// Read a sidecar manifest against the bundle bytes and reduce it to a
+/// [`ProfileView`]. With `anchor_pem`, the reader also judges trust against
+/// that anchor. An error means the reader could not read the manifest at
+/// all; a manifest it reads but finds invalid comes back as a view whose
+/// rule 3 fails.
+pub fn inspect(
+    manifest_bytes: &[u8],
+    bundle_bytes: &[u8],
+    anchor_pem: Option<&str>,
+) -> Result<ProfileView> {
+    let settings_json = match anchor_pem {
+        Some(anchor) => serde_json::json!({
+            "trust": { "user_anchors": anchor },
+            "verify": { "verify_trust": true },
+        }),
+        None => serde_json::json!({ "verify": { "verify_trust": false } }),
+    };
+    let settings = Settings::new()
+        .with_json(&settings_json.to_string())
+        .map_err(|e| anyhow!("C2PA settings rejected: {e}"))?;
+    let context = Context::new()
+        .with_settings(settings)
+        .map_err(|e| anyhow!("C2PA context rejected: {e}"))?;
+    let reader = Reader::from_context(context)
+        .with_manifest_data_and_stream(
+            manifest_bytes,
+            "application/json",
+            Cursor::new(bundle_bytes),
+        )
+        .map_err(|e| anyhow!("C2PA manifest unreadable: {e}"))?;
+
+    let detailed: Value = serde_json::from_str(&reader.detailed_json())
+        .map_err(|e| anyhow!("C2PA report unreadable: {e}"))?;
+    let active = detailed["active_manifest"]
+        .as_str()
+        .ok_or_else(|| anyhow!("C2PA manifest store has no active manifest"))?
+        .to_string();
+    let manifests = detailed["manifests"]
+        .as_object()
+        .ok_or_else(|| anyhow!("C2PA report has no manifests"))?;
+    let m = manifests
+        .get(&active)
+        .ok_or_else(|| anyhow!("C2PA active manifest missing from the store"))?;
+    let claim = &m["claim"];
+
+    let mut claim_generator_info = claim["claim_generator_info"].clone();
+    if let Some(obj) = claim_generator_info.as_object_mut() {
+        obj.remove("org.contentauth.c2pa_rs");
+    }
+    let mut assertion_refs = Vec::new();
+    for key in ["created_assertions", "gathered_assertions", "assertions"] {
+        for r in claim[key].as_array().into_iter().flatten() {
+            if let Some(url) = r["url"].as_str() {
+                let label = url.rsplit_once("c2pa.assertions/").map_or(url, |(_, l)| l);
+                assertion_refs.push(label.to_string());
+            }
+        }
+    }
+    let assertion_store = m["assertion_store"]
+        .as_object()
+        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    let redacted_assertions = claim["redacted_assertions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| match v.as_str() {
+            Some(s) => s.to_string(),
+            None => v.to_string(),
+        })
+        .collect();
+
+    let cert_chain = reader
+        .active_manifest()
+        .and_then(|am| am.signature_info())
+        .map(|si| split_pem(&si.cert_chain))
+        .unwrap_or_default()
+        .into_iter()
+        .map(hex::encode)
+        .collect();
+
+    let failure_codes = detailed["validation_results"]["activeManifest"]["failure"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["code"].as_str().map(str::to_string))
+        .collect();
+
+    Ok(ProfileView {
+        manifest_count: manifests.len(),
+        manifest_label: active,
+        claim_version: claim["claim_version"].as_u64().unwrap_or(0),
+        instance_id: claim["instanceID"].as_str().unwrap_or_default().to_string(),
+        title: claim["dc:title"].as_str().map(str::to_string),
+        claim_generator_info,
+        assertion_refs,
+        assertion_store,
+        redacted_assertions,
+        signature_alg: m["signature"]["alg"].as_str().map(str::to_string),
+        signature_time: m["signature"]["time"].as_str().map(str::to_string),
+        cert_chain,
+        validation_state: detailed["validation_state"]
+            .as_str()
+            .unwrap_or("Invalid")
+            .to_string(),
+        failure_codes,
+    })
+}
+
+/// [`inspect`] then [`check_view`].
+pub fn check_manifest(
+    manifest_bytes: &[u8],
+    bundle_bytes: &[u8],
+    anchor_pem: Option<&str>,
+) -> Result<ProfileReport> {
+    let view = inspect(manifest_bytes, bundle_bytes, anchor_pem)?;
+    Ok(check_view(
+        &view,
+        &CheckContext {
+            bundle_sha256: Sha256::digest(bundle_bytes).into(),
+            anchored: anchor_pem.is_some(),
+        },
+    ))
+}
+
+fn split_pem(chain: &str) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut block = String::new();
+    for line in chain.lines() {
+        block.push_str(line);
+        block.push('\n');
+        if line.starts_with("-----END") {
+            if let Ok(der) = pem_to_der(&block) {
+                out.push(der);
+            }
+            block.clear();
+        }
+    }
+    out
+}
+
+/// A store key without the crate's `__N` duplicate suffix.
+fn base_label(label: &str) -> &str {
+    match label.rsplit_once("__") {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => label,
+    }
+}
+
+fn is_hard_binding(base: &str) -> bool {
+    base.starts_with("c2pa.hash.")
+}
+
+fn is_metadata(base: &str) -> bool {
+    let lower = base.to_ascii_lowercase();
+    base.starts_with("stds.")
+        || base.starts_with("c2pa.metadata")
+        || base.starts_with("cawg.metadata")
+        || lower.contains("exif")
+        || lower.contains("gps")
+        || lower.contains("location")
+}
+
+fn is_thumbnail(base: &str) -> bool {
+    base.starts_with("c2pa.thumbnail")
+}
+
+fn is_soft_binding(base: &str) -> bool {
+    base.starts_with("c2pa.soft-binding")
+}
+
+fn is_time_stamp(base: &str) -> bool {
+    base.starts_with("c2pa.time-stamp")
+}
+
+fn is_ingredient(base: &str) -> bool {
+    base.starts_with("c2pa.ingredient")
+}
+
+fn is_actions(base: &str) -> bool {
+    base == "c2pa.actions" || base.starts_with("c2pa.actions.")
+}
+
+fn is_witness(base: &str) -> bool {
+    base.starts_with(crate::c2pa_export::WITNESS_ASSERTION_LABEL)
+}
+
+fn is_lower_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_uuid(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.len() == 5
+        && [8, 4, 4, 4, 12]
+            .iter()
+            .zip(&parts)
+            .all(|(n, p)| is_lower_hex(p, *n))
+}
+
+fn hex32(s: &str) -> Option<[u8; 32]> {
+    hex::decode(s).ok()?.try_into().ok()
+}
+
+/// Decode the crate's `b64'…'` byte-string form.
+fn b64_bytes(v: &Value) -> Option<Vec<u8>> {
+    let s = v.as_str()?;
+    let inner = s.strip_prefix("b64'")?.strip_suffix('\'')?;
+    base64_decode(inner)
+}
+
+const TIME_KEYS: [&str; 8] = [
+    "when",
+    "date",
+    "time",
+    "datetime",
+    "timestamp",
+    "created",
+    "modified",
+    "sigtst",
+];
+
+/// Collect every key that names a time (`when`, `dateTime`, an EXIF
+/// `DateTimeOriginal`, …) and every string holding a date-time
+/// (`YYYY-MM-DDTHH:MM`) off a 10-minute boundary or with non-zero seconds.
+fn find_precise_time(v: &Value, path: &str, out: &mut Vec<String>) {
+    match v {
+        Value::Object(map) => {
+            for (k, child) in map {
+                let lower = k.to_ascii_lowercase();
+                let p = format!("{path}/{k}");
+                if TIME_KEYS.contains(&lower.as_str())
+                    || lower.contains("datetime")
+                    || lower.contains("timestamp")
+                {
+                    out.push(format!("time field {p}"));
+                }
+                find_precise_time(child, &p, out);
+            }
+        }
+        Value::Array(items) => {
+            for (i, child) in items.iter().enumerate() {
+                find_precise_time(child, &format!("{path}/{i}"), out);
+            }
+        }
+        Value::String(s) => {
+            if let Some(off) = precise_datetime(s) {
+                out.push(format!("date-time {off} at {path}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `Some(text)` when `s` contains a date-time off a 10-minute boundary.
+fn precise_datetime(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    for i in 0..b.len().saturating_sub(15) {
+        let w = &b[i..i + 16];
+        let digits = |r: std::ops::Range<usize>| w[r].iter().all(u8::is_ascii_digit);
+        if digits(0..4)
+            && w[4] == b'-'
+            && digits(5..7)
+            && w[7] == b'-'
+            && digits(8..10)
+            && (w[10] == b'T' || w[10] == b' ')
+            && digits(11..13)
+            && w[13] == b':'
+            && digits(14..16)
+        {
+            let minute_ok = w[15] == b'0';
+            let secs_ok = match b.get(i + 16) {
+                Some(b':') => b.get(i + 17..i + 19) == Some(b"00") && b.get(i + 19) != Some(&b'.'),
+                _ => true,
+            };
+            if !(minute_ok && secs_ok) {
+                let end = (i + 19).min(b.len());
+                return Some(String::from_utf8_lossy(&b[i..end]).into_owned());
+            }
+        }
+    }
+    None
+}
+
+struct Rules {
+    out: Vec<RuleOutcome>,
+}
+
+impl Rules {
+    fn put(&mut self, number: u8, verdict: Verdict, detail: impl Into<String>) {
+        let name = RULES[(number - 1) as usize].1;
+        self.out.push(RuleOutcome {
+            number,
+            name: name.to_string(),
+            verdict,
+            detail: detail.into(),
+        });
+    }
+    fn check(&mut self, number: u8, problems: Vec<String>, ok: &str) {
+        if problems.is_empty() {
+            self.put(number, Verdict::Pass, ok);
+        } else {
+            self.put(number, Verdict::Fail, problems.join("; "));
+        }
+    }
+}
+
+const NO_BINDING: &str = "no readable org.securacv.witness_v2 binding (rule 22)";
+
+/// Verify an Ed25519 X.509 signature: `issuer_key` over `cert`'s TBS bytes.
+fn x509_ed25519_signed_by(
+    cert: &x509_parser::certificate::X509Certificate<'_>,
+    issuer_key: &[u8],
+) -> bool {
+    let Ok(key_bytes) = <[u8; 32]>::try_from(issuer_key) else {
+        return false;
+    };
+    let Ok(key) = VerifyingKey::from_bytes(&key_bytes) else {
+        return false;
+    };
+    let Ok(sig) = Signature::from_slice(&cert.signature_value.data) else {
+        return false;
+    };
+    key.verify(cert.tbs_certificate.as_ref(), &sig).is_ok()
+}
+
+const ED25519_OID: &str = "1.3.101.112";
+
+fn check_chain(view: &ProfileView) -> Vec<String> {
+    use x509_parser::prelude::FromDer;
+    let mut p = Vec::new();
+    if !view
+        .signature_alg
+        .as_deref()
+        .is_some_and(|a| a.eq_ignore_ascii_case("ed25519"))
+    {
+        p.push(format!(
+            "signature algorithm {:?}, not Ed25519",
+            view.signature_alg
+        ));
+    }
+    if view.cert_chain.len() != 2 {
+        p.push(format!(
+            "chain holds {} certificate(s), not exactly the leaf and the device CA",
+            view.cert_chain.len()
+        ));
+        return p;
+    }
+    let ders: Vec<Vec<u8>> = view
+        .cert_chain
+        .iter()
+        .map(|h| hex::decode(h).unwrap_or_default())
+        .collect();
+    let parsed: Vec<_> = ders
+        .iter()
+        .map(|d| x509_parser::certificate::X509Certificate::from_der(d))
+        .collect();
+    let (Ok((_, leaf)), Ok((_, ca))) = (&parsed[0], &parsed[1]) else {
+        p.push("a chain certificate does not parse".to_string());
+        return p;
+    };
+    for (name, c) in [("leaf", leaf), ("device CA", ca)] {
+        if c.public_key().algorithm.algorithm.to_id_string() != ED25519_OID {
+            p.push(format!("{name} key is not Ed25519"));
+        }
+    }
+    if leaf.is_ca() {
+        p.push("leaf is a CA".to_string());
+    }
+    if !ca.is_ca() {
+        p.push("device CA is not a CA".to_string());
+    }
+    if ca.issuer() != ca.subject() {
+        p.push("device CA is not self-issued".to_string());
+    }
+    let ca_key = &ca.public_key().subject_public_key.data;
+    if !x509_ed25519_signed_by(ca, ca_key) {
+        p.push("device CA is not self-signed".to_string());
+    }
+    if leaf.issuer() != ca.subject() || !x509_ed25519_signed_by(leaf, ca_key) {
+        p.push("leaf is not issued by the device CA".to_string());
+    }
+    p
+}
+
+/// The later profile a manifest's witness binding names, if any: the
+/// binding's `profile` is `securacv-c2pa-witness-profile:v<n>` with n > 1.
+fn newer_profile(view: &ProfileView) -> Option<String> {
+    let prefix = PROFILE_ID.trim_end_matches(char::is_numeric);
+    view.assertion_store
+        .iter()
+        .filter(|(k, _)| base_label(k) == WITNESS_ASSERTION_LABEL_V2)
+        .filter_map(|(_, v)| v.get("profile")?.as_str())
+        .find(|p| {
+            p.strip_prefix(prefix)
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some_and(|n| n > 1)
+        })
+        .map(str::to_string)
+}
+
+/// Apply every profile rule to `view`. A manifest whose binding names a
+/// later profile is not checked: the report says so and does not conform.
+pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
+    if let Some(newer) = newer_profile(view) {
+        return ProfileReport {
+            profile: PROFILE_ID.to_string(),
+            conforms: false,
+            anchored: ctx.anchored,
+            newer_profile: Some(newer),
+            rules: Vec::new(),
+        };
+    }
+    let mut r = Rules { out: Vec::new() };
+
+    // Labels: the store keys and the claim's references, together.
+    let mut labels: Vec<String> = view.assertion_store.keys().cloned().collect();
+    for l in &view.assertion_refs {
+        if !labels.contains(l) {
+            labels.push(l.clone());
+        }
+    }
+    let bases: Vec<&str> = labels.iter().map(|l| base_label(l)).collect();
+    let store_by_base = |pred: &dyn Fn(&str) -> bool| -> Vec<(&String, &Value)> {
+        view.assertion_store
+            .iter()
+            .filter(|(k, _)| pred(base_label(k)))
+            .collect()
+    };
+
+    // The witness binding (rule 22), read first: rules 5, 7, 9 and 17 use it.
+    let witness = store_by_base(&|b| b == WITNESS_ASSERTION_LABEL_V2);
+    let binding: Option<WitnessBindingV2> = match witness.as_slice() {
+        [(_, v)] => serde_json::from_value((*v).clone()).ok(),
+        _ => None,
+    };
+    let hard = store_by_base(&|b| b == "c2pa.hash.data");
+    let hard_hash: Option<Vec<u8>> = match hard.as_slice() {
+        [(_, v)] => b64_bytes(&v["hash"]),
+        _ => None,
+    };
+
+    // 1
+    r.check(
+        1,
+        if view.manifest_count == 1 {
+            vec![]
+        } else {
+            vec![format!(
+                "store holds {} manifests (an ingredient is referenced by hash, never carried)",
+                view.manifest_count
+            )]
+        },
+        "one manifest",
+    );
+    // 2
+    r.check(
+        2,
+        if view.claim_version == 2 {
+            vec![]
+        } else {
+            vec![format!("claim version {}", view.claim_version)]
+        },
+        "claim v2",
+    );
+    // 3
+    let failures: Vec<&String> = view
+        .failure_codes
+        .iter()
+        .filter(|c| c.as_str() != UNTRUSTED_CODE)
+        .collect();
+    let mut p3 = Vec::new();
+    if view.validation_state == "Invalid" {
+        p3.push("validation state Invalid".to_string());
+    }
+    if !failures.is_empty() {
+        p3.push(format!(
+            "validation failures: {}",
+            failures
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    r.check(3, p3, "signature, hashed URIs and data hash validate");
+    // 4
+    r.check(
+        4,
+        check_chain(view),
+        "Ed25519; leaf issued by a self-signed device CA",
+    );
+    // 5
+    let p5 = match &binding {
+        None => vec![NO_BINDING.to_string()],
+        Some(b) => {
+            let mut p = Vec::new();
+            let ca_sha = view
+                .cert_chain
+                .get(1)
+                .and_then(|h| hex::decode(h).ok())
+                .map(|der| hex::encode(Sha256::digest(der)));
+            if ca_sha.as_deref() != Some(b.device_ca_sha256.as_str()) {
+                p.push("device_ca_sha256 is not the chain's device CA".to_string());
+            }
+            let ok = (|| {
+                let key = VerifyingKey::from_bytes(&hex32(&b.device_public_key)?).ok()?;
+                let sig_bytes: [u8; 64] =
+                    hex::decode(&b.device_ca_binding).ok()?.try_into().ok()?;
+                let ca = hex32(&b.device_ca_sha256)?;
+                key.verify(
+                    &device_ca_binding_message(&ca),
+                    &Signature::from_bytes(&sig_bytes),
+                )
+                .ok()
+            })();
+            if ok.is_none() {
+                p.push("device_ca_binding does not verify under device_public_key".to_string());
+            }
+            p
+        }
+    };
+    r.check(5, p5, "device key vouches for the device CA");
+    // 6
+    if ctx.anchored {
+        if view.validation_state == "Trusted" {
+            r.put(6, Verdict::Pass, "Trusted against the supplied anchor");
+        } else {
+            r.put(
+                6,
+                Verdict::Fail,
+                format!(
+                    "state {} against the supplied anchor, not Trusted",
+                    view.validation_state
+                ),
+            );
+        }
+    } else {
+        r.put(
+            6,
+            Verdict::NotAnchored,
+            "no anchor supplied: not anchored (not a failure, not a trust claim)",
+        );
+    }
+    // 7
+    let gen = match &view.claim_generator_info {
+        Value::Array(a) if a.len() == 1 => a[0].clone(),
+        other => other.clone(),
+    };
+    let mut p7 = Vec::new();
+    match gen.as_object() {
+        Some(o) => {
+            let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            if keys != ["name", "version"] {
+                p7.push(format!("claim_generator_info keys {keys:?}"));
+            }
+            if o.get("name").and_then(Value::as_str) != Some(CLAIM_GENERATOR_NAME) {
+                p7.push("claim generator name is not the kernel's".to_string());
+            }
+            match &binding {
+                Some(b) => {
+                    if o.get("version").and_then(Value::as_str) != Some(b.kernel_version.as_str()) {
+                        p7.push("claim generator version is not the bound kernel_version".into());
+                    }
+                }
+                None => p7.push(NO_BINDING.to_string()),
+            }
+        }
+        None => p7.push("claim_generator_info is not one entry".to_string()),
+    }
+    r.check(7, p7, "kernel generator, bound version");
+    // 8
+    r.check(
+        8,
+        if view.title.as_deref() == Some(PROFILE_TITLE) {
+            vec![]
+        } else {
+            vec![format!("title {:?}", view.title)]
+        },
+        "fixed title",
+    );
+    // 9
+    let p9 = match (&binding, &hard_hash) {
+        (None, _) => vec![NO_BINDING.to_string()],
+        (_, None) => vec!["no single readable c2pa.hash.data to derive from".to_string()],
+        (Some(b), Some(h)) => {
+            let mut p = Vec::new();
+            match (
+                hex32(&b.receipt_entry_hash),
+                <[u8; 32]>::try_from(h.as_slice()),
+            ) {
+                (Some(receipt), Ok(bundle)) => {
+                    let uuid = derive_instance_uuid(&receipt, &bundle);
+                    if view.instance_id != format!("xmp.iid:{uuid}") {
+                        p.push("instanceID is not the derived instance id".to_string());
+                    }
+                    if view.manifest_label != format!("urn:c2pa:{uuid}") {
+                        p.push("manifest label is not the derived instance id".to_string());
+                    }
+                    if b.instance_id != uuid {
+                        p.push("binding instance_id is not the derived instance id".to_string());
+                    }
+                }
+                _ => p.push("receipt or bundle hash unreadable".to_string()),
+            }
+            p
+        }
+    };
+    r.check(9, p9, "derived instance id");
+    // 10
+    let hard_labels: Vec<&str> = bases
+        .iter()
+        .copied()
+        .filter(|b| is_hard_binding(b))
+        .collect();
+    r.check(
+        10,
+        if hard_labels == ["c2pa.hash.data"]
+            && labels
+                .iter()
+                .filter(|l| is_hard_binding(base_label(l)))
+                .count()
+                == 1
+        {
+            vec![]
+        } else {
+            vec![format!("hard bindings {hard_labels:?}")]
+        },
+        "one c2pa.hash.data",
+    );
+    // 11
+    let p11 = match hard.as_slice() {
+        [(_, v)] => {
+            let mut p = Vec::new();
+            if v.get("alg").and_then(Value::as_str) != Some("sha256") {
+                p.push("alg is not sha256".to_string());
+            }
+            if v.get("name").and_then(Value::as_str) != Some(HARD_BINDING_NAME) {
+                p.push("name is not the export-bundle name".to_string());
+            }
+            if v.get("exclusions")
+                .is_some_and(|e| e.as_array().is_none_or(|a| !a.is_empty()))
+            {
+                p.push("exclusions present".to_string());
+            }
+            if hard_hash.as_deref() != Some(&ctx.bundle_sha256[..]) {
+                p.push("hash is not SHA-256 of the bundle".to_string());
+            }
+            p
+        }
+        _ => vec!["no single c2pa.hash.data (rule 10)".to_string()],
+    };
+    r.check(11, p11, "SHA-256 of the whole bundle");
+    // 12-15
+    let named = |pred: fn(&str) -> bool| -> Vec<String> {
+        labels
+            .iter()
+            .filter(|l| pred(base_label(l)))
+            .map(|l| format!("assertion {l}"))
+            .collect()
+    };
+    r.check(12, named(is_metadata), "no metadata");
+    r.check(13, named(is_thumbnail), "no thumbnail");
+    r.check(14, named(is_soft_binding), "no soft binding");
+    let mut p15 = named(is_time_stamp);
+    if let Some(t) = &view.signature_time {
+        p15.push(format!("signature time {t}"));
+    }
+    r.check(15, p15, "countersignature slot empty");
+    // 16
+    let mut p16: Vec<String> = labels
+        .iter()
+        .filter(|l| {
+            let b = base_label(l);
+            !(is_hard_binding(b)
+                || is_metadata(b)
+                || is_thumbnail(b)
+                || is_soft_binding(b)
+                || is_time_stamp(b)
+                || is_ingredient(b)
+                || is_actions(b)
+                || b == WITNESS_ASSERTION_LABEL_V2)
+        })
+        .map(|l| format!("assertion {l}"))
+        .collect();
+    for l in &view.assertion_refs {
+        if !view.assertion_store.contains_key(l) {
+            p16.push(format!("referenced assertion {l} missing from the store"));
+        }
+    }
+    for l in view.assertion_store.keys() {
+        if !view.assertion_refs.contains(l) {
+            p16.push(format!("assertion {l} not referenced by the claim"));
+        }
+    }
+    if !view.redacted_assertions.is_empty() {
+        p16.push("claim redacts assertions".to_string());
+    }
+    r.check(16, p16, "closed assertion set");
+    // 17-20: the actions
+    let actions_store = store_by_base(&is_actions);
+    let actions: Vec<Value> = match actions_store.as_slice() {
+        [(label, v)] if base_label(label) == "c2pa.actions.v2" => {
+            v["actions"].as_array().cloned().unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let p17 = {
+        let mut p = Vec::new();
+        match actions.first() {
+            None => p.push("no c2pa.actions.v2 with actions".to_string()),
+            Some(a) => {
+                if a["action"].as_str() != Some("c2pa.created") {
+                    p.push("first action is not c2pa.created".to_string());
+                }
+                if a["digitalSourceType"].as_str() != Some(DIGITAL_SOURCE_TYPE) {
+                    p.push("digitalSourceType is not dataDrivenMedia".to_string());
+                }
+                let params = a["parameters"].as_object();
+                let keys: Vec<&str> = params
+                    .map(|o| o.keys().map(String::as_str).collect())
+                    .unwrap_or_default();
+                if keys != [RULESET_HASH_PARAM] {
+                    p.push(format!("created parameters {keys:?}"));
+                }
+                let rh = params
+                    .and_then(|o| o.get(RULESET_HASH_PARAM))
+                    .and_then(Value::as_str);
+                match &binding {
+                    None => p.push(NO_BINDING.to_string()),
+                    Some(b) => {
+                        if rh != Some(b.ruleset_hash.as_str()) {
+                            p.push("ruleset_hash is not the bound ruleset_hash".to_string());
+                        }
+                    }
+                }
+            }
+        }
+        p
+    };
+    r.check(17, p17, "c2pa.created bound to ruleset_hash");
+    let p18 = {
+        let mut p = Vec::new();
+        if actions_store.len() != 1 {
+            p.push(format!("{} actions assertions", actions_store.len()));
+        } else if base_label(actions_store[0].0) != "c2pa.actions.v2" {
+            p.push(format!("actions label {}", actions_store[0].0));
+        }
+        for (i, a) in actions.iter().enumerate() {
+            let name = a["action"].as_str().unwrap_or("");
+            let allowed: &[&str] = match (i, name) {
+                (0, "c2pa.created") => &["action", "digitalSourceType", "parameters"],
+                (_, "c2pa.redacted") => &["action", "reason", "changes"],
+                _ => {
+                    p.push(format!("action {i} {name:?} is outside the profile"));
+                    continue;
+                }
+            };
+            if let Some(o) = a.as_object() {
+                for k in o.keys() {
+                    // `when` is rule 21's.
+                    if !allowed.contains(&k.as_str()) && k != "when" {
+                        p.push(format!("action {i} key {k}"));
+                    }
+                }
+            }
+        }
+        p
+    };
+    r.check(18, p18, "closed actions");
+    let redactions: Vec<(usize, &Value)> = actions
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a["action"].as_str() == Some("c2pa.redacted"))
+        .collect();
+    let p19: Vec<String> = redactions
+        .iter()
+        .filter(|(_, a)| {
+            !a["reason"]
+                .as_str()
+                .is_some_and(|s| REDACTION_REASONS.contains(&s))
+        })
+        .map(|(i, a)| format!("redaction {i} reason {}", a["reason"]))
+        .collect();
+    r.check(
+        19,
+        p19,
+        &format!("{} redaction(s), each typed", redactions.len()),
+    );
+    let p20: Vec<String> = redactions
+        .iter()
+        .filter_map(|(i, a)| {
+            let changes = a["changes"].as_array()?;
+            let ok = changes.len() == 1
+                && changes[0]["region"].as_array().is_some_and(|region| {
+                    !region.is_empty()
+                        && region.iter().all(|range| {
+                            range["type"]
+                                .as_str()
+                                .is_some_and(|t| REGION_RANGE_TYPES.contains(&t))
+                        })
+                });
+            (!ok).then(|| format!("redaction {i} region map"))
+        })
+        .chain(
+            redactions
+                .iter()
+                .filter(|(_, a)| a["changes"].as_array().is_none())
+                .map(|(i, _)| format!("redaction {i} has no region map")),
+        )
+        .collect();
+    r.check(
+        20,
+        p20,
+        &format!("{} redaction(s), each with a region map", redactions.len()),
+    );
+    // 21
+    let mut p21 = Vec::new();
+    for (label, v) in &view.assertion_store {
+        find_precise_time(v, label, &mut p21);
+    }
+    r.check(21, p21, "no precise time");
+    // 22
+    let p22 = {
+        let mut p = Vec::new();
+        let any_witness: Vec<&String> = labels
+            .iter()
+            .filter(|l| is_witness(base_label(l)))
+            .collect();
+        if witness.len() != 1 || any_witness.len() != 1 {
+            p.push(format!(
+                "witness assertions {:?}, not exactly one {WITNESS_ASSERTION_LABEL_V2}",
+                any_witness
+            ));
+        } else {
+            match &binding {
+                None => p.push("binding does not parse (unknown or missing field)".to_string()),
+                Some(b) => {
+                    if b.profile != PROFILE_ID {
+                        p.push(format!("profile {:?}", b.profile));
+                    }
+                    if b.binding_version != 2 {
+                        p.push(format!("binding_version {}", b.binding_version));
+                    }
+                    for (n, v) in [
+                        ("receipt_entry_hash", &b.receipt_entry_hash),
+                        ("artifact_hash", &b.artifact_hash),
+                        ("device_public_key", &b.device_public_key),
+                        ("ruleset_hash", &b.ruleset_hash),
+                        ("device_ca_sha256", &b.device_ca_sha256),
+                    ] {
+                        if !is_lower_hex(v, 64) {
+                            p.push(format!("{n} is not 64 lowercase hex"));
+                        }
+                    }
+                    if !is_lower_hex(&b.device_ca_binding, 128) {
+                        p.push("device_ca_binding is not 128 lowercase hex".to_string());
+                    }
+                    if !["self_export", "break_glass"].contains(&b.auth_mode.as_str()) {
+                        p.push(format!("auth_mode {:?}", b.auth_mode));
+                    }
+                    if !is_uuid(&b.instance_id) {
+                        p.push("instance_id is not a lowercase UUID".to_string());
+                    }
+                    for (n, v) in [
+                        ("ruleset_id", &b.ruleset_id),
+                        ("kernel_version", &b.kernel_version),
+                    ] {
+                        if v.is_empty() || v.len() > 128 || v.chars().any(char::is_control) {
+                            p.push(format!(
+                                "{n} empty, over 128 bytes or with a control character"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        p
+    };
+    r.check(22, p22, "one well-formed witness binding v2");
+    // 23
+    let ingredients: Vec<(&String, Option<&Value>)> = labels
+        .iter()
+        .filter(|l| is_ingredient(base_label(l)))
+        .map(|l| (l, view.assertion_store.get(l)))
+        .collect();
+    let p23 = {
+        let mut p = Vec::new();
+        if ingredients.len() > 1 {
+            p.push(format!("{} ingredients", ingredients.len()));
+        }
+        for (label, v) in &ingredients {
+            if base_label(label) != "c2pa.ingredient.v3" {
+                p.push(format!("ingredient label {label}"));
+                continue;
+            }
+            let Some(o) = v.and_then(Value::as_object) else {
+                p.push(format!("ingredient {label} unreadable"));
+                continue;
+            };
+            let mut keys: Vec<&str> = o.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            if keys != ["claimSignature", "relationship"] {
+                p.push(format!(
+                    "ingredient keys {keys:?} (only relationship and claimSignature)"
+                ));
+            }
+            if o.get("relationship").and_then(Value::as_str) != Some("parentOf") {
+                p.push("ingredient relationship is not parentOf".to_string());
+            }
+            let cs = o.get("claimSignature").and_then(Value::as_object);
+            let cs_ok = cs.is_some_and(|c| {
+                c.get("url").and_then(Value::as_str).is_some()
+                    && c.get("hash")
+                        .and_then(b64_bytes)
+                        .is_some_and(|h| h.len() == 32)
+                    && c.keys()
+                        .all(|k| ["url", "hash", "alg"].contains(&k.as_str()))
+            });
+            if !cs_ok {
+                p.push("ingredient claimSignature is not a url and a 32-byte hash".to_string());
+            }
+        }
+        p
+    };
+    r.check(
+        23,
+        p23,
+        &format!("{} ingredient(s), by hash only", ingredients.len()),
+    );
+
+    let conforms = r.out.iter().all(|o| o.verdict != Verdict::Fail);
+    ProfileReport {
+        profile: PROFILE_ID.to_string(),
+        conforms,
+        anchored: ctx.anchored,
+        newer_profile: None,
+        rules: r.out,
+    }
+}
+
+/// The committed fixture, `spec/fixtures/c2pa_witness_profile_v1/`.
+///
+/// `bundle.json` is written by the stdlib-only generator
+/// (`spec/fixtures/gen_c2pa_witness_profile_v1.py`), which also re-checks
+/// the committed manifest's structure on its own. This module writes the
+/// rest from it: `manifest.c2pa` (the profile writer's output under a
+/// published test seed), `view.json` (the manifest's [`ProfileView`]) and
+/// `report.json` (the checker report, anchored on the seed's device CA,
+/// which is re-derived rather than committed).
+///
+/// The manifest bytes are not reproducible: the `c2pa` crate salts every
+/// assertion box with random bytes. So [`check_fixture`](fixture::check_fixture) does not
+/// regenerate them; it checks that a freshly signed manifest has exactly the
+/// committed view, and that the committed manifest still reads to that view
+/// and that report.
+pub mod fixture {
+    use super::*;
+    use crate::c2pa_export::{
+        credentials_from_seed, sign_export_sidecar, AuthMode, DeclaredRedaction, ProfileInputs,
+        RedactionReason,
+    };
+    use std::path::Path;
+
+    /// The fixture's device seed: a published test seed, never a device's.
+    pub const SEED: &str = "devkey:test:c2pa-witness-profile-v1-fixture-0123456789";
+    /// Ruleset identifier of the fixture.
+    pub const RULESET_ID: &str = "ruleset:fixture-v1";
+    /// Kernel version of the fixture (fixed, so a release bump does not move it).
+    pub const KERNEL_VERSION: &str = "0.0.0-fixture";
+
+    /// The profile inputs of the fixture, every hash derived from a label.
+    pub fn inputs() -> ProfileInputs {
+        let h = |tag: &str| -> [u8; 32] { Sha256::digest(tag.as_bytes()).into() };
+        ProfileInputs {
+            receipt_entry_hash: h("c2pa_witness_profile_v1 fixture receipt entry"),
+            artifact_hash: h("c2pa_witness_profile_v1 fixture artifact"),
+            auth_mode: AuthMode::SelfExport,
+            ruleset_id: RULESET_ID.to_string(),
+            ruleset_hash: h(RULESET_ID),
+            kernel_version: KERNEL_VERSION.to_string(),
+            redactions: vec![DeclaredRedaction {
+                reason: RedactionReason::PiiPresent,
+                region: vec![serde_json::json!({
+                    "type": "identified",
+                    "item": { "identifier": "json-pointer", "value": "/operator_note" }
+                })],
+            }],
+        }
+    }
+
+    fn pretty(v: &impl Serialize) -> Result<Vec<u8>> {
+        let mut out = serde_json::to_vec_pretty(v)?;
+        out.push(b'\n');
+        Ok(out)
+    }
+
+    fn fresh_view(bundle: &[u8]) -> Result<(Vec<u8>, String, ProfileView)> {
+        let creds = credentials_from_seed(SEED)?;
+        let manifest = sign_export_sidecar(bundle, &creds, &inputs())?;
+        let view = inspect(&manifest, bundle, Some(&creds.ca_cert_pem))?;
+        Ok((manifest, creds.ca_cert_pem, view))
+    }
+
+    /// Write every Rust-owned fixture file into `dir` from its `bundle.json`.
+    pub fn write_fixture(dir: &Path) -> Result<()> {
+        let bundle = std::fs::read(dir.join("bundle.json"))
+            .map_err(|e| anyhow!("read bundle.json (run the generator first): {e}"))?;
+        let (manifest, ca_pem, view) = fresh_view(&bundle)?;
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        if !report.conforms {
+            return Err(anyhow!("fixture manifest outside the profile"));
+        }
+        std::fs::write(dir.join("manifest.c2pa"), &manifest)?;
+        std::fs::write(dir.join("view.json"), pretty(&view)?)?;
+        std::fs::write(dir.join("report.json"), pretty(&report)?)?;
+        Ok(())
+    }
+
+    /// Every way the committed fixture in `dir` differs from what this build
+    /// produces; empty when it is current.
+    pub fn check_fixture(dir: &Path) -> Result<Vec<String>> {
+        let read =
+            |name: &str| std::fs::read(dir.join(name)).map_err(|e| anyhow!("read {name}: {e}"));
+        let bundle = read("bundle.json")?;
+        let mut problems = Vec::new();
+        let (_, ca_pem, view) = fresh_view(&bundle)?;
+        let committed_view = read("view.json")?;
+        if pretty(&view)? != committed_view {
+            problems.push("view.json: a freshly signed manifest reads differently".to_string());
+        }
+        let manifest = read("manifest.c2pa")?;
+        let committed = inspect(&manifest, &bundle, Some(&ca_pem))?;
+        if pretty(&committed)? != committed_view {
+            problems.push("manifest.c2pa: does not read to view.json".to_string());
+        }
+        let report = check_manifest(&manifest, &bundle, Some(&ca_pem))?;
+        if !report.conforms {
+            problems.push(format!(
+                "manifest.c2pa: outside the profile: {}",
+                report.failures().join("; ")
+            ));
+        }
+        if pretty(&report)? != read("report.json")? {
+            problems.push("report.json: not the checker's report on manifest.c2pa".to_string());
+        }
+        Ok(problems)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::c2pa_export::{
+        credentials_from_seed, profile_definition, sign_definition, sign_export_sidecar, AuthMode,
+        C2paCredentials, DeclaredRedaction, ProfileInputs, RedactionReason,
+    };
+
+    const SEED: &str = "devkey:test:c2pa-0123456789abcdef0123456789abcdef";
+    const OTHER_SEED: &str = "devkey:test:c2pa-fedcba9876543210fedcba9876543210";
+    const BUNDLE: &[u8] = br#"{"artifact":{"batches":[]},"operator_note":"[redacted]"}"#;
+
+    fn h(tag: &str) -> [u8; 32] {
+        Sha256::digest(tag.as_bytes()).into()
+    }
+
+    fn inputs() -> ProfileInputs {
+        ProfileInputs {
+            receipt_entry_hash: h("receipt"),
+            artifact_hash: h("artifact"),
+            auth_mode: AuthMode::SelfExport,
+            ruleset_id: "ruleset:test".to_string(),
+            ruleset_hash: h("ruleset"),
+            kernel_version: "0.0.0-test".to_string(),
+            redactions: vec![DeclaredRedaction {
+                reason: RedactionReason::PiiPresent,
+                region: vec![serde_json::json!({
+                    "type": "identified",
+                    "item": { "identifier": "json-pointer", "value": "/operator_note" }
+                })],
+            }],
+        }
+    }
+
+    fn creds() -> C2paCredentials {
+        credentials_from_seed(SEED).expect("credentials")
+    }
+
+    fn ctx() -> CheckContext {
+        CheckContext {
+            bundle_sha256: Sha256::digest(BUNDLE).into(),
+            anchored: true,
+        }
+    }
+
+    /// A conforms view: the profile writer's output, read anchored.
+    fn good_view() -> ProfileView {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).expect("sign");
+        inspect(&manifest, BUNDLE, Some(&c.ca_cert_pem)).expect("inspect")
+    }
+
+    /// Sign the profile definition after `alter` changed it, with no
+    /// profile check, and check the result anchored.
+    fn signed_variant(
+        alter: impl FnOnce(&mut Value, &mut Vec<(String, Value)>),
+        hard_bindings: usize,
+    ) -> Result<ProfileReport> {
+        let c = creds();
+        let (mut def, mut extra) = profile_definition(BUNDLE, &c, &inputs())?;
+        alter(&mut def, &mut extra);
+        let manifest = sign_definition(BUNDLE, &c, def, &extra, hard_bindings)?;
+        check_manifest(&manifest, BUNDLE, Some(&c.ca_cert_pem))
+    }
+
+    fn failed(view: &ProfileView) -> Vec<String> {
+        check_view(view, &ctx())
+            .failed_names()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[track_caller]
+    fn assert_only(report: &ProfileReport, name: &str) {
+        assert_eq!(
+            report.failed_names(),
+            vec![name],
+            "{:#?}",
+            report.failures()
+        );
+        assert!(!report.conforms);
+    }
+
+    #[track_caller]
+    fn assert_view_only(view: &ProfileView, name: &str) {
+        assert_only(&check_view(view, &ctx()), name);
+    }
+
+    fn add_assertion(view: &mut ProfileView, label: &str, data: Value) {
+        view.assertion_store.insert(label.to_string(), data);
+        view.assertion_refs.push(label.to_string());
+    }
+
+    fn actions_mut(view: &mut ProfileView) -> &mut Vec<Value> {
+        view.assertion_store
+            .get_mut("c2pa.actions.v2")
+            .unwrap()
+            .get_mut("actions")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+    }
+
+    // ── Positive ───────────────────────────────────────────────────────────
+
+    #[test]
+    fn writer_output_passes_every_rule_anchored() {
+        let view = good_view();
+        let report = check_view(&view, &ctx());
+        assert!(report.conforms, "{:#?}", report.failures());
+        assert_eq!(report.rules.len(), RULES.len());
+        for (rule, (n, name, _)) in report.rules.iter().zip(RULES) {
+            assert_eq!((rule.number, rule.name.as_str()), (n, name));
+            assert_eq!(rule.verdict, Verdict::Pass, "{name}: {}", rule.detail);
+        }
+        assert_eq!(view.validation_state, "Trusted");
+        assert!(view
+            .assertion_store
+            .contains_key(WITNESS_ASSERTION_LABEL_V2));
+        // The declared redaction survived the crate's encoding.
+        assert_eq!(report.rules[18].detail, "1 redaction(s), each typed");
+    }
+
+    #[test]
+    fn unanchored_check_reports_not_anchored_not_failure() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, None).unwrap();
+        assert!(report.conforms, "{:#?}", report.failures());
+        assert!(!report.anchored);
+        assert_eq!(report.rules[5].verdict, Verdict::NotAnchored);
+    }
+
+    #[test]
+    fn a_hash_only_ingredient_is_inside_the_profile() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.ingredient.v3",
+            serde_json::json!({
+                "relationship": "parentOf",
+                "claimSignature": {
+                    "url": "self#jumbf=/c2pa/urn:c2pa:sealed/c2pa.signature",
+                    "hash": format!("b64'{}'", b64(&h("sealed original"))),
+                }
+            }),
+        );
+        assert!(failed(&view).is_empty(), "{:?}", failed(&view));
+    }
+
+    #[test]
+    fn bucket_aligned_date_times_pass_and_precise_ones_do_not() {
+        assert_eq!(precise_datetime("2026-12-26T13:00:00Z"), None);
+        assert_eq!(precise_datetime("2026-12-26T13:10"), None);
+        assert!(precise_datetime("2026-12-26T13:05:00Z").is_some());
+        assert!(precise_datetime("2026-12-26T13:00:07Z").is_some());
+        assert!(precise_datetime("2026-12-26T13:00:00.5Z").is_some());
+        assert_eq!(precise_datetime("no date here"), None);
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n =
+                chunk.iter().fold(0u32, |acc, &b| (acc << 8) | b as u32) << (8 * (3 - chunk.len()));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    // ── One negative per rule ─────────────────────────────────────────────
+
+    #[test]
+    fn rule_01_a_second_manifest_in_the_store() {
+        let mut view = good_view();
+        view.manifest_count = 2;
+        assert_view_only(&view, "single_manifest");
+    }
+
+    #[test]
+    fn rule_02_a_v1_claim() {
+        let mut view = good_view();
+        view.claim_version = 1;
+        assert_view_only(&view, "claim_v2");
+    }
+
+    #[test]
+    fn rule_03_a_tampered_bundle_fails_validation() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let mut tampered = BUNDLE.to_vec();
+        tampered[3] ^= 1;
+        match check_manifest(&manifest, &tampered, Some(&c.ca_cert_pem)) {
+            Ok(report) => assert!(
+                report.failed_names().contains(&"signature_valid"),
+                "{:#?}",
+                report.failures()
+            ),
+            Err(e) => assert!(e.to_string().contains("unreadable"), "{e}"),
+        }
+        let mut view = good_view();
+        view.failure_codes
+            .push("claimSignature.mismatch".to_string());
+        assert_view_only(&view, "signature_valid");
+    }
+
+    #[test]
+    fn rule_04_a_non_ed25519_signature() {
+        let mut view = good_view();
+        view.signature_alg = Some("Es256".to_string());
+        assert_view_only(&view, "device_chain");
+        let mut view = good_view();
+        view.cert_chain.reverse();
+        assert!(failed(&view).contains(&"device_chain".to_string()));
+    }
+
+    #[test]
+    fn rule_05_a_device_ca_binding_that_does_not_verify() {
+        let mut view = good_view();
+        let w = view
+            .assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap();
+        let sig = w["device_ca_binding"].as_str().unwrap().to_string();
+        let flipped = if sig.starts_with('0') { "1" } else { "0" }.to_string() + &sig[1..];
+        w["device_ca_binding"] = Value::String(flipped);
+        assert_view_only(&view, "device_ca_binding");
+    }
+
+    #[test]
+    fn rule_06_a_wrong_anchor_is_not_trusted() {
+        let c = creds();
+        let manifest = sign_export_sidecar(BUNDLE, &c, &inputs()).unwrap();
+        let wrong = credentials_from_seed(OTHER_SEED).unwrap();
+        let report = check_manifest(&manifest, BUNDLE, Some(&wrong.ca_cert_pem)).unwrap();
+        assert_only(&report, "anchor_trusted");
+    }
+
+    #[test]
+    fn rule_07_an_extra_generator_field() {
+        let mut view = good_view();
+        view.claim_generator_info["operator"] = Value::String("someone".into());
+        assert_view_only(&view, "fixed_generator");
+    }
+
+    #[test]
+    fn rule_08_a_caller_title() {
+        let report = signed_variant(
+            |def, _| def["title"] = Value::String("export-case-1234.json".into()),
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "fixed_title");
+    }
+
+    #[test]
+    fn rule_09_a_random_instance_id() {
+        let mut view = good_view();
+        view.instance_id = "xmp.iid:00000000-0000-4000-8000-000000000000".to_string();
+        assert_view_only(&view, "instance_id_derived");
+    }
+
+    #[test]
+    fn rule_10_a_second_hard_binding() {
+        // Signed for real: the crate writes the second as c2pa.hash.data__1.
+        let report = signed_variant(|_, _| {}, 2).unwrap();
+        assert!(report.failed_names().contains(&"single_hard_binding"));
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.hash.boxes",
+            serde_json::json!({ "boxes": [] }),
+        );
+        assert_view_only(&view, "single_hard_binding");
+    }
+
+    #[test]
+    fn rule_11_a_hard_binding_with_exclusions() {
+        let mut view = good_view();
+        view.assertion_store.get_mut("c2pa.hash.data").unwrap()["exclusions"] =
+            serde_json::json!([{ "start": 0, "length": 4 }]);
+        assert_view_only(&view, "whole_file_binding");
+    }
+
+    #[test]
+    fn rule_12_an_exif_gps_assertion() {
+        let report = signed_variant(
+            |_, extra| {
+                extra.push((
+                    "stds.exif".to_string(),
+                    serde_json::json!({ "exif:GPSLatitude": "39,21.102N" }),
+                ))
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "no_metadata");
+    }
+
+    #[test]
+    fn rule_13_a_thumbnail() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.thumbnail.claim",
+            serde_json::json!({ "format": "image/png" }),
+        );
+        assert_view_only(&view, "no_thumbnail");
+    }
+
+    #[test]
+    fn rule_14_a_soft_binding() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.soft-binding",
+            serde_json::json!({ "alg": "com.example.watermark", "blocks": [] }),
+        );
+        assert_view_only(&view, "no_soft_binding");
+    }
+
+    #[test]
+    fn rule_15_a_countersignature_time() {
+        let mut view = good_view();
+        view.signature_time = Some("2026-12-26T13:00:00+00:00".to_string());
+        assert_view_only(&view, "countersignature_absent");
+    }
+
+    #[test]
+    fn rule_16_an_assertion_outside_the_profile() {
+        let report = signed_variant(
+            |_, extra| {
+                extra.push((
+                    "org.example.extra".to_string(),
+                    serde_json::json!({ "note": "anything" }),
+                ))
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "closed_assertion_set");
+    }
+
+    #[test]
+    fn rule_17_a_wrong_ruleset_hash() {
+        let report = signed_variant(
+            |def, _| {
+                def["assertions"][0]["data"]["actions"][0]["parameters"][RULESET_HASH_PARAM] =
+                    Value::String(hex::encode(h("another ruleset")));
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "created_with_ruleset");
+    }
+
+    #[test]
+    fn rule_18_an_action_outside_the_profile() {
+        let mut view = good_view();
+        actions_mut(&mut view).push(serde_json::json!({ "action": "c2pa.edited" }));
+        assert_view_only(&view, "closed_actions");
+    }
+
+    #[test]
+    fn rule_19_a_redaction_without_a_type() {
+        let mut view = good_view();
+        actions_mut(&mut view)[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("reason");
+        assert_view_only(&view, "redaction_typed");
+        let mut view = good_view();
+        actions_mut(&mut view)[1]["reason"] = Value::String("because".into());
+        assert_view_only(&view, "redaction_typed");
+    }
+
+    #[test]
+    fn rule_20_a_redaction_without_an_admitted_region_map() {
+        let mut view = good_view();
+        actions_mut(&mut view)[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("changes");
+        assert_view_only(&view, "redaction_region_map");
+        let mut view = good_view();
+        actions_mut(&mut view)[1]["changes"][0]["region"][0]["type"] =
+            Value::String("temporal".into());
+        assert_view_only(&view, "redaction_region_map");
+    }
+
+    #[test]
+    fn rule_21_a_precise_time() {
+        let report = signed_variant(
+            |def, _| {
+                def["assertions"][0]["data"]["actions"][0]["when"] =
+                    Value::String("2026-12-26T13:05:07Z".into());
+            },
+            1,
+        )
+        .unwrap();
+        assert_only(&report, "no_precise_time");
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["ruleset_id"] = Value::String("ruleset seen 2026-12-26T13:05:07Z".into());
+        assert_view_only(&view, "no_precise_time");
+    }
+
+    #[test]
+    fn rule_22_a_malformed_witness_binding() {
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["profile"] = Value::String("securacv-c2pa-witness-profile:v0".into());
+        assert_view_only(&view, "witness_binding_v2");
+        // An unknown field stops the strict parse; the rules that read the
+        // binding say so too.
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["face_id"] = Value::String("x".into());
+        assert!(failed(&view).contains(&"witness_binding_v2".to_string()));
+    }
+
+    #[test]
+    fn a_later_profile_is_named_and_not_checked() {
+        let mut view = good_view();
+        view.assertion_store
+            .get_mut(WITNESS_ASSERTION_LABEL_V2)
+            .unwrap()["profile"] = Value::String("securacv-c2pa-witness-profile:v2".into());
+        let report = check_view(&view, &ctx());
+        assert!(!report.conforms);
+        assert!(report.rules.is_empty());
+        assert_eq!(
+            report.newer_profile.as_deref(),
+            Some("securacv-c2pa-witness-profile:v2")
+        );
+        assert!(report.failures()[0].contains("newer than this build"));
+    }
+
+    #[test]
+    fn rule_23_an_ingredient_carrying_more_than_its_hash() {
+        let mut view = good_view();
+        add_assertion(
+            &mut view,
+            "c2pa.ingredient.v3",
+            serde_json::json!({
+                "relationship": "parentOf",
+                "dc:title": "front door original",
+                "thumbnail": { "url": "self#jumbf=c2pa.assertions/c2pa.thumbnail.ingredient" },
+                "claimSignature": {
+                    "url": "self#jumbf=/c2pa/urn:c2pa:sealed/c2pa.signature",
+                    "hash": format!("b64'{}'", b64(&h("sealed original"))),
+                }
+            }),
+        );
+        assert_view_only(&view, "ingredient_by_hash_only");
+    }
+}
