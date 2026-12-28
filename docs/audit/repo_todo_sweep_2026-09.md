@@ -4071,20 +4071,6 @@ so — see D2 below.)
   the viewer together, which changes what verifies. From code and a probe of
   the built binary. Found by #2016's kernel audit.
 
-- [ ] **A142 [code] The demo's own verify and the documented verify commands
-  fail on its database.** `cargo run --bin demo` keys `demo_witness.db` with
-  SQLCipher from its built-in seed (`devkey:demo:0000000000000000000000`) and
-  writes no seed file beside it, so its own `verify_demo` (`src/bin/demo.rs`)
-  opens the database with no key, prints "verify: FAIL" and exits 1 ("file is
-  not a database"), and so do the `log_verify --db demo_witness.db` and
-  `export_verify --db demo_witness.db --bundle demo_out/export_bundle.json`
-  that `README.md`, `docs/demo.md` and `docs/operator_guide.md`'s tamper demo
-  run next. With `DEVICE_KEY_SEED` set to the demo seed both run, and the
-  newline tamper is refused. Write `demo_witness.ed25519.seed` at 0600 beside
-  the database (or open its own verify with the key), then check the three
-  docs' commands against it. From running the demo and both verifiers. Found
-  by the `export_verify` label fix (#2016).
-
 - [ ] **A143 [decision] The hub roll-call's displaced-pin bound is a cost a
   broker peer can pay.** Since #2016 the roll-call (`src/fleet_peers.rs`)
   keeps a displaced Canary's pin, verified length, state mark and sticky
@@ -5514,14 +5500,22 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   reads in `tests/kernel_hardening.rs`, `tests/export_events_authorized.rs`,
   `tests/court_export.rs`, `tests/handoff_sidecar_cli.rs` and others, about
   150 clock reads across `src/` and `tests/`. A run whose two reads fall on
-  either side of a boundary fails. Seen once, at 02:00:00 UTC on 2026-11-21,
-  in `handoff::tests::sidecar_is_canonical_without_trailing_newline`; it
-  passed on rerun. The pure-Rust ML-DSA signer #1991 moved to is slower in a
-  debug build, which lengthens the window in `rust.yml`'s "Test with PQC
-  features" step. The fix that holds is a clock the tests can set (one seam
-  the kernel reads the time through), not a retry; a smaller one is a test
-  helper that takes the bucket only while enough of it is left. From a test
-  run. Found by #1991.
+  either side of a boundary fails. Seen twice: at 02:00:00 UTC on 2026-11-21,
+  in `handoff::tests::sidecar_is_canonical_without_trailing_newline`, and at
+  14:20:00 UTC on 2026-12-26, in
+  `the_drill_records_the_unseal_and_verifies_its_sidecar`
+  (`tests/handoff_sidecar_cli.rs`, the "Test (api-tls)" step of #2110's
+  run); each passed on rerun. The pure-Rust ML-DSA signer #1991 moved to is
+  slower in a debug build, which lengthens the window in `rust.yml`'s "Test
+  with PQC features" step. The second sighting was the product and not only
+  a test: `break_glass drill` and the demo each minted a token and spent it
+  later. Both are fixed (the drill rehearses once more when the window moved
+  under a failed rehearsal, the demo mints each token where it is spent), so
+  that test no longer fails this way. The tests' own reads remain. The fix
+  that holds is a clock the tests can set (one seam the kernel reads the
+  time through), not a retry; a smaller one is a test helper that takes the
+  bucket only while enough of it is left. From two test runs. Found by
+  #1991.
 
 - [ ] **CI30 [decision] The Rust workflows build on whatever stable the
   runner image carries.** `rust.yml` and its siblings install no toolchain,

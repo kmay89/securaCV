@@ -120,10 +120,15 @@ signed and chained. Write the overlap into the ceremony record and the CPS
 - **Every `break_glass`, `log_verify`, `export_verify`, and `court_export`
   command here runs with `--ui plain`** so stage markers are plain lines
   rather than a spinner, and the transcript can be captured with
-  `2>&1 | tee`. The markers are `==> <stage>` on entry and
-  `✔ <stage> (<elapsed>)` on exit — the elapsed time differs run to run, so
-  compare transcripts line by line with that suffix ignored, never byte for
-  byte. `log_anchor` and `break_glass_serve` have no `--ui` flag.
+  `2>&1 | tee`. The markers are `==> <stage>` on entry and, on exit,
+  `✔ <stage> (<elapsed>)` for a stage that did what its name says or
+  `✖ <stage> failed (<elapsed>)` for one that did not (an error, a refusal,
+  a verification that came back broken). A stage that failed never closes
+  with the check mark. The exit status is still read: a command can exit
+  non-zero after every stage closed as done (`log_verify --strict` on
+  warnings does). The elapsed time differs run to run, so compare
+  transcripts line by line with that suffix ignored, never byte for byte.
+  `log_anchor` and `break_glass_serve` have no `--ui` flag.
 
 ## 3. Pre-ceremony checklist
 
