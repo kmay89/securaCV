@@ -697,11 +697,14 @@ fn a_veto_after_redemption_is_recorded_and_changes_nothing() -> Result<()> {
     wait_for_bucket_headroom();
     let policy = policy_with_epoch(600);
     let mut kernel = kernel_with(&policy)?;
-    let (token, hash, _) = grant_due_now(&mut kernel, &policy)?;
+    let (token, hash, receipt) = grant_due_now(&mut kernel, &policy)?;
     kernel.redeem_token_durably(&token)?;
     let veto = Veto::signed(TrusteeId::new("bob"), hash, &bob());
     let (_, after) = kernel.record_veto(&veto)?;
     assert!(after, "the token was already spent");
+    // The decrypt's own gate runs after redemption: a veto that landed in
+    // between must not strand the spent token.
+    crate::custody_gate(&kernel.conn, &receipt, &hash, TimeBucket::now(600)?)?;
     let counts = walk(&kernel, &policy)?;
     assert_eq!((counts.redeemed, counts.vetoed), (1, 1));
     Ok(())

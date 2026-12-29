@@ -5387,11 +5387,27 @@ pub fn break_glass_veto_for_grant(conn: &Connection, grant: &[u8; 32]) -> Result
     })
 }
 
+/// The `Vetoed` row that names `grant` and was recorded before it was
+/// redeemed, by its entry hash. A veto recorded with `after_redemption: true`
+/// changes nothing (docs/design/custody_epoch.md), so the unseal gate reads
+/// only this one: a veto that lands between `redeem_token_durably()` and the
+/// decrypt's own receipt lookup must not strand a token already spent.
+fn break_glass_binding_veto_for_grant(
+    conn: &Connection,
+    grant: &[u8; 32],
+) -> Result<Option<[u8; 32]>> {
+    break_glass_find_entry(conn, |r| {
+        r.veto_record()
+            .is_some_and(|(vetoed, _, _, after)| &vetoed == grant && !after)
+    })
+}
+
 /// The custody-epoch half of the unseal gate, for a `Granted` receipt whose
 /// chain hash is `grant_hash`, against the kernel clock's `now_bucket`
 /// (spec/quorum_unseal_v2.md §3.5; docs/design/custody_epoch.md):
 ///
-/// - a vetoed grant is refused, whenever the veto was recorded;
+/// - a grant vetoed before it was redeemed is refused; a veto recorded after
+///   redemption (`after_redemption: true`) changes nothing here either;
 /// - a delayed grant is refused while `now_bucket.start_epoch_s <
 ///   not_before_s`. `not_before_s` is a bucket boundary and `now_bucket` is
 ///   the floor of the clock to a bucket of the same size, so the comparison
@@ -5405,7 +5421,7 @@ pub fn custody_gate(
     grant_hash: &[u8; 32],
     now_bucket: TimeBucket,
 ) -> Result<()> {
-    if let Some(veto_hash) = break_glass_veto_for_grant(conn, grant_hash)? {
+    if let Some(veto_hash) = break_glass_binding_veto_for_grant(conn, grant_hash)? {
         return Err(anyhow!(
             "break-glass grant {} was vetoed by a trustee (veto record {}) — its token is \
              refused for good; a new unseal needs a new request and fresh approvals",
