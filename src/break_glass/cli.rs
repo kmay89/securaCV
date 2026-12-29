@@ -201,13 +201,15 @@ enum Command {
         /// the signed unseal record and named only in the handoff sidecar).
         #[command(flatten)]
         recipient: crate::handoff::RecipientArgs,
-        /// Also write `<envelope>.png`: the released frame (tightly packed
-        /// RGB24, as the vault sealed it) as a lossless PNG carrying a
-        /// device-signed C2PA frame manifest bound to this unseal's signed
-        /// record (profile v1 revision 2; docs/design/c2pa_export.md §2.9).
-        /// The vault stores no frame size, so --frame-width and
-        /// --frame-height name it; they are checked before the token is
-        /// spent, and the file's length is checked against them after.
+        /// Also write `<envelope>.png`: the released bytes, read as a
+        /// tightly packed RGB24 frame of the size you name, as a lossless
+        /// PNG carrying a device-signed C2PA frame manifest that names this
+        /// unseal's signed record by its hash (profile v1 revision 2;
+        /// docs/design/c2pa_export.md §2.9). The vault stores no frame size
+        /// and no pixel format, so --frame-width and --frame-height name the
+        /// size. Before the token is spent they are held to what the
+        /// renderer takes and to the number of bytes the envelope holds; the
+        /// released file's length is held to them again after.
         #[cfg(feature = "c2pa-media")]
         #[arg(long, requires_all = ["frame_width", "frame_height"])]
         c2pa_png: bool,
@@ -773,7 +775,7 @@ pub fn run() -> Result<()> {
             #[cfg(not(feature = "c2pa-media"))]
             let frame: Option<FramePng> = None;
             let stage = ui.stage("Unseal envelope");
-            stage.end(cmd_unseal(
+            let frame_job = stage.end(cmd_unseal(
                 &envelope,
                 &token,
                 &db,
@@ -783,7 +785,18 @@ pub fn run() -> Result<()> {
                 &output_dir,
                 &recipient,
                 frame,
-            ))
+            ))?;
+            // The release is done and its stage has closed as done. The PNG
+            // is a step of its own, so one that fails does not read as an
+            // unseal that failed.
+            #[cfg(feature = "c2pa-media")]
+            if let Some(job) = frame_job {
+                let stage = ui.stage("Write frame PNG");
+                print!("{}", stage.end(job.write())?);
+            }
+            #[cfg(not(feature = "c2pa-media"))]
+            let _ = frame_job;
+            Ok(())
         }
         Command::Policy { command } => match command {
             PolicyCommand::Set {
@@ -3659,18 +3672,58 @@ struct FramePng {
     height: u32,
 }
 
+/// What a finished release leaves `--c2pa-png` to do: render the released
+/// cleartext and write the PNG. Without the `c2pa-media` feature it is never
+/// constructed.
+#[cfg_attr(not(feature = "c2pa-media"), allow(dead_code))]
+struct FrameJob<'a> {
+    out: crate::handoff::UnsealOutput,
+    png_path: std::path::PathBuf,
+    frame: FramePng,
+    frame_len: usize,
+    device_key_seed: &'a str,
+    ruleset_id: &'a str,
+    ruleset_hash: [u8; 32],
+}
+
+#[cfg(feature = "c2pa-media")]
+impl FrameJob<'_> {
+    /// Write the PNG and hand back the line to print. A failure here leaves
+    /// the release as it is, and says so.
+    fn write(&self) -> Result<String> {
+        write_frame_png(
+            &self.out,
+            &self.png_path,
+            self.frame,
+            self.frame_len,
+            self.device_key_seed,
+            self.ruleset_id,
+            self.ruleset_hash,
+        )
+        .map_err(|e| {
+            anyhow!(
+                "--c2pa-png: {e}. The unseal itself stands (the cleartext, its handoff sidecar \
+                 and the signed unseal record are written above); no PNG was written."
+            )
+        })
+    }
+}
+
+/// `break_glass unseal`: redeem the token, release the cleartext with its
+/// signed record and sidecar, and print the success lines. With
+/// `--c2pa-png`, hands back what is left to render.
 #[allow(clippy::too_many_arguments)]
-fn cmd_unseal(
+fn cmd_unseal<'a>(
     envelope: &str,
     token_path: &str,
     db_path: &str,
-    device_key_seed: &str,
-    ruleset_id: &str,
+    device_key_seed: &'a str,
+    ruleset_id: &'a str,
     vault_path: &str,
     output_dir: &str,
     recipient: &crate::handoff::RecipientArgs,
     frame: Option<FramePng>,
-) -> Result<()> {
+) -> Result<Option<FrameJob<'a>>> {
     // A frame size the renderer would refuse spends nothing.
     #[cfg(feature = "c2pa-media")]
     let frame_len = frame
@@ -3725,6 +3778,29 @@ fn cmd_unseal(
         crypto_mode,
         key_material: crate::VaultKeyMaterial::from_env(),
     })?;
+    // The vault stores no frame size, so a mistyped one would otherwise show
+    // only after the release: the token spent, and no PNG. The number of
+    // plaintext bytes an envelope holds is read with no token and nothing
+    // decrypted, so the declared size is held to it here, with nothing spent.
+    #[cfg(feature = "c2pa-media")]
+    if let (Some(f), Some(len)) = (frame, frame_len) {
+        let sealed = vault
+            .sealed_plaintext_len(envelope, ruleset_hash)
+            .map_err(|e| {
+                anyhow!(
+                    "--c2pa-png: the envelope could not be read to check the frame size ({e}); \
+                     nothing was recorded and the token is not spent"
+                )
+            })?;
+        if sealed != len {
+            return Err(anyhow!(
+                "--c2pa-png: the envelope holds {sealed} bytes, not the {len} of a {}x{} RGB24 \
+                 frame; nothing was recorded and the token is not spent",
+                f.width,
+                f.height
+            ));
+        }
+    }
     let verifying_key = kernel.device_verifying_key();
     let granted_entry_hash = token.receipt_entry_hash();
     // Burn-first (durable anti-replay): the token file just re-parsed as
@@ -3759,33 +3835,26 @@ fn cmd_unseal(
     stale.discard();
     print!("{}", unseal_success_lines(&out));
     #[cfg(feature = "c2pa-media")]
-    if let (Some(f), Some(len)) = (frame, frame_len) {
-        let png_path = output_dir_path.join(format!("{}.png", sanitized));
-        let line = write_frame_png(
-            &out,
-            &png_path,
-            f,
-            len,
+    if let (Some(frame), Some(frame_len)) = (frame, frame_len) {
+        return Ok(Some(FrameJob {
+            out,
+            png_path: output_dir_path.join(format!("{}.png", sanitized)),
+            frame,
+            frame_len,
             device_key_seed,
             ruleset_id,
             ruleset_hash,
-        )
-        .map_err(|e| {
-            anyhow!(
-                "--c2pa-png: {e}. The unseal itself stands (the cleartext, its handoff sidecar \
-                 and the signed unseal record are written above); no PNG was written."
-            )
-        })?;
-        print!("{line}");
+        }));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// `--c2pa-png`, after a release: read back the cleartext the release wrote,
 /// hold it to the SHA-256 the release recorded and to the declared size,
-/// render it with a frame manifest bound to the `Unsealed` row, and write
-/// the PNG (0600, atomic). Returns the line to print. The bytes come from
-/// the authorized release's own output; no new path to raw frames exists.
+/// render it with a frame manifest whose binding names the `Unsealed` row
+/// by its entry hash, and write the PNG (0600, atomic). Returns the line to
+/// print. The bytes come from the authorized release's own output; no new
+/// path to raw frames exists.
 #[cfg(feature = "c2pa-media")]
 fn write_frame_png(
     out: &crate::handoff::UnsealOutput,
@@ -3829,8 +3898,9 @@ fn write_frame_png(
     )?;
     crate::break_glass::backend::write_restricted(png_path, &png)?;
     Ok(format!(
-        "  c2pa frame:       {} ({}x{}, mode 0600; a device-signed C2PA manifest bound to the \
-         unseal record; check with c2pa_profile check --png)\n",
+        "  c2pa frame:       {} ({}x{}, mode 0600; its device-signed C2PA manifest names the \
+         unseal record above by hash; c2pa_profile check --png holds the file to the profile \
+         and does not read the ledger)\n",
         png_path.display(),
         frame.width,
         frame.height
@@ -5690,5 +5760,57 @@ mod tests {
             TRUSTEE_PASSPHRASE_NOTE,
             "  (a wrapped key's passphrase is read from the terminal, or from --passphrase-fd N)"
         );
+    }
+
+    /// The PNG step runs once the release is done. When it fails, its error
+    /// says the unseal stands, and no PNG is left. (`cmd_unseal` holds the
+    /// declared size to the envelope before the token is spent, so from the
+    /// command line a size that does not fit is refused earlier; this is
+    /// the step's own answer to a release that is not what was declared.)
+    #[cfg(feature = "c2pa-media")]
+    #[test]
+    fn a_frame_png_that_cannot_be_rendered_says_the_unseal_stands() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = FrameJob {
+            out: crate::handoff::UnsealOutput {
+                raw_path: dir.path().join("e.raw"),
+                sidecar_path: dir.path().join("e.raw.securacv-handoff.json"),
+                file_sha256: [0u8; 32],
+                bytes: 3600,
+                unsealed_entry_hash: [1u8; 32],
+                plaintext_commitment: [2u8; 32],
+                recipient_named: false,
+            },
+            png_path: dir.path().join("e.png"),
+            frame: FramePng {
+                width: 41,
+                height: 30,
+            },
+            frame_len: 3690,
+            device_key_seed: "devkey:test:c2pa-frame-job-0123456789abcdef",
+            ruleset_id: "ruleset:test",
+            ruleset_hash: [3u8; 32],
+        };
+        let err = job.write().unwrap_err().to_string();
+        assert!(
+            err.starts_with(
+                "--c2pa-png: the envelope holds 3600 bytes, not the 3690 of a 41x30 RGB24 \
+                 frame. The unseal itself stands ("
+            ),
+            "{err}"
+        );
+        assert!(err.ends_with("no PNG was written."), "{err}");
+        // The declared size fits, and the released file is not there to read.
+        let job = FrameJob {
+            frame: FramePng {
+                width: 40,
+                height: 30,
+            },
+            frame_len: 3600,
+            ..job
+        };
+        let err = job.write().unwrap_err().to_string();
+        assert!(err.contains(". The unseal itself stands ("), "{err}");
+        assert!(!dir.path().join("e.png").exists());
     }
 }

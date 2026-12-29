@@ -285,6 +285,16 @@ and writes nothing (`docs/handoff_sidecars.md` names every message). Anchor
 the disclosure record afterwards (`log_anchor … --subject
 break_glass_receipt_head`), not the media digest.
 
+A file at `<output-dir>/<envelope>.png` is read as the frame PNG of an
+earlier unseal and follows the sidecar's rule, in every build: moved aside
+before the burn, restored if nothing is released, deleted once a new release
+succeeds. A directory at that path refuses the unseal with nothing recorded.
+With `--c2pa-png` (Cargo feature `c2pa-media`) the declared frame size is
+held, before the burn, to the number of bytes the envelope holds, and the
+PNG is written after the release as a step of its own: a failure there
+leaves the release standing and says so
+([`c2pa_witness_profile_v1.md`](c2pa_witness_profile_v1.md) §13).
+
 **Upgrade order.** `Unsealed` is a new receipt variant: a reader built before
 it fails on such a row, and a `witnessd` of that era boots into safe mode.
 Upgrade `witnessd`, `break_glass`, `log_verify`, `envelope_verify`,

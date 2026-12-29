@@ -39,7 +39,7 @@
       "clause": "generator: manifest profile",
       "clause_verified": false,
       "requirement": "A generator's manifests follow a stated profile.",
-      "mechanism": "The witness-manifest profile v1: export sidecars follow 24 numbered rules and disclosed frames 29 (revision 2), the writer checks its own output, and the c2pa_profile checker refuses a manifest whose signed content, as the C2PA reader reports it, is outside them (compiled under the c2pa-export feature).",
+      "mechanism": "The witness-manifest profile v1: export sidecars follow 24 numbered rules and disclosed frames 29 (revision 2), the writer checks its own output, and the c2pa_profile checker refuses a manifest whose signed content, as the C2PA reader reports it, is outside them (compiled under the c2pa-export feature; the frame kind under c2pa-media).",
       "status": "structural",
       "evidence": [
         {
@@ -57,7 +57,7 @@
           "path": "spec/c2pa_witness_profile_v1.md"
         }
       ],
-      "limits": "The profile is our own and the C2PA text was not fetched. One stock validator, c2patool, reads the fixture in a scheduled job that is never required (row stock-validator-interop); its record is confirmed from a c2patool 0.29.1 run. Its tests run under --features c2pa-export."
+      "limits": "The profile is our own and the C2PA text was not fetched. One stock validator, c2patool, reads the fixture in a scheduled job that is never required (row stock-validator-interop). The checker reads less than the profile promises in places the spec lists (What the checker does not read; audit backlog A162). Its tests run under --features c2pa-export."
     },
     {
       "id": "stock-validator-interop",
@@ -125,7 +125,7 @@
       "clause": "generator: media assets",
       "clause_verified": false,
       "requirement": "Media assets carry their own manifests.",
-      "mechanism": "break_glass unseal --c2pa-png renders a frame the vault released under a quorum to a lossless PNG with an embedded C2PA manifest, signed under the device-derived certificate and bound to the unseal's device-signed record by a manifest-less parent ingredient; the frame kind of the witness-manifest profile (revision 2, rules 25 to 29) is checked by the writer and by c2pa_profile check --png (compiled under the c2pa-media feature).",
+      "mechanism": "break_glass unseal --c2pa-png renders a frame the vault released under a quorum to a lossless PNG with an embedded C2PA manifest, signed under the device-derived certificate; its witness binding and its manifest-less parent ingredient name the unseal's device-signed record by hash; the frame kind of the witness-manifest profile (revision 2, rules 25 to 29) is checked by the writer and by c2pa_profile check --png (compiled under the c2pa-media feature).",
       "status": "structural",
       "evidence": [
         {
@@ -147,7 +147,7 @@
           "path": "docs/design/c2pa_export.md"
         }
       ],
-      "limits": "Single frames as PNG, from break_glass unseal only; no clip or JPEG carries a manifest. The parent is named by a derived instance id, not by claim-signature hash (the c2pa crate 0.92 cannot write that for a manifest-less ingredient). No stock validator has read a frame manifest. Its tests run under --features c2pa-media."
+      "limits": "Single frames as PNG, from break_glass unseal only; no clip or JPEG. The parent is named by a derived instance id, not by claim-signature hash (the c2pa crate 0.92 cannot write that for a manifest-less ingredient). The checker reads the PNG alone, not the ledger; the frame size is the operator's declaration. No stock validator has read a frame manifest. Tests run under --features c2pa-media."
     },
     {
       "id": "typed-redactions",

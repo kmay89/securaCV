@@ -201,6 +201,8 @@ This mirrors `redemption_of` (core.rs).
 
 **Stale-sidecar rule.** Before anything is burned or exported, the emitter moves an existing `<path>.securacv-handoff.json` aside (a hidden `.<name>.stale-<rand>` in the same directory; `NotFound` is fine), then proves a sidecar can be created at that path (create `O_EXCL`, remove). If either fails, it refuses with nothing recorded. The moved-aside sidecar is restored on every failure before the new sidecar exists — a spent or wrong token, a wrong seed, a console denial, a failed export — and deleted once the new disclosure succeeds (for an export, once its bundle replaced the old one). An old sidecar is therefore never left beside new bytes, the sidecar path is known to be free and writable before the burn, and an operator mistake on a re-run cannot crypto-shred the earlier disclosure's salts. (As built; the plan removed the old sidecar outright — see "As built" below.)
 
+`break_glass unseal` puts one more path under the same guard, in every build: `<output-dir>/<envelope>.png`, where `--c2pa-png` writes a frame PNG ([`c2pa_export.md`](c2pa_export.md) §2.9). A PNG there was rendered from an earlier disclosure and names it, so it is moved aside before the burn, restored if this run releases nothing, and deleted once this run releases; a directory at that path refuses before the burn. A PNG is therefore never left beside a newer `.raw` and sidecar, whether or not the new run renders one of its own.
+
 **Unseal is sidecar-first and fail-closed.**
 - The plaintext salt exists only in this process. A `.raw` without its sidecar would be a pairing that can never be opened.
 - So the sidecar is written (create-new, 0600) **before** the `.raw`.

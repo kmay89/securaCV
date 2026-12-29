@@ -114,7 +114,8 @@ never echoed in an error, and no salt or recipient name is ever printed.
 `break_glass unseal`:
 
 1. Reads the token and checks its envelope and ruleset; validates the
-   recipient (a bad recipient spends nothing).
+   recipient (a bad recipient spends nothing). With `--c2pa-png`, a frame
+   size the renderer does not take is refused here.
 2. Moves an earlier sidecar at the output path aside (a hidden
    `.<name>.stale-<rand>` beside it), then proves a sidecar can be created
    there (create and remove). The earlier sidecar is restored if anything
@@ -124,6 +125,23 @@ never echoed in an error, and no salt or recipient name is ever printed.
    unseal succeeds. If the move or the probe fails:
    `refusing to unseal: a stale handoff sidecar at <path> could not be moved aside (<e>); nothing was recorded and the token is not spent`, or
    `refusing to unseal: a handoff sidecar cannot be created at <path> (<e>); nothing was recorded and the token is not spent`.
+
+   A file at `<output-dir>/<envelope>.png` gets the same treatment, in
+   every build and with or without `--c2pa-png`. That path is where
+   `--c2pa-png` writes a frame PNG, so a file there is read as the PNG of an
+   earlier unseal: it names that earlier disclosure, and it is moved aside
+   here, restored if this run releases nothing, and **deleted once this run
+   releases**. Do not keep a file of your own at that name. A directory
+   there refuses the unseal:
+   `refusing to unseal: a frame PNG from an earlier unseal at <path> could not be moved aside (<e>); nothing was recorded and the token is not spent`.
+
+   With `--c2pa-png`, the declared size is then held to the envelope: the
+   vault reads how many bytes the envelope holds (from the envelope file,
+   with no token and nothing decrypted), and a size that is not that many
+   bytes is refused:
+   `--c2pa-png: the envelope holds <n> bytes, not the <m> of a <w>x<h> RGB24 frame; nothing was recorded and the token is not spent`.
+   The vault stores no frame size, so two sizes of the same byte count
+   (640 x 480 and 480 x 640) both pass; the PNG shows the one you named.
 3. Burns the token and appends the signed `TokenRedeemed` row (unchanged).
 4. Decrypts into memory.
 5. Appends the device-signed `Unsealed` row (the redemption it completes,
@@ -144,7 +162,22 @@ Unsealed envelope written to <raw>
   recipient:       committed in the signed unseal record; named only in the handoff sidecar
 ```
 
-(`recipient:       none named` when no recipient was given.) Hand over the
+(`recipient:       none named` when no recipient was given.)
+
+With `--c2pa-png` (a build with the `c2pa-media` feature), the release
+closes as its own stage (`Unseal envelope`) and the PNG is written in a
+second one (`Write frame PNG`), which adds one line:
+
+```
+  c2pa frame:       <png> (<w>x<h>, mode 0600; its device-signed C2PA manifest names the unseal record above by hash; c2pa_profile check --png holds the file to the profile and does not read the ledger)
+```
+
+If the PNG cannot be written, the exit is 1 and the message ends `The unseal
+itself stands (the cleartext, its handoff sidecar and the signed unseal
+record are written above); no PNG was written.` The token is spent and the
+release is complete; only the PNG is missing.
+
+Hand over the
 file and its sidecar together. Then anchor the disclosure record, not the
 media digest: `log_anchor … --subject break_glass_receipt_head` right after
 the unseal fixes the `Unsealed` row in time without handing a TSA a

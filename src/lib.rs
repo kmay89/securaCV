@@ -79,6 +79,9 @@ pub mod ots;
 /// The bounded PNG chunk walker a frame checker reads untrusted bytes with.
 #[cfg(any(feature = "c2pa-export", fuzzing))]
 pub mod png_chunks;
+/// The strict read of a frame PNG's `IDAT` data: one zlib stream, exactly the image.
+#[cfg(feature = "c2pa-media")]
+pub mod png_idat;
 #[cfg(feature = "alert-relay")]
 pub mod relay;
 pub mod storage;
