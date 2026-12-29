@@ -47,6 +47,107 @@
   setting an epoch. An older build fails its re-derivation of the policy
   and request hash, and never passes silently.
 
+### A disclosed frame's image data is held to exactly the image, four profile rules refuse what they let through, and a frame size the envelope does not hold is refused before the token is spent
+
+- **Why (the review of #2125).** The frame code merged on 2026-12-28. A
+  review of it found four places where the checker passed what the profile
+  means to refuse, one way to spend a trustee-approved token on a typing
+  mistake, and sentences that said more than the code does. No release has
+  carried the profile, so the rules were tightened in place, with no new
+  identifier and no revision number spent; spec §11 now says so, and says
+  that from the first release on this is not done that way again. Every
+  manifest the writer produces checks as before, both export fixtures
+  check to byte-identical reports, and the frame fixture's report changed
+  in the wording of two pass details and in no verdict.
+- **Rule 25 reads the image data.** The PNG decoder the checker uses stops
+  once it has the image. A signed frame with bytes after the end of its
+  zlib stream, a further `IDAT` chunk, a row past the last or a wrong
+  Adler-32 decoded to the same pixels and passed every rule, with those
+  bytes under the hard binding. Rule 25 now inflates the joined `IDAT`
+  data a second time (`src/png_idat.rs`, through a fixed 64 KiB buffer it
+  does not keep, stopping at the first byte past the expected length) and
+  fails unless it is one zlib stream that ends on the last `IDAT` byte,
+  carries its data's Adler-32 and inflates to exactly the image. The
+  stream's encoding (level, blocks, filters, chunk cuts) is still the
+  writer's; the spec lists that as a limit. A frame over the checker's
+  size limit now fails rule 25 as well as rule 28, its image data unread.
+- **Rule 29's verdict is the checker's own.** The view marked an opened
+  reference `=claim` when its hash equaled the claim's and otherwise left
+  the hash as the manifest wrote it, so the rule compared against text a
+  manifest could write. The view now carries `=claim` or `!=claim`, never
+  the manifest's value, and the reference must hold exactly a `url` and a
+  `hash`.
+- **Rules 11 and 18 hold their assertions closed, for both kinds.** The
+  hard binding may hold `alg`, `name`, `hash`, the crate's `pad` and
+  `pad2` (zero bytes only) and, in a frame, its one exclusion with exactly
+  `start` and `length`; any other key fails rule 11. The actions assertion
+  may hold `actions` and nothing beside it (`allActionsIncluded`,
+  `templates`, `softwareAgents` and `metadata` included); any other key
+  fails rule 18. How many zero padding bytes there are is not held.
+- **A report that was not checked names its own kind's revision.** A
+  manifest naming a newer profile is reported, not judged; that report
+  said revision 2 for an export. It now says 1 for an export and 2 for a
+  frame, as a checked report does.
+- **`break_glass unseal --c2pa-png`: a wrong size no longer costs a
+  ceremony.** The vault stores no frame size, and a size whose byte count
+  was not the envelope's was noticed only after the release: the token
+  spent, the cleartext written, no PNG. The declared size is now held,
+  before the token is spent, to the number of bytes the envelope holds
+  (`Vault::sealed_plaintext_len`: the stored ciphertext's length, read
+  with no token and nothing decrypted): `--c2pa-png: the envelope holds
+  <n> bytes, not the <m> of a <w>x<h> RGB24 frame; nothing was recorded
+  and the token is not spent`. Two sizes of one area still both pass.
+- **The PNG is a stage of its own.** `Unseal envelope` closes as done when
+  the release is complete, and the PNG is written under `Write frame PNG`.
+  A PNG that cannot be written no longer prints `✖ Unseal envelope
+  failed` above an unseal that stands. The line it prints on success now
+  says what is true of it: the manifest names the unseal record by hash,
+  and `c2pa_profile check --png` holds the file to the profile and does
+  not read the ledger.
+- **A file at `<envelope>.png` goes with its disclosure, in every build.**
+  This was the behavior and is now written down and tested in a default
+  build (`docs/handoff_sidecars.md`, `spec/break_glass.md`): a file at
+  that path is read as an earlier unseal's frame PNG, moved aside before
+  the burn, restored if nothing is released and deleted once a new release
+  succeeds; a directory there refuses the unseal with the token unspent.
+- **Dependencies.** `miniz_oxide` 0.8 becomes a direct dependency of
+  `c2pa-media` for the strict read. It was already compiled under
+  `c2pa-export`, and the lock gains no package. The documents said `png`
+  was "already compiled through `image`": it was in the lock, not in the
+  build. A `c2pa-media` build compiles `png` and `fdeflate`, which a
+  `c2pa-export` build does not; a default build compiles none of the
+  three.
+- **What the documents now say.** The spec states the image-data rule,
+  the padding and key sets, and four limits it did not: `check --png` does
+  not show that the unseal record exists; an image has more than one
+  conforming encoding; the number of padding bytes is not held; and in a
+  frame the unsigned bytes of the claim signature are covered by neither
+  the signature nor the hard binding (a new test pins that). Corrected:
+  the size limit is checked before the pixel buffer is allocated, not
+  "before anything"; the frame is the released bytes read as RGB24, which
+  the vault does not know; a second manifest chunk is refused outright,
+  not failed by a rule.
+- **Tests.** The strict read has fourteen unit tests that need no C2PA
+  code, among them every cut of one stream into chunks, a deflate bomb,
+  and a stream its inflater takes and the `png` decoder refuses. Signed
+  under the device chain: four image-data negatives that fail rule 25
+  alone, the same stream in more chunks conforming, an
+  `allActionsIncluded` actions assertion failing rule 18 alone, and the
+  unsigned-bytes limit for a frame. On a constructed header: a size over
+  the checker's limit is a rule 25 problem, not a pass. On the committed
+  views: the hard binding's and the reference's key sets, padding, the
+  verdict marker.
+  `tests/c2pa_media.rs`: a size the envelope does not hold is refused, the
+  earlier PNG is kept, and the same token then renders; both stage lines
+  on success. `tests/handoff_sidecar_cli.rs`: the `<envelope>.png` rule in
+  a default build. `src/vault/mod.rs`: the length read spends nothing and
+  refuses what an unseal would.
+- **Backlog.** Opened: A168 (no tool holds a frame to its unseal record,
+  and a frame whose PNG step failed cannot be rendered again), A169 (the
+  size and pixel format are the operator's word; sealing them is a vault
+  format decision), A170 (one image, many encodings; the strict read has
+  no fuzz target). Updated: A161, A162, A164, A166, CI40.
+
 ### `break_glass unseal --c2pa-png` writes a frame released under a quorum as a lossless PNG carrying a device-signed C2PA manifest bound to the unseal's signed record; the profile gains the disclosed-frame kind, rules 25 to 29
 
 - **What it is (item 6 CC4; profile v1 revision 2).** With the new
@@ -58,8 +159,9 @@
   The PNG is rendered from the file the authorized release wrote, held to
   the SHA-256 the release recorded; no new path to raw frames exists and
   `RawFrame` gained nothing. The vault stores no frame size, so the size is
-  named, checked before the token is spent, and checked against the file
-  after; on a mismatch the unseal stands and no PNG is written.
+  named and checked before the token is spent, and the released file is
+  checked against it again after (the entry above has what "checked"
+  became).
 - **What the manifest binds.** The witness binding names the `Unsealed` row
   (its entry hash as `receipt_entry_hash`, its salted plaintext commitment
   as `artifact_hash`, `auth_mode` `break_glass`); one manifest-less
@@ -88,7 +190,8 @@
 - **The checker.** `c2pa_profile check --png --manifest F.png` (or a PNG
   given with no `--bundle`, by its magic bytes) reads the PNG through a new
   bounded chunk walker (`src/png_chunks.rs`) before the C2PA reader runs,
-  and decodes the pixels under a size limit set before allocation. A frame
+  and decodes the pixels under a size limit checked before the pixel buffer
+  is allocated. A frame
   takes the CC3 token on its claim signature; a detached token is refused.
 - **Fuzzing.** Two new targets, `png_chunk_walk` and
   `frame_png_structure`, with seeds; `cargo test` replays the seeds through
@@ -97,10 +200,11 @@
   `spec/fixtures/c2pa_witness_profile_v1_frame/`, renders a synthetic
   48 x 32 test pattern and pins its view and report. Tests use synthetic
   patterns only, with keys derived at run time: a frame conforms; a
-  metadata chunk, a second manifest chunk, an ingredient carrying a
+  metadata chunk, an ingredient carrying a
   manifest, a parent from another unseal record, tampered pixels, a
   declared hash or size that is not the PNG's, and an export's first action
-  each fail their rules; `tests/c2pa_media.rs` runs the unseal end to end
+  each fail their rules, and a second manifest chunk is refused outright;
+  `tests/c2pa_media.rs` runs the unseal end to end
   behind a real 1-of-1 approval; a time-stamped frame is checked against a
   local TSA. New `rust.yml` steps run them under `c2pa-media`. The CC1 and
   CC3 fixtures and the interop record are byte-identical. The compliance

@@ -208,6 +208,14 @@ fn unseal_writes_a_conforming_frame_png() -> Result<()> {
         "{stdout}"
     );
     assert!(stdout.contains("  c2pa frame:       "), "{stdout}");
+    // Two stages, each closed as done: the release, then the PNG.
+    let stderr = text(&out.stderr);
+    let released = stderr.find("\u{2714} Unseal envelope (");
+    let written = stderr.find("\u{2714} Write frame PNG (");
+    assert!(
+        released.is_some() && written.is_some() && released < written,
+        "{stderr}"
+    );
 
     let raw = std::fs::read(out_dir.join(format!("{ENVELOPE}.raw")))?;
     assert_eq!(raw, test_pattern(W, H));
@@ -297,16 +305,18 @@ fn unseal_writes_a_conforming_frame_png() -> Result<()> {
     Ok(())
 }
 
-/// A frame size the envelope does not hold: the unseal stands (cleartext,
-/// sidecar, signed record), no PNG is written, and the exit says why. A PNG
-/// an earlier unseal left at that path names the earlier disclosure, so the
-/// new release removes it rather than leave it beside the new sidecar.
+/// A frame size the envelope does not hold (a mistyped width) is refused
+/// while the token is unspent: the message gives both byte counts, nothing
+/// is released, a PNG an earlier unseal left stays, and the same token then
+/// unseals with the right size. The earlier PNG names the earlier
+/// disclosure, so that release replaces it.
 #[test]
-fn a_wrong_frame_size_writes_no_png_and_says_the_unseal_stands() -> Result<()> {
+fn a_frame_size_the_envelope_does_not_hold_is_refused_before_the_burn() -> Result<()> {
     let site = site()?;
     let out_dir = site.dir.path().join("out");
     std::fs::create_dir_all(&out_dir)?;
-    std::fs::write(out_dir.join(format!("{ENVELOPE}.png")), b"an earlier frame")?;
+    let png = out_dir.join(format!("{ENVELOPE}.png"));
+    std::fs::write(&png, b"an earlier frame")?;
     let out = unseal(
         &site,
         &out_dir,
@@ -314,9 +324,33 @@ fn a_wrong_frame_size_writes_no_png_and_says_the_unseal_stands() -> Result<()> {
     );
     assert!(!out.status.success());
     let err = text(&out.stderr);
-    assert!(err.contains("The unseal itself stands"), "{err}");
-    assert!(out_dir.join(format!("{ENVELOPE}.raw")).exists());
-    assert!(!out_dir.join(format!("{ENVELOPE}.png")).exists());
+    assert!(
+        err.contains(
+            "--c2pa-png: the envelope holds 3600 bytes, not the 3690 of a 41x30 RGB24 frame; \
+             nothing was recorded and the token is not spent"
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("The unseal itself stands"), "{err}");
+    assert!(err.contains("\u{2716} Unseal envelope failed ("), "{err}");
+    assert!(!err.contains("Write frame PNG"), "{err}");
+    assert!(!out_dir.join(format!("{ENVELOPE}.raw")).exists());
+    assert_eq!(std::fs::read(&png)?, b"an earlier frame");
+
+    let w = W.to_string();
+    let h = H.to_string();
+    let again = unseal(
+        &site,
+        &out_dir,
+        &["--c2pa-png", "--frame-width", &w, "--frame-height", &h],
+    );
+    assert!(again.status.success(), "{}", text(&again.stderr));
+    assert_eq!(
+        std::fs::read(out_dir.join(format!("{ENVELOPE}.raw")))?,
+        test_pattern(W, H)
+    );
+    let (dw, dh, _) = c2pa_media::decode_png_rgb24(&std::fs::read(&png)?)?;
+    assert_eq!((dw, dh), (W, H));
     Ok(())
 }
 

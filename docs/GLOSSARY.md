@@ -357,7 +357,8 @@ binding over the whole bundle, `c2pa.created` bound to the `ruleset_hash`,
 typed declared redactions, the `org.securacv.witness_v2` assertion, a
 derived (never random) instance id, and a device CA the witness chain's own
 key vouches for; no EXIF or GPS, no thumbnails, no soft bindings, no
-precise times. Profile v1 has 24 numbered rules, checked by `c2pa_profile`
+precise times. Profile v1 holds an export sidecar to 24 numbered rules,
+checked by `c2pa_profile`
 behind the off-by-default `c2pa-export` feature; revision 1 admits one
 optional RFC 3161 time stamp beside the signed content (on the claim
 signature, or detached over the sidecar bytes), checked by rule 24 against
@@ -380,8 +381,10 @@ trustee-approved token redeemed, the envelope decrypted, a device-signed
 embedded C2PA manifest: the profile's frame kind. Its manifest names the
 `Unsealed` record as its receipt, opens a manifest-less *parent* ingredient
 named from that record (the sealed original), and declares the SHA-256 of
-the pixels; the PNG holds no metadata chunk. `c2pa_profile check --png`
-checks one. No stock validator has read one yet.
+the pixels; the PNG holds no metadata chunk, and its image data is held to
+exactly the image. `c2pa_profile check --png` holds one to the profile from
+the PNG alone: it does not read the ledger, so it does not show that the
+record exists. No stock validator has read one yet.
 → [`spec/c2pa_witness_profile_v1.md`](../spec/c2pa_witness_profile_v1.md) §13,
 [design](design/c2pa_export.md) §2.9
 

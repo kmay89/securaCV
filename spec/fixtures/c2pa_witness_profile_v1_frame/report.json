@@ -153,7 +153,7 @@
       "number": 25,
       "name": "frame_png_well_formed",
       "verdict": "pass",
-      "detail": "IHDR, caBX, IDAT, IEND; CRCs intact; 8-bit RGB"
+      "detail": "IHDR, caBX, IDAT, IEND; CRCs intact; 8-bit RGB; the IDAT data exactly the image"
     },
     {
       "number": 26,
@@ -177,7 +177,7 @@
       "number": 29,
       "name": "frame_parent_bound",
       "verdict": "pass",
-      "detail": "parent named from the unseal record, opened by the first action"
+      "detail": "parent id derived from the binding's receipt_entry_hash, opened by the first action"
     }
   ]
 }

@@ -52,7 +52,7 @@ use witness_kernel::png_chunks::PNG_SIGNATURE;
 #[derive(Parser)]
 #[command(
     name = "c2pa_profile",
-    about = "Check a C2PA sidecar against the witness-manifest profile v1"
+    about = "Check a C2PA sidecar, or a disclosed frame's PNG, against the witness-manifest profile v1"
 )]
 struct Args {
     #[command(subcommand)]
