@@ -11,7 +11,7 @@
   "description": "What kind of device-signed receipt row an AuditEvent line was projected from, or that the line is the projection's own alarm. Defined for the SecuraCV SIEM projection (spec/audit_projection_v1.md). The canonical base is a .invalid name nobody controls, not a locator; this is not a validated FHIR artifact.",
   "caseSensitive": true,
   "content": "complete",
-  "count": 14,
+  "count": 15,
   "concept": [
     {
       "code": "break-glass-granted",
@@ -32,6 +32,11 @@
       "code": "break-glass-unsealed",
       "display": "Break-glass unsealed",
       "definition": "A break-glass receipt recording that the device decrypted the envelope a redemption spent the token on."
+    },
+    {
+      "code": "break-glass-vetoed",
+      "display": "Break-glass vetoed",
+      "definition": "A break-glass receipt recording one trustee's signed veto of a granted unseal (custody epoch); the grant's token is refused from then on, and a veto recorded after redemption changes nothing."
     },
     {
       "code": "export-self",

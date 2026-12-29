@@ -204,7 +204,7 @@ fn build_fixture(db: &Path) {
         purpose: None,
         context: None,
         request_bucket: None,
-        custody: None,
+        custody_terms: None,
     };
     let redeemed_hash = kernel.append_break_glass_receipt(&redemption, &[]).unwrap();
     kernel

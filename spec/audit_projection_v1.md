@@ -96,6 +96,7 @@ locator).
 | break-glass `Denied` | `break-glass-denied` | 110113 | — | `4` | the `denial-code` extension (§4.2), requester agent, trustee agents, `case-ref` |
 | `TokenRedeemed` | `break-glass-token-redeemed` | 110113 | 110127 Emergency Override Started | `0` | `entity[1]`: the redeemed grant's entry hash, `description: "redeemed grant"` |
 | `Unsealed` | `break-glass-unsealed` | 110106 Export | 110132 Use of Restricted Function | `0` | `entity[1]`: the redemption's entry hash, `description: "redemption"` |
+| `Vetoed` (custody epoch) | `break-glass-vetoed` | 110113 | — | `0` | `entity[1]`: the vetoed grant's entry hash, `description: "vetoed grant"`; no trustee agent (the row names the vetoing trustee, but a veto is not consent) |
 | export, by `auth_mode` | `export-self`, `export-api`, `export-paired`, `export-break-glass`, `export-unlabeled` (absent) | 110106 | — | `0` | `batch-size`; requester agent and `case-ref` from `context.operator`; `entity[1]` the `authorizing_receipt`, `description: "authorizing grant"` |
 | policy, `bootstrap: true` / `false` | `policy-bootstrap` / `policy-change` | 110113 | 110129 Security Configuration | `0` | `quorum` (`<n>-of-<m>` of the new policy), then `prior-quorum` when there is a previous policy |
 | clock provenance | `clock-provenance` | 110100 Application Activity | — | `0` | `observed-offset-s` and `poll-gap-s` when recorded (whole clamped seconds) |

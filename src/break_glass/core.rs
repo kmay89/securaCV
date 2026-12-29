@@ -1124,14 +1124,14 @@ pub fn verify_custody_terms(
         return Ok(());
     }
     let Some(epoch) = &policy.custody_epoch else {
-        if receipt.custody.is_some() {
+        if receipt.custody_terms.is_some() {
             return Err(anyhow!(
                 "Granted receipt carries custody-epoch terms its policy era does not define"
             ));
         }
         return Ok(());
     };
-    let Some(terms) = &receipt.custody else {
+    let Some(terms) = &receipt.custody_terms else {
         return Err(anyhow!(
             "Granted receipt carries no custody-epoch terms, but its policy era has a \
              cooling-off — a grant under that policy is delayed or emergency, never neither"
@@ -1324,7 +1324,7 @@ pub struct BreakGlassReceipt {
     /// `Granted` or `Denied` receipt whose request carried a schedule, absent
     /// on every other row and on every receipt written before the epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custody: Option<CustodyTerms>,
+    pub custody_terms: Option<CustodyTerms>,
 }
 
 fn zero_policy_commitment() -> [u8; 32] {
@@ -1403,7 +1403,7 @@ impl BreakGlassReceipt {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         })
     }
 
@@ -1446,7 +1446,7 @@ impl BreakGlassReceipt {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         })
     }
 
@@ -1491,7 +1491,7 @@ impl BreakGlassReceipt {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         })
     }
 
@@ -1500,7 +1500,7 @@ impl BreakGlassReceipt {
     /// bucket (the pre-epoch rule, and the emergency profile's). The width
     /// never changes; under a cooling-off the window moves, it does not widen.
     pub fn redemption_bucket(&self) -> TimeBucket {
-        match self.custody.as_ref().map(|c| c.schedule) {
+        match self.custody_terms.as_ref().map(|c| c.schedule) {
             Some(UnsealSchedule::Delayed { not_before_s }) => TimeBucket {
                 start_epoch_s: not_before_s,
                 size_s: self.time_bucket.size_s,
@@ -1511,7 +1511,7 @@ impl BreakGlassReceipt {
 
     /// The custody-epoch `not_before` (epoch seconds) of a delayed grant.
     pub fn not_before_s(&self) -> Option<u64> {
-        match self.custody.as_ref().map(|c| c.schedule) {
+        match self.custody_terms.as_ref().map(|c| c.schedule) {
             Some(UnsealSchedule::Delayed { not_before_s }) => Some(not_before_s),
             _ => None,
         }
@@ -1520,7 +1520,7 @@ impl BreakGlassReceipt {
     /// Whether this receipt records the emergency profile.
     pub fn is_emergency(&self) -> bool {
         matches!(
-            self.custody.as_ref().map(|c| c.schedule),
+            self.custody_terms.as_ref().map(|c| c.schedule),
             Some(UnsealSchedule::Emergency { .. })
         )
     }
@@ -1584,7 +1584,9 @@ impl BreakGlassReceipt {
     pub fn verify_context_binding(&self) -> Result<bool> {
         let (purpose, bucket) = match (&self.purpose, self.request_bucket) {
             (Some(purpose), Some(bucket)) => (purpose, bucket),
-            (None, None) if self.context.is_none() && self.custody.is_none() => return Ok(false),
+            (None, None) if self.context.is_none() && self.custody_terms.is_none() => {
+                return Ok(false)
+            }
             _ => {
                 return Err(anyhow!(
                     "receipt records a partial request context — purpose, operator context, \
@@ -1602,7 +1604,7 @@ impl BreakGlassReceipt {
             bucket,
             self.context.clone(),
         );
-        request.schedule = self.custody.as_ref().map(|terms| terms.schedule);
+        request.schedule = self.custody_terms.as_ref().map(|terms| terms.schedule);
         if request.request_hash() != self.request_hash {
             return Err(anyhow!(
                 "recorded request context does not re-derive the receipt's request hash — \
@@ -1627,7 +1629,7 @@ impl BreakGlassReceipt {
             display_safe(&self.vault_envelope_id)
         ));
         match &self.outcome {
-            BreakGlassOutcome::Granted => match self.custody.as_ref().map(|c| c.schedule) {
+            BreakGlassOutcome::Granted => match self.custody_terms.as_ref().map(|c| c.schedule) {
                 Some(UnsealSchedule::Emergency { threshold }) => out.push_str(&format!(
                     "  Outcome: GRANTED UNDER THE EMERGENCY PROFILE at {} — no cooling-off; \
                      the policy's higher emergency threshold ({} distinct trustee consents) \
@@ -1693,7 +1695,7 @@ impl BreakGlassReceipt {
                 }
             )),
         }
-        if let Some(terms) = &self.custody {
+        if let Some(terms) = &self.custody_terms {
             if !terms.notify_trustees.is_empty() {
                 let names: Vec<String> = terms
                     .notify_trustees
@@ -2021,7 +2023,7 @@ impl BreakGlass {
                 purpose: Some(request.purpose.clone()),
                 context: request.context.clone(),
                 request_bucket: Some(request.time_bucket),
-                custody: custody_terms_for(policy, request),
+                custody_terms: custody_terms_for(policy, request),
             };
             (Err(anyhow!(reason)), receipt)
         };
@@ -2131,7 +2133,7 @@ impl BreakGlass {
             purpose: Some(request.purpose.clone()),
             context: request.context.clone(),
             request_bucket: Some(request.time_bucket),
-            custody: custody_terms_for(policy, request),
+            custody_terms: custody_terms_for(policy, request),
         };
         let redemption_bucket = receipt.redemption_bucket();
 
@@ -2417,7 +2419,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         };
 
         let json = serde_json::to_string(&receipt).unwrap();
@@ -3195,7 +3197,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         };
         assert!(verify_trustee_attribution(&policy, &honest, &approvals).is_ok());
 
@@ -3438,7 +3440,7 @@ mod tests {
             purpose: Some(long_purpose.clone()),
             context: None,
             request_bucket: Some(bucket),
-            custody: None,
+            custody_terms: None,
         };
         assert!(receipt.verify_context_binding().unwrap());
         // ...while the same strings are refused at admission today.
@@ -3469,7 +3471,7 @@ mod tests {
                 requester_key: None,
             }),
             request_bucket: Some(test_bucket()),
-            custody: None,
+            custody_terms: None,
         };
         let rendered = receipt.render_human();
         // Line-based: the forged text survives as TEXT inside its own field's

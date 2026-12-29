@@ -4136,7 +4136,7 @@ fn granted_lines(receipt: &crate::BreakGlassReceipt, token: &BreakGlassToken) ->
             bucket_window(&expires_bucket)
         ));
     }
-    if let Some(terms) = &receipt.custody {
+    if let Some(terms) = &receipt.custody_terms {
         if !terms.notify_trustees.is_empty() {
             lines.push(format!(
                 "Notify:      {:?} — every trustee, signer or not. This device sends nothing: \
@@ -4160,7 +4160,7 @@ fn custody_followup_lines(
     receipt_entry_hash: &[u8; 32],
     db_path: &str,
 ) -> Vec<String> {
-    if receipt.custody.is_none() {
+    if receipt.custody_terms.is_none() {
         return Vec::new();
     }
     let mut lines = vec![format!("Grant hash:  {}", hex32(receipt_entry_hash))];
@@ -4314,7 +4314,7 @@ fn cmd_pending(db_path: &str, key_source: DbKeySource) -> Result<()> {
         println!("  state:      {}", state);
         println!("  not before: {}", utc_string(window.start_epoch_s));
         println!("  window:     {}", bucket_window(&window));
-        if let Some(terms) = &grant.custody {
+        if let Some(terms) = &grant.custody_terms {
             println!(
                 "  notify:     {} (all trustees; the device sends nothing — deliver over each \
                  one's precommitted channel)",
@@ -4803,7 +4803,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         };
         let token = BreakGlassToken::test_token_with(
             [1u8; 32],

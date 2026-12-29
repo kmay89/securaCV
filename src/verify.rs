@@ -2406,7 +2406,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         };
         assert!(verify_receipt_quorum(&policy, &[], &forged, &[]).is_err());
 
@@ -2480,7 +2480,7 @@ mod tests {
             purpose: Some("incident".to_string()),
             context: Some(context),
             request_bucket: Some(bucket),
-            custody: None,
+            custody_terms: None,
         };
         assert!(
             verify_receipt_quorum(&policy, &[], &honest, std::slice::from_ref(&approval)).is_ok()
@@ -2535,7 +2535,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
-            custody: None,
+            custody_terms: None,
         };
         // history contains only the real current policy's era.
         let history = vec![policy.clone()];

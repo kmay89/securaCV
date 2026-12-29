@@ -303,7 +303,7 @@ theirs), the history capture.
 ### C3 — Unseal (break-glass)
 
 Two profiles: **standard**, and **high-stakes**, which adds the witness, the
-script hash, and a procedural cooling-off.
+script hash, and a cooling-off (in code under a custody-epoch policy, procedural otherwise).
 
 **Roles present.** Requester, operator, at least *n* trustees, witness
 (high-stakes), and the named recipient of the cleartext.
@@ -339,12 +339,23 @@ script hash, and a procedural cooling-off.
    every field before signing (**CODE**). `--request-hash` prints a
    blind-signing warning: any use is an E-entry, and in the high-stakes
    profile an abort (**PROC**).
-4. High-stakes only — cooling-off (**PROC** → §3.5). The spec's `not_before`
-   delay cannot be honored between authorize and unseal today, because
-   approvals expire with their bucket (**CODE**). So the procedural
-   cooling-off happens **before step 1**: announce the intended request to
-   all *m* trustees, wait the declared period, treat any trustee's objection
-   on the channel as a veto, and only then open the request.
+4. High-stakes only — cooling-off. Under a policy with a custody epoch
+   (`policy propose ... --cooling-off 24h`; `docs/design/custody_epoch.md`)
+   the delay is **CODE**: the request binds a not-before into the hash the
+   trustees sign, `authorize` mints a token redeemable only in the
+   not-before bucket, and the gate refuses it earlier. After `authorize`:
+   run `break_glass pending`, notify **all** *m* trustees over the
+   precommitted channels (**PROC** — the device sends nothing), and take the
+   anchor `authorize` prints (**PROC**). Any one trustee may stop the unseal
+   with `break_glass veto`, which the operator records with `break_glass
+   record-veto` (**CODE**; a veto file not recorded binds nothing, so
+   recording every veto received is **PROC**). Then unseal in the not-before
+   bucket. The emergency profile (`request --emergency`) needs the policy's
+   higher threshold and skips the delay under a distinct label (**CODE**).
+   Without an epoch the cooling-off stays procedural and happens **before
+   step 1**: announce the intended request to all *m* trustees, wait the
+   declared period, treat any trustee's objection on the channel as a veto,
+   and only then open the request.
 5. Operator authorizes from the file, which reproduces the consented hash
    exactly:
    ```sh
@@ -426,7 +437,8 @@ securely delete it — it is sensitive and useless once consumed.
 | Receipt for every attempt, granted or denied | **CODE** |
 | Truthful trustee attribution in the record | **CODE** |
 | Precommitted channels | **PROC** → §3.3 |
-| Cooling-off, notify-all, veto, emergency profile | **PROC** → §3.5 |
+| Cooling-off, veto, emergency profile | **CODE** under a custody-epoch policy (`docs/design/custody_epoch.md`); **PROC** otherwise |
+| Notify all *m* trustees; anchor the pending grant | **PROC** (the list and the command are printed; nothing is sent) |
 | Handoff sidecars for unseal outputs | **CODE** (`docs/handoff_sidecars.md`) |
 
 ### C4 — Rehearsal
@@ -795,7 +807,8 @@ rotate per bucket automatically.
 | Sanitized transcript export | **PROC** → §3.4 | manual redaction |
 | Precommitted channels | **PROC** → §3.3 | CPS §3.6 |
 | Verification / duress phrases | **PROC** → §3.3 | ceremony record |
-| Cooling-off, notify-all, veto, emergency profile | **PROC** → §3.5 | before-request announcement and wait |
+| Cooling-off, veto, emergency profile | **CODE** with a custody epoch / **PROC** without → §3.5 | `break_glass pending`, `veto`, `record-veto`; without an epoch, the before-request announcement and wait |
+| Notify-all, prompt anchoring of the grant | **PROC** → §3.5 | the notify list on the receipt and in `pending`; the printed `log_anchor` command |
 | Trustee key wrapping | **PROC** + **CODE** tool → §3.7 | `trustee keygen` / `trustee wrap` (TKG1, passphrase from the terminal or `--passphrase-fd`); a plaintext key still signs, with a warning; declared per trustee in the record (the policy cannot check it) |
 | Hardware trustee keys, enrollment attestation | **GAP** → §3.7 | read-back of the fingerprint |
 | Recovery quorum | **GAP** → §2.3 | none — loss of quorum has no in-band recovery |

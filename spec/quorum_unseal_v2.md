@@ -16,7 +16,9 @@ and it upgrades — never replaces — the shipped v1 protocol in
 **Maturity:** ⚪ spec-only, with four exceptions that are implemented and
 normative as of this revision: **quorum-gated policy mutation** (§3.1),
 **WYSIWYS approval** (§3.2), and **human-context fields** (§3.6, break-glass
-path — see its inline annotation) — all documented operationally in
+path — see its inline annotation) and the **custody epoch** (§3.5: the
+`not_before` delay, the single-trustee veto, the emergency profile — see
+its inline annotation) — all documented operationally in
 `break_glass.md` — plus **`court export` for event-export bundles** (§5, see
 its inline annotation) and the per-device anchoring primitives of §4 (typed
 subjects, two-TSA policy). Everything else here is design: treat it as the
@@ -226,6 +228,19 @@ recovery):
 
 ### 3.5 Token semantics and cooling-off
 
+*(Implemented as the opt-in custody epoch — PR M; design
+[`docs/design/custody_epoch.md`](../docs/design/custody_epoch.md), contract
+`break_glass.md` "Custody epoch". Built: the delay as a policy term (24 h
+by default for a policy that opts in; existing policies unchanged), bound
+into the request hash and enforced at the unseal gate in whole 10-minute
+buckets; the signed single-trustee veto as a device-signed row; the
+emergency profile; the notify list on every scheduled receipt and
+`break_glass pending`. Procedural, not code: delivering the notification
+(the device sends nothing) and anchoring the authorization receipt
+(`authorize` prints the `log_anchor` command; nothing runs it). The
+default-on wording below is the target; as built, the epoch is opt-in per
+policy so no existing deployment changes retroactively.)*
+
 - Tokens are **single-use** (durably consumed at the unseal gate —
   implemented) and bucket-bounded as in v1. Redemption is recorded twice,
   burn first: the nonce goes into the unsigned anti-replay table, then a
@@ -392,6 +407,9 @@ carry the owner's **declared** `context.operator`.)*
    upgrades: in part)*.
 3. Merkle tree, checkpoints, fleet witnessing, tlog-policy, `log_review`.
 4. Token delay/veto (§3.5) + trustee-credential hardening (§3.7).
+   *(§3.5 done as the opt-in custody epoch — PR M, see its annotation;
+   notification delivery and prompt anchoring stay procedural. §3.7: TKG1
+   key wrapping done; hardware keys are not.)*
 5. VSS-Shamir threshold wrap with resharing (§2) — the one large build;
    everything before it makes it meaningful (in progress: the core, share
    envelope and KATs — PR S; nothing is wired).

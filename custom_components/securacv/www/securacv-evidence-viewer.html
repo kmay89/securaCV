@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Filled by viewer/build.mjs with the sha256 of every inline script and the style block. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-f0HKqXTfOmetuMa0WGB2Ggkx04qnVn6BqMTQdHLj/7o=' 'sha256-LBAnM3qHWW5ib2SP6Fl9m39wYUoNmGCSVeGD27qC158=' 'sha256-Nwl/xttjiTtjUX50UyhumWrbL4RQZwqAC1YracOmPxo=' 'sha256-KVtIVD3K8WddhbAuMU0qquzzJvYxQp5L5Ppco2BWhTs='; style-src 'sha256-e7ozVxf7MNrR4rizIw9HrBstIeronyYskq+pu2ORdA0='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uv3Ds+r2LjIPBcSGL6xSooslepZpE8TEjMjtVwUjo28=' 'sha256-LBAnM3qHWW5ib2SP6Fl9m39wYUoNmGCSVeGD27qC158=' 'sha256-Nwl/xttjiTtjUX50UyhumWrbL4RQZwqAC1YracOmPxo=' 'sha256-KVtIVD3K8WddhbAuMU0qquzzJvYxQp5L5Ppco2BWhTs='; style-src 'sha256-e7ozVxf7MNrR4rizIw9HrBstIeronyYskq+pu2ORdA0='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Verify a securaCV evidence bundle offline in your browser. No install, no account, no network.">
 <title>securaCV · Evidence Viewer</title>
@@ -1357,7 +1357,7 @@ async function verifyEnvelope(envelope, opts = {}) {
         // Custody epoch (src/break_glass/core.rs BreakGlassReceipt::redemption_bucket):
         // a delayed grant's token redeems in the one bucket starting at its
         // not-before; every other grant's in its own bucket.
-        const sched = receipt.custody && receipt.custody.schedule;
+        const sched = receipt.custody_terms && receipt.custody_terms.schedule;
         const bucket = (sched && sched.profile === 'delayed')
           ? { start_epoch_s: sched.not_before_s, size_s: receipt.time_bucket.size_s }
           : receipt.time_bucket;

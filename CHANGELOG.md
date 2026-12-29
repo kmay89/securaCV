@@ -1,6 +1,52 @@
 # Changelog
 
 ## [Unreleased]
+### The custody epoch: a policy may fix a cooling-off into what the trustees sign, any one trustee may veto with a signed file, and an emergency profile above n skips the wait under its own label
+
+- **What it is (roadmap item 4, spec/quorum_unseal_v2.md §3.5).** A quorum
+  policy may opt in with `break_glass policy propose|set ... --cooling-off
+  24h [--emergency-threshold N]`. Under it, `break_glass request` binds a
+  `not_before` into the request hash the trustees sign (request file
+  `securacv-unlock-request:v3`), `authorize` mints a token redeemable only
+  in the not-before bucket, and every token-honoring path refuses it
+  earlier, against the kernel clock. Design:
+  `docs/design/custody_epoch.md`; contract: `spec/break_glass.md`,
+  "Custody epoch".
+- **The bucket rule.** `not_before_s = request bucket end + delay_s`, always
+  a 10-minute boundary, admitted when `floor(now/600)·600 >= not_before_s`.
+  Coarsening can lengthen the delay by up to one bucket, never shorten it.
+  The token's single redemption bucket moves; it is never widened.
+- **The veto.** `break_glass veto` (TKG1 or a plaintext seed; the
+  passphrase from the terminal or `--passphrase-fd`) signs Ed25519 under
+  `securacv:pwk:break-glass-veto:v1` over the grant's entry hash.
+  `break_glass record-veto` verifies it against that trustee's pinned key
+  and appends a device-signed `Vetoed` row; the token is then refused for
+  good. A veto after redemption is recorded with `after_redemption: true`
+  and changes nothing.
+- **The emergency profile.** `request --emergency` needs the policy's
+  threshold (strictly above n) and skips the delay. The record shows it as
+  `GRANTED UNDER THE EMERGENCY PROFILE`, and the receipts list as
+  `GRANTED-EMERGENCY`.
+- **Notification and anchoring stay procedural.** A scheduled receipt lists
+  every trustee to notify (`custody_terms.notify_trustees`), and `break_glass
+  pending` lists grants in their window. The device sends nothing and
+  claims no delivery. `authorize` prints the `log_anchor` command that
+  fixes the pending grant in time and runs no network call.
+- **The walks.** Every walk (Rust, `envelope_verify`, the browser viewer)
+  checks veto rows V1–V6 as `token_redemption`, and holds a redemption to
+  its grant's redemption bucket. The policy-aware audit also checks the
+  veto signature (V7) and the custody terms as `policy_violation`.
+  `log_verify` and `envelope_verify` report a `vetoed` count, absent while
+  zero. The FHIR audit projection gains the `break-glass-vetoed` kind.
+- **Unchanged.** A policy without an epoch, a request without a schedule
+  and a receipt without terms serialize, hash and commit byte-for-byte as
+  before. No existing grant is delayed retroactively. The in-browser
+  console refuses an epoch policy (`409 custody_epoch_cli_only`).
+- **Upgrade order.** Upgrade every reader (`witnessd`, `break_glass`,
+  `log_verify`, `envelope_verify`, `court_export`, observer hosts) before
+  setting an epoch. An older build fails its re-derivation of the policy
+  and request hash, and never passes silently.
+
 ### `break_glass unseal --c2pa-png` writes a frame released under a quorum as a lossless PNG carrying a device-signed C2PA manifest bound to the unseal's signed record; the profile gains the disclosed-frame kind, rules 25 to 29
 
 - **What it is (item 6 CC4; profile v1 revision 2).** With the new

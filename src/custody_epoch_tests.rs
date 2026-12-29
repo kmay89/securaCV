@@ -348,7 +348,7 @@ fn a_delayed_grant_records_its_terms_and_mints_a_token_for_the_not_before_bucket
     );
     assert_eq!(receipt.not_before_s(), Some(not_before));
     assert_eq!(receipt.redemption_bucket(), token.expires_bucket());
-    let terms = receipt.custody.as_ref().expect("custody terms");
+    let terms = receipt.custody_terms.as_ref().expect("custody terms");
     assert_eq!(terms.version, CUSTODY_TERMS_VERSION);
     // Every trustee is listed to notify — carol did not sign.
     assert_eq!(terms.notify_trustees, policy.trustee_ids());
@@ -404,7 +404,12 @@ fn authorize_denies_a_schedule_that_does_not_fit_the_policy() {
     assert!(result.is_err());
     assert!(matches!(receipt.outcome, BreakGlassOutcome::Denied { .. }));
     // Recorded so the hash still re-derives, but with nobody to notify.
-    assert!(receipt.custody.as_ref().unwrap().notify_trustees.is_empty());
+    assert!(receipt
+        .custody_terms
+        .as_ref()
+        .unwrap()
+        .notify_trustees
+        .is_empty());
 }
 
 #[test]
@@ -447,7 +452,7 @@ fn policies_and_requests_without_an_epoch_grant_exactly_as_before() {
     let given = approvals(&request, &[("alice", alice())]);
     let (result, receipt) = BreakGlass::authorize(&plain, &request, &given, BUCKET);
     assert_eq!(result.unwrap().expires_bucket(), BUCKET);
-    assert!(receipt.custody.is_none());
+    assert!(receipt.custody_terms.is_none());
     assert!(!serde_json::to_string(&receipt).unwrap().contains("custody"));
     crate::break_glass::verify_custody_terms(&plain, &receipt, 1).unwrap();
 }
@@ -528,15 +533,21 @@ fn golden_receipt_bytes_for_a_delayed_grant_and_a_veto() {
         purpose: Some("incident".to_string()),
         context: None,
         request_bucket: Some(BUCKET),
-        custody: custody_terms_for(&policy, &request),
+        custody_terms: custody_terms_for(&policy, &request),
     };
-    let json = serde_json::to_string(&receipt.custody).unwrap();
+    let json = serde_json::to_string(&receipt.custody_terms).unwrap();
     assert_eq!(
         json,
         concat!(
             r#"{"version":1,"schedule":{"profile":"delayed","not_before_s":1794399000},"#,
             r#""notify_trustees":["alice","bob","carol"]}"#
         )
+    );
+    // The field name is frozen too, and it sits last in the receipt.
+    let whole = serde_json::to_string(&receipt).unwrap();
+    assert!(
+        whole.ends_with(&format!(r#","custody_terms":{json}}}"#)),
+        "{whole}"
     );
     let emergency = CustodyTerms {
         version: 1,
@@ -570,7 +581,7 @@ fn golden_receipt_bytes_for_a_delayed_grant_and_a_veto() {
         GOLDEN_VETO_ROW_SHA256
     );
     // A veto row names nobody as approving and records no custody terms.
-    assert!(row.trustees_used.is_empty() && row.custody.is_none());
+    assert!(row.trustees_used.is_empty() && row.custody_terms.is_none());
     let human = row.render_human();
     assert!(human.contains("VETOED"), "{human}");
     assert!(
@@ -747,7 +758,7 @@ fn the_walk_refuses_a_delayed_grant_whose_not_before_was_moved() -> Result<()> {
         purpose: Some("incident".to_string()),
         context: None,
         request_bucket: Some(BUCKET),
-        custody: custody_terms_for(&policy, &early),
+        custody_terms: custody_terms_for(&policy, &early),
     };
     kernel.log_break_glass_receipt(&forged, &given)?;
     let err = walk(&kernel, &policy).unwrap_err();
@@ -780,7 +791,7 @@ fn the_walk_refuses_a_grant_with_no_terms_under_an_epoch_policy() -> Result<()> 
         purpose: Some("incident".to_string()),
         context: None,
         request_bucket: Some(BUCKET),
-        custody: None,
+        custody_terms: None,
     };
     kernel.log_break_glass_receipt(&forged, &given)?;
     let (kind, detail) = failure(&walk(&kernel, &policy).unwrap_err());
@@ -881,7 +892,7 @@ fn the_walk_refuses_a_redemption_stamped_in_the_grant_bucket_of_a_delayed_grant(
         purpose: None,
         context: None,
         request_bucket: None,
-        custody: None,
+        custody_terms: None,
     };
     kernel.append_break_glass_receipt(&row, &[])?;
     let (kind, detail) = failure(&walk(&kernel, &policy).unwrap_err());

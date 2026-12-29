@@ -659,17 +659,20 @@
       "clause": "11.300(d)–(e)",
       "clause_verified": false,
       "requirement": "Safeguards detect and report attempted unauthorized use, and devices that carry identification are tested periodically.",
-      "mechanism": "Grant notice and a single-trustee veto; enrollment attestation.",
+      "mechanism": "Grant notice and a single-trustee veto; enrollment attestation. The veto, the cooling-off and the notify list are built as the opt-in custody epoch (the device sends no notice; delivering it is the operator's); enrollment attestation is not built, so the row stays designed.",
       "status": "designed",
       "evidence": [
         {
           "kind": "design",
           "path": "spec/quorum_unseal_v2.md",
           "anchor": "35-token-semantics-and-cooling-off"
+        },
+        {
+          "kind": "design",
+          "path": "docs/design/custody_epoch.md"
         }
       ],
       "depends_on": [
-        "item4:M",
         "item4:P"
       ]
     }

@@ -782,7 +782,7 @@ async function verifyEnvelope(envelope, opts = {}) {
         // Custody epoch (src/break_glass/core.rs BreakGlassReceipt::redemption_bucket):
         // a delayed grant's token redeems in the one bucket starting at its
         // not-before; every other grant's in its own bucket.
-        const sched = receipt.custody && receipt.custody.schedule;
+        const sched = receipt.custody_terms && receipt.custody_terms.schedule;
         const bucket = (sched && sched.profile === 'delayed')
           ? { start_epoch_s: sched.not_before_s, size_s: receipt.time_bucket.size_s }
           : receipt.time_bucket;
