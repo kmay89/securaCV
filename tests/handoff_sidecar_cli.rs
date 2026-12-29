@@ -378,6 +378,59 @@ fn a_failed_rerun_keeps_the_earlier_unseal_sidecar() -> Result<()> {
     Ok(())
 }
 
+/// A file at `<output-dir>/<envelope>.png` is read as the frame PNG of an
+/// earlier `--c2pa-png` unseal, in every build, this one included: it names
+/// that earlier disclosure. A directory there refuses the unseal while the
+/// token is unspent; a file goes when a new release replaces the disclosure
+/// it was rendered from, and comes back, byte-identical, when a run
+/// releases nothing.
+#[test]
+fn an_earlier_frame_png_goes_with_the_disclosure_it_was_rendered_from() -> Result<()> {
+    let site = site()?;
+    let out = site.dir.path().join("out");
+    let png = out.join("vault-1.png");
+    std::fs::create_dir_all(&png)?;
+    let o = unseal_cmd(&site, &out, &[]);
+    assert!(!o.status.success());
+    let err = text(&o.stderr);
+    assert!(
+        err.contains(&format!(
+            "refusing to unseal: a frame PNG from an earlier unseal at {} could not be moved \
+             aside (",
+            png.display()
+        )) && err.contains("); nothing was recorded and the token is not spent"),
+        "{err}"
+    );
+    assert_eq!(redemption_rows(&site.db)?, 0);
+
+    std::fs::remove_dir_all(&png)?;
+    std::fs::write(&png, b"an earlier frame")?;
+    let o = unseal_cmd(&site, &out, &[]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert!(!png.exists(), "the earlier PNG outlived its disclosure");
+
+    // The token is spent now: a re-run releases nothing and leaves the
+    // output directory as it found it.
+    std::fs::write(&png, b"this release's frame")?;
+    let o = unseal_cmd(&site, &out, &[]);
+    assert!(!o.status.success(), "a spent token unseals nothing");
+    assert_eq!(std::fs::read(&png)?, b"this release's frame");
+    let mut names: Vec<String> = std::fs::read_dir(&out)?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "vault-1.png",
+            "vault-1.raw",
+            "vault-1.raw.securacv-handoff.json"
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn the_drill_records_the_unseal_and_verifies_its_sidecar() {
     let o = bin("break_glass")

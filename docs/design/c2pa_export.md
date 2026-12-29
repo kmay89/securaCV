@@ -381,15 +381,34 @@ tool. It renders what the authorized release already wrote: it reads back
 `<envelope>.raw`, holds it to the SHA-256 the release recorded, and renders
 that. No getter, `Clone` or `AsRef` was added to `RawFrame`; the only way to
 raw bytes is still `RawFrame::export_for_vault` behind a `BreakGlassToken`
-(Invariants I and V). The vault seals tightly packed RGB24 and stores no
-frame size, so `--frame-width` and `--frame-height` name it. They are checked
-before the token is spent (a size the renderer refuses spends nothing), and
-the file's length is checked against them after the release; on a mismatch
-the unseal stands, no PNG is written, and the exit says so.
+(Invariants I and V). The vault seals bytes: it stores no frame size and no
+pixel format. `--c2pa-png` reads the released bytes as tightly packed RGB24,
+and `--frame-width` and `--frame-height` name the size. Both checks on that
+size run before the token is spent: a size the renderer refuses spends
+nothing, and neither does one whose byte count is not the number of bytes
+the envelope holds. The vault reads that number from the envelope file
+(`Vault::sealed_plaintext_len`: the stored ciphertext's length, with no
+token and nothing decrypted), so a mistyped width costs a retry and not a
+trustee ceremony. Two sizes of the same area (640 x 480 and 480 x 640) pass
+both checks; nothing sealed says which is right, and the PNG shows the one
+that was named.
+
+The PNG is written after the release, as a stage of its own (`Write frame
+PNG`, after `Unseal envelope` has closed as done). The released file's
+length and SHA-256 are held again there; a failure leaves the unseal
+standing, writes no PNG, and says so, without reading as an unseal that
+failed. A file already at `<envelope>.png` is taken to be an earlier
+unseal's frame and goes with that disclosure: every unseal, in every build
+and with or without the flag, moves it aside before the burn, restores it
+if nothing is released and deletes it once a new release succeeds (a
+directory there refuses the unseal). `docs/handoff_sidecars.md` has the
+order and every message.
 
 **The renderer** (`src/c2pa_media.rs`, feature `c2pa-media`, which implies
-`c2pa-export`) encodes with the pure-Rust `png` crate, already compiled
-through `image`, so the lock gains no package. The PNG holds `IHDR`, `IDAT`
+`c2pa-export`) encodes with the pure-Rust `png` crate. The lock gains no
+package (`png` and its `fdeflate` were in it through `image`), but a
+`c2pa-media` build compiles those two, which a `c2pa-export` build does
+not. The PNG holds `IHDR`, `IDAT`
 and `IEND`, 8-bit RGB, not interlaced; the bytes are re-walked and anything
 else is dropped before the manifest is embedded. Nothing is computed about
 the content: the pixels are encoded and hashed, never detected, classified
@@ -412,7 +431,15 @@ unseal record, from there to the redemption and the grant, and open the
 commitment with the sidecar's salt to the `.raw` file whose SHA-256 the
 frame assertion declares. Rule 29 holds the ingredient's id to the bound
 `receipt_entry_hash`, so a frame cannot name one unseal in its binding and
-another as its parent.
+another as its parent, and holds the first action's reference to that
+ingredient to exactly a `url` and a `hash`, the hash being the claim's own
+for the same assertion.
+
+That walk is the reader's, and no tool makes it yet. `c2pa_profile check
+--png` reads the PNG alone: it holds the binding to its shape and the
+parent's id to the binding, and does not read the ledger, so it does not
+show that the `Unsealed` row exists or that the commitment opens to these
+pixels (spec §13, "What the frame rules do not show"; backlog A168).
 
 **The action.** `c2pa.created` would say the frame began here; it did not.
 It was captured, sealed, and opened. `c2pa.placed` is for a component
@@ -427,8 +454,9 @@ frame only.
 `format` (`image/png`), `pixel_format` (`rgb24`), `width`, `height` and
 `frame_sha256` (the SHA-256 of the RGB24 pixels, the same bytes as the
 `.raw` file and its handoff sidecar's `file.sha256`). Rule 27 holds it to
-the PNG header; rule 28 decodes the pixels, under a size limit set before
-anything is allocated, and holds their hash to it.
+the PNG header; rule 28 decodes the pixels, under a size limit checked from
+the header before the pixel buffer is allocated, and holds their hash to
+it.
 
 **The instance id** is derived from the `Unsealed` row's entry hash and the
 pixels' SHA-256 (domain `securacv:c2pa:frame-instance-id:v1`), not from the
@@ -457,7 +485,23 @@ input, nothing allocated in proportion to a length field, at most 4096
 chunks). Rule 25 holds the layout (`IHDR`, one `caBX` directly after it,
 `IDAT`..., `IEND`, every CRC, nothing after `IEND`, 8-bit RGB, not
 interlaced); rule 26 refuses any other chunk, which is where a text, time,
-EXIF, color-profile or physical-size chunk would hide. `c2pa_profile check`
+EXIF, color-profile or physical-size chunk would hide.
+
+Rule 25 also reads the image data itself, because the decoder rule 28 uses
+does not. The `png` crate stops once it has the image: it reads the same
+pixels from a file with bytes after the end of the zlib stream, a further
+junk `IDAT` chunk, an extra row or a wrong Adler-32 (`src/png_idat.rs`
+states what was observed, and the frame tests sign one file of each kind
+and see rule 28 pass it). Each is room under the hard binding that no other
+rule reads. So a second, strict pass inflates the joined `IDAT` data with
+`miniz_oxide` (already compiled under `c2pa-export`; now a direct
+dependency of `c2pa-media`) through a fixed 64 KiB buffer it does not keep,
+and rule 25 fails unless the data is one zlib stream that ends on the last
+`IDAT` byte, carries its data's Adler-32 and inflates to exactly `height x
+(1 + 3 x width)` bytes. It stops at the first byte past that length, so a
+deflate bomb costs what the image would. What the pass does not hold is the
+encoding: level, block layout, filters and chunk cuts stay the writer's
+(spec §13; a canonical encoding is backlog A170). `c2pa_profile check`
 takes a PNG with `--png`, or by its magic bytes when no `--bundle` is
 given. The walker and the structure check are fuzz targets
 (`png_chunk_walk`, `frame_png_structure`); their seeds are replayed by
@@ -467,9 +511,28 @@ given. The walker and the structure check are fuzz targets
 synthetic 48 x 32 test pattern (a gradient with a checker overlay, never a
 capture), rendered under the fixture seed. The salts and the signature
 differ on every signing, so it pins the view and the report, not the bytes;
-an action's ingredient reference hash reads as `=claim`, meaning equal to
-the claim's own hashed reference, which the reader validated. The CC1 and
-CC3 fixtures and the interop record did not move.
+an action's ingredient reference hash is replaced in the view by the
+checker's verdict, `=claim` when it equals the hash the claim holds for the
+assertion the reference names (which the reader validated) and `!=claim`
+when it does not, so a manifest cannot write the verdict itself. The CC1
+and CC3 fixtures and the interop record did not move.
+
+**Tightened on 2026-12-29, before any release.** A review of the first
+frame code found four places where the checker passed what the profile
+means to refuse, and they were closed in place (spec §11 says why no
+revision was spent): the image data read above (rule 25); the `=claim`
+verdict, which had been the manifest's own text when it held that string,
+and the opened reference's key set (rule 29); the hard binding's key set
+and its padding, zero bytes only (rule 11, both kinds); and the actions
+assertion's top-level key set (rule 18, both kinds). The last two are held
+on the checker's view. The `c2pa` reader builds that view for a CBOR
+assertion by a generic CBOR-to-JSON conversion, not through its typed
+structs, so a key those types would drop is still there to refuse. That is
+read from the crate's source (`Assertion::as_json_object`), not shown by a
+test: the crate's builder cannot write an unknown key, so the one signed
+negative uses a field it can write (`allActionsIncluded` on the actions
+assertion), and the rest are held on the committed views. Every manifest
+the writer produces checks as before.
 
 **Not yet read by a stock validator.** No stock validator has read a frame
 manifest yet; the interop job (§2.7) still reads the export fixture only.
@@ -496,8 +559,8 @@ c2pa_profile check --manifest export.json.c2pa --bundle export.json \
   --anchor device_ca.pem
 c2pa_profile rules                                   # the 29 rules
 
-# A disclosed frame (feature: c2pa-media): the unseal also writes a PNG with
-# an embedded manifest bound to its signed unseal record (§2.9)
+# A disclosed frame (feature: c2pa-media): the unseal also writes a PNG whose
+# embedded manifest names its signed unseal record by hash (§2.9)
 break_glass unseal --envelope vault-1 --token unseal.token.json \
   --c2pa-png --frame-width 640 --frame-height 480
 # → vault/unsealed/vault-1.raw, .raw.securacv-handoff.json, vault-1.png
@@ -565,9 +628,12 @@ python3 -I scripts/c2pa_interop.py --c2patool c2patool --save <dir>   # the job'
 - **New dependencies**: `c2pa` (Adobe/CAI official SDK, MIT/Apache-2.0) and
   `rcgen` (rustls project, MIT/Apache-2.0) — both maintained, widely
   deployed, and compiled in only under the off-by-default `c2pa-export`
-  feature. No default-build footprint change. `c2pa-media` adds `png`
-  (image-rs, MIT/Apache-2.0) as a direct dependency; it was already in the
-  lock through `image`, so no new package is compiled anywhere.
+  feature. No default-build footprint change. `c2pa-media` adds two direct
+  dependencies, `png` (image-rs, MIT OR Apache-2.0) and `miniz_oxide`
+  (MIT OR Zlib OR Apache-2.0). Neither adds a package to the lock. A
+  `c2pa-media` build compiles two packages a `c2pa-export` build does not,
+  `png` and its `fdeflate`; `miniz_oxide` is already compiled under
+  `c2pa-export`. A default build compiles none of the three.
 - **No new outbound connections by default**: no HTTP feature is compiled
   into `c2pa`, and the crate's own TSA parameter is `None`. The one request
   is `--c2pa-tsa`, opt-in per export, through the kernel's `tsa` client to
@@ -597,11 +663,20 @@ python3 -I scripts/c2pa_interop.py --c2patool c2patool --save <dir>   # the job'
   metadata chunk under the signature fails rule 26 alone, and one injected
   after signing fails the hard binding too; a second manifest chunk is
   refused; an ingredient carrying a manifest fails rules 1, 23 and 29; a
-  parent not named from the unseal record fails rule 29; tampered pixels
+  parent whose id is not derived from the binding's `receipt_entry_hash`
+  fails rule 29; tampered pixels
   fail the hard binding and rule 28; a declared hash or size that is not
   the PNG's fails rule 28 or 27; an export's first action or a self-export
   binding on a frame fails; the chunk walker's bounds over every truncation;
   `break_glass unseal --c2pa-png` end to end behind a real 1-of-1 approval
-  (`tests/c2pa_media.rs`), including a wrong size (the unseal stands, no
-  PNG) and an impossible one (refused before the burn); a time-stamped
-  frame against a local TSA (`tests/c2pa_time_stamp.rs`).
+  (`tests/c2pa_media.rs`), including a size the envelope does not hold and
+  an impossible one (each refused before the burn, the same token then
+  good) and the two stage lines; a time-stamped
+  frame against a local TSA (`tests/c2pa_time_stamp.rs`). Signed under the
+  device chain and held to rule 25 alone: bytes after the zlib stream, a
+  further `IDAT` chunk, a row past the last, a wrong Adler-32 (the same
+  stream cut into more chunks conforms); an actions assertion carrying
+  `allActionsIncluded` fails rule 18 alone. On the committed views: the
+  hard binding's and the opened reference's key sets, non-zero padding, a
+  reference that is not the claim's. The strict image-data pass has its own
+  unit tests (`src/png_idat.rs`), which need no C2PA code.

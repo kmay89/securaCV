@@ -55,9 +55,18 @@ x509-parser = { version = "0.18", default-features = false, optional = true }
 # PNG encode/decode for disclosed frames (feature `c2pa-media`): the image-rs
 # project's pure-Rust codec, already in Cargo.lock as the `image` crate's PNG
 # backend (the same 0.18 release), named directly so a frame build compiles
-# neither `image` nor its JPEG decoder. It writes IHDR, IDAT and IEND unless
-# told otherwise, and the frame writer checks that it did (no metadata chunk).
+# neither `image` nor its JPEG decoder. `image` is optional, so a frame build
+# without it compiles two packages a `c2pa-export` build does not: `png` and
+# its `fdeflate`. It writes IHDR, IDAT and IEND unless told otherwise, and the
+# frame writer checks that it did (no metadata chunk).
 png = { version = "0.18", optional = true }
+# The inflater behind the frame rules' strict read of a PNG's IDAT data
+# (src/png_idat.rs, feature `c2pa-media`): pure Rust, no unsafe code. Already
+# compiled in every `c2pa-export` build (c2pa's own `flate2` and `img-parts`
+# use this release), so naming it adds no package and no feature. The `png`
+# decoder cannot do this job: it stops at the end of the zlib stream and
+# ignores what follows.
+miniz_oxide = { version = "0.8", optional = true }
 # ML-DSA-44 (FIPS 204) for the hybrid log signatures (feature
 # `pqc-signatures`): RustCrypto's pure-Rust implementation. default-features
 # off drops `pkcs8` (keys are stored as raw FIPS 204 encodings, never DER)
@@ -191,7 +200,7 @@ c2pa-export = ["dep:c2pa", "dep:rcgen", "dep:x509-parser"]
 # §2.9): `break_glass unseal --c2pa-png` renders the frame the quorum-approved
 # unseal wrote to a metadata-free PNG carrying a profile-v1 frame manifest
 # (a `caBX` chunk). Adds the pure-Rust `png` codec; no network, no new key.
-c2pa-media = ["c2pa-export", "dep:png"]
+c2pa-media = ["c2pa-export", "dep:png", "dep:miniz_oxide"]
 # The SIEM projection (docs/compliance/SIEM_PROJECTION.md): the read-only
 # `audit_projection` binary reshapes the device-signed receipt ledgers into
 # FHIR R4-shaped AuditEvent NDJSON files the operator ships. Zero new crates,

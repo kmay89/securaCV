@@ -4406,16 +4406,25 @@ so — see D2 below.)
   first a decision on the byte-level layout to hold a manifest to, since
   the `c2pa` crate chooses the padding. Then the pinned test becomes the
   refusal and the spec's sentence goes. From an experiment on the committed
-  fixture. Found by the review of #2112 (2026-12-28).
+  fixture. Found by the review of #2112 (2026-12-28). A second test pins the
+  same for a disclosed frame
+  (`unsigned_pad_bytes_in_a_frames_manifest_chunk_are_not_read_a_stated_limit`,
+  `src/c2pa_media.rs`), where the hard binding does not cover those bytes
+  either: the manifest chunk is its one exclusion.
 
 - [ ] **A162 [code] The profile's closed sets are not closed for every
   field (by reading; none of it tried).** The review of #2112 lists
   signer-written content that no rule reads: claim fields the view does not
   carry (a claim `metadata` block and its `dateTime`, `alg_soft`, an unknown
   claim field); the `c2pa` crate's own `org.contentauth.c2pa_rs` generator
-  key, admitted and set aside without a look at its value; extra keys in
-  `c2pa.actions.v2`, in `c2pa.hash.data`, in a redaction's `changes[0]` and
-  its ranges; an ingredient's `url`. Rule 21 is a scan for eight key names
+  key, admitted and set aside without a look at its value; extra keys in a
+  redaction's `changes[0]` and its ranges; an ingredient's `url`. (The
+  top-level keys of `c2pa.actions.v2` and of `c2pa.hash.data`, and the hard
+  binding's padding, were closed on 2026-12-29, on the checker's view. Open
+  there: the number of zero padding bytes is not held, and no test signs an
+  unknown key, because the `c2pa` builder cannot write one; that the view
+  shows such a key is read from the crate's source.) Rule 21 is a scan for
+  eight key names
   and one date-time form (the spec now says so), so a number or another
   form passes it. Each of these needs the signing key, so none forges
   anything; each is a place a manifest that passes could carry what the
@@ -4460,7 +4469,10 @@ so — see D2 below.)
   takes the receipt hash from the manifest it is checking and never reads
   `report.json`, and no CLI test hands `export_verify` a v2 sidecar that
   fails a rule other than rule 5. From a read, and a mutation run of two
-  rules.
+  rules. Rules 25 to 29 (the frame kind, #2125) have had no such pass. Two
+  helpers were put through one on 2026-12-29, outside the kernel build
+  (rule 11's key set and padding, and the verdict rule 29 reads: eleven
+  changes, all caught); the rules that call them were not.
 
 - [ ] **A165 [code] `export_verify` does not compare a sidecar's
   `auth_mode` and `ruleset_hash` with the receipt.** The witness binding
@@ -4486,7 +4498,9 @@ so — see D2 below.)
   that a trust list URI is shown when anchored, not that it is the one the
   script handed over (the unanchored read, *Valid* with
   `signingCredential.untrusted`, is what holds "trusted only under our
-  anchor"). From the code. Found by the review of #2118 (2026-12-28).
+  anchor"). From the code. Found by the review of #2118 (2026-12-28). The
+  same is open for a disclosed frame: no stock validator has read a manifest
+  embedded in a PNG, and the job has no step that would (#2125).
 
 - [ ] **A167 [decision] An export that asked for a time stamp and got none
   exits 0.** `export_events --c2pa-tsa NAME` writes the sidecar without a
@@ -4500,6 +4514,50 @@ so — see D2 below.)
   reads the unstamped fixture; the stamped one needs a live `c2patool` run to
   record, as A166 says of any new read), and A164's mutation pass has not been
   run over rule 24. From the code. Found by the review of #2121 (2026-12-28).
+
+- [ ] **A168 [code] No tool holds a disclosed frame to its unseal record,
+  and a frame whose PNG step failed cannot be rendered again.**
+  `c2pa_profile check --png` reads the PNG alone: it holds the binding's
+  `receipt_entry_hash` and `artifact_hash` to their shape and the parent's
+  id to the first, and never reads the ledger. So nothing a recipient can
+  run shows that a signed `Unsealed` row with that hash exists, that its
+  commitment opens (with the handoff sidecar's salt) to these pixels, or
+  that the frame's `frame_sha256` is the sidecar's `file.sha256`. Write the
+  verifier: the PNG, the `.raw`'s sidecar and the device key in, the walk
+  out, as `handoff_sidecar verify` does for the file. Second: `break_glass
+  unseal --c2pa-png` writes the PNG after the release, and when that step
+  fails the unseal stands with no PNG; the token is spent, so the only way
+  to a PNG is another trustee ceremony. A command that renders from the
+  released `.raw` and its recorded row (the same inputs the step has) would
+  close that without touching the vault. From the code. Found by the review
+  of #2125 (2026-12-29).
+
+- [ ] **A169 [decision] A disclosed frame's size and pixel format are the
+  operator's word.** The vault seals bytes and stores neither, so
+  `--frame-width` and `--frame-height` name the size at unseal and the bytes
+  are read as RGB24. Since 2026-12-29 a size whose byte count is not the
+  envelope's is refused before the token is spent, but two sizes of one
+  area (640 x 480 and 480 x 640) both pass, the PNG shows whichever was
+  named, and the device signs it. Recording the size and format when a
+  frame is sealed (in the envelope's authenticated header, which changes
+  the vault format) would let the unseal take them from the device
+  instead. Decide whether that is worth a format version.
+  From the code. Found by the review of #2125 (2026-12-29).
+
+- [ ] **A170 [code] A frame's image data is held to the image, not to one
+  encoding, and its strict read has no fuzz target.** Rule 25 now refuses
+  `IDAT` data that is not one zlib stream of exactly the image
+  (`src/png_idat.rs`), but the compression level, the block layout, the row
+  filters and the cuts into `IDAT` chunks stay the writer's, so two
+  conforming PNGs of the same pixels differ in bytes and a writer holding
+  the device key can say a little with the choice. Holding a frame to the
+  renderer's exact bytes (encode the decoded pixels again and compare)
+  would close it and tie the profile to one encoder release; weigh that
+  first. The pass takes attacker-chosen bytes and has unit tests but no
+  fuzz target: add one with seeds (the nightly hunt has room for one more
+  target and no more, CI40), its check kept in the crate so `cargo test`
+  replays the seeds. From the code. Found by the review of #2125
+  (2026-12-29).
 
 ---
 
@@ -5780,10 +5838,12 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   (2026-12-12).
 
 - [ ] **CI40 [code] The nightly fuzz hunt fuzzes one target at a time, and
-  three more targets fill its job.** `fuzz.yml`'s hunt takes about a
+  one more target fills its job.** `fuzz.yml`'s hunt took about a
   quarter of an hour to build fourteen targets and five minutes to fuzz
   each, one after another: about 86 of its 120 minutes, the most
-  `ci-policy.yml` gives a job. Its fuzz step refuses a list that needs more
+  `ci-policy.yml` gives a job. The list holds sixteen since 2026-12-28 (the
+  two PNG targets); no hunt with sixteen has been read from its log yet.
+  Its fuzz step refuses a list that needs more
   than targets x (minutes + 1) + 15, which is eighteen targets at the
   default five, and `.github/scripts/test_fuzz_hunt_budget.py` fails the
   pull request that adds the eighteenth. Before then: run the loop `nproc`

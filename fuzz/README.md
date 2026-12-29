@@ -30,7 +30,7 @@ input designed to break them.
 | `api_read_request` | One Event API HTTP request, via the **hand-rolled request reader** in `src/api/mod.rs` (`read_request`), plus the token extractors and the body accessor that run on it before any credential is checked | A local process on the default loopback bind; **any host on the LAN** once the port is published for pairing or a Witness Wall |
 | `webhook_request` | One whole webhook connection (`handle_connection` in `src/adapter/webhook.rs`): request line, headers, auth, body, routing | Anything that can open a TCP connection to the webhook listener — the ingress built for devices we did not write |
 | `png_chunk_walk` | A PNG's chunk layer, via the **hand-rolled walker** in `src/png_chunks.rs` (`walk`, and `image_chunks_only`, the metadata strip); asserts every chunk lies inside the input, back to back, re-emits the input, and that a CRC verdict is the CRC's | Whoever hands a verifier a disclosed frame (`c2pa_profile check --png`): the PNG is read before the C2PA reader runs. Seeds: the frame fixture, a plain 2x2 PNG, one with a text chunk, a truncated frame |
-| `frame_png_structure` | What profile rules 11, 25 and 26 read from a frame's PNG (`frame_structure`, `manifest_store`, `sha256_outside`); asserts the manifest store it hands the reader lies inside one whole `caBX` chunk | Same |
+| `frame_png_structure` | What profile rules 11 and 26 and the layout half of rule 25 read from a frame's PNG (`frame_structure`, `manifest_store`, `sha256_outside`); asserts the manifest store it hands the reader lies inside one whole `caBX` chunk. The other half of rule 25, the strict read of the image data (`src/png_idat.rs`), has no target yet (sweep A170) | Same |
 
 ## Some targets check more than "it didn't crash"
 
@@ -61,6 +61,14 @@ asserts it:
   without its query string. Under replay-protected HMAC the fuzzer does not
   hold the secret, so nothing may be forwarded at all: a forwarded message
   there is an authentication bypass, not a parse quirk.
+
+- **The two PNG targets assert the walker's bounds**, and keep their checks
+  in the crate (`png_chunks::fuzz`, public only under `--cfg fuzzing`):
+  chunks lie inside the input and back to back, they re-emit the input, a
+  CRC verdict is the CRC's, the metadata strip leaves image chunks only,
+  and a manifest store handed to the C2PA reader lies inside one whole
+  `caBX` chunk. `cargo test --features c2pa-export` replays the committed
+  seeds against the same checks.
 
 The two HTTP targets call entry points (`api::fuzz_read_request`,
 `adapter::webhook::fuzz_handle_connection`) that exist only under

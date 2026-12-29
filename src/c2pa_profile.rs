@@ -91,7 +91,7 @@ pub const RULES: [(u8, &str, &str); 29] = [
     (
         11,
         "whole_file_binding",
-        "the hard binding is SHA-256 over the whole bundle with no exclusion, or over the whole PNG but its one manifest chunk",
+        "the hard binding is SHA-256 over the whole bundle with no exclusion, or over the whole PNG but its one manifest chunk; no other key, its padding zero bytes",
     ),
     (
         12,
@@ -118,7 +118,7 @@ pub const RULES: [(u8, &str, &str); 29] = [
     (
         18,
         "closed_actions",
-        "one actions assertion; only the kind's first action, c2pa.converted (frame, second, once) and c2pa.redacted, with the profile's keys",
+        "one actions assertion, holding its actions and no other key; only the kind's first action, c2pa.converted (frame, second, once) and c2pa.redacted, with the profile's keys",
     ),
     (
         19,
@@ -153,7 +153,7 @@ pub const RULES: [(u8, &str, &str); 29] = [
     (
         25,
         "frame_png_well_formed",
-        "frame: a PNG of IHDR, one caBX, IDAT..., IEND, every CRC intact, 8-bit RGB, not interlaced, nothing after IEND",
+        "frame: a PNG of IHDR, one caBX, IDAT..., IEND, every CRC intact, 8-bit RGB, not interlaced, nothing after IEND, the IDAT data one zlib stream of exactly the image",
     ),
     (
         26,
@@ -173,7 +173,7 @@ pub const RULES: [(u8, &str, &str); 29] = [
     (
         29,
         "frame_parent_bound",
-        "frame: one parentOf ingredient, named from the bound unseal record and opened by the first action; auth_mode break_glass",
+        "frame: one parentOf ingredient, its instance id derived from the binding's receipt_entry_hash, opened by the first action by the claim's own reference; auth_mode break_glass",
     ),
 ];
 
@@ -427,7 +427,9 @@ pub struct FrameView {
     /// Lowercase hex SHA-256 over every byte of the PNG outside the manifest
     /// chunk: what the hard binding must equal (rule 11).
     pub sha256_outside_manifest_chunk: Option<String>,
-    /// What keeps the file from being a frame's PNG (rule 25).
+    /// What keeps the file from being a frame's PNG (rule 25): the chunk
+    /// layout's problems, then, when the layout has none, what keeps the
+    /// `IDAT` data from being exactly the image.
     pub png_problems: Vec<String>,
     /// Chunks outside IHDR, caBX, IDAT and IEND (rule 26).
     pub metadata_chunks: Vec<String>,
@@ -451,6 +453,13 @@ pub struct ByteRange {
 /// (which the reader validated). The crate salts every assertion box, so the
 /// hash itself would make the view differ on every signing.
 pub const HASH_EQUALS_CLAIM_REFERENCE: &str = "=claim";
+
+/// The text that stands for any other value there: a hash that is not the
+/// claim's for that URL, a URL the claim holds no reference for, or a value
+/// that is not a hash. Both texts are the checker's verdict, written over
+/// whatever the manifest holds, so a manifest that spells
+/// [`HASH_EQUALS_CLAIM_REFERENCE`] itself reads as this one.
+pub const HASH_NOT_CLAIM_REFERENCE: &str = "!=claim";
 
 /// What the rules need besides the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -677,7 +686,50 @@ pub fn inspect_png(
             ))
         })
         .collect();
-    for (label, value) in view.assertion_store.iter_mut() {
+    mark_claim_references(&mut view.assertion_store, &claim_hashes);
+
+    let (pixel_sha256, pixel_error) = match crate::c2pa_media::decode_png_rgb24(png_bytes) {
+        Ok((_, _, pixels)) => (Some(hex::encode(Sha256::digest(&pixels[..]))), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    // The decoder stops once it has the image; rule 25 also holds the IDAT
+    // data to exactly the image (nothing after the stream, nothing inflated
+    // past the last row, a correct checksum).
+    let mut png_problems = structure.problems.clone();
+    png_problems.extend(crate::c2pa_media::image_data_problems(
+        png_bytes, &structure,
+    ));
+    view.frame = Some(FrameView {
+        chunks: structure.chunk_types.clone(),
+        ihdr: structure.ihdr,
+        manifest_chunk: structure
+            .manifest_chunk
+            .map(|(start, length)| ByteRange { start, length }),
+        sha256_outside_manifest_chunk: structure
+            .manifest_chunk
+            .and_then(|(start, length)| png_chunks::sha256_outside(png_bytes, start, length))
+            .map(hex::encode),
+        png_problems,
+        metadata_chunks: structure.metadata_chunks.clone(),
+        pixel_sha256,
+        pixel_error,
+    });
+    Ok(view)
+}
+
+/// In every actions assertion of `store`, write the checker's verdict over
+/// each ingredient reference's hash: [`HASH_EQUALS_CLAIM_REFERENCE`] when
+/// the claim holds a hashed reference for the same URL and the two hashes
+/// are the same text, [`HASH_NOT_CLAIM_REFERENCE`] for anything else.
+/// `claim_hashes` maps each claim reference's URL to its hash as the reader
+/// prints it. A reference with no `hash` key is left as it is (rule 29
+/// fails it), and nothing is added to the store.
+#[cfg(any(feature = "c2pa-media", test))]
+fn mark_claim_references(
+    store: &mut BTreeMap<String, Value>,
+    claim_hashes: &BTreeMap<String, String>,
+) {
+    for (label, value) in store.iter_mut() {
         if !is_actions(base_label(label)) {
             continue;
         }
@@ -694,36 +746,25 @@ pub fn inspect_png(
                 .and_then(|p| p.get_mut("ingredients"))
                 .and_then(Value::as_array_mut);
             for r in refs.into_iter().flatten() {
-                let url = r["url"].as_str().unwrap_or_default().to_string();
+                let url = r.get("url").and_then(Value::as_str).unwrap_or_default();
+                let claim = claim_hashes.get(url).map(String::as_str);
                 if let Some(h) = r.get_mut("hash") {
-                    if claim_hashes.get(&url).map(String::as_str) == h.as_str() {
-                        *h = Value::String(HASH_EQUALS_CLAIM_REFERENCE.to_string());
-                    }
+                    // Equal only when both are there and the same. Two
+                    // absent values are not an equality, and the manifest's
+                    // own text never survives as the verdict.
+                    let equal = matches!((claim, h.as_str()), (Some(c), Some(a)) if c == a);
+                    *h = Value::String(
+                        if equal {
+                            HASH_EQUALS_CLAIM_REFERENCE
+                        } else {
+                            HASH_NOT_CLAIM_REFERENCE
+                        }
+                        .to_string(),
+                    );
                 }
             }
         }
     }
-
-    let (pixel_sha256, pixel_error) = match crate::c2pa_media::decode_png_rgb24(png_bytes) {
-        Ok((_, _, pixels)) => (Some(hex::encode(Sha256::digest(&pixels[..]))), None),
-        Err(e) => (None, Some(e.to_string())),
-    };
-    view.frame = Some(FrameView {
-        chunks: structure.chunk_types.clone(),
-        ihdr: structure.ihdr,
-        manifest_chunk: structure
-            .manifest_chunk
-            .map(|(start, length)| ByteRange { start, length }),
-        sha256_outside_manifest_chunk: structure
-            .manifest_chunk
-            .and_then(|(start, length)| png_chunks::sha256_outside(png_bytes, start, length))
-            .map(hex::encode),
-        png_problems: structure.problems.clone(),
-        metadata_chunks: structure.metadata_chunks.clone(),
-        pixel_sha256,
-        pixel_error,
-    });
-    Ok(view)
 }
 
 /// [`inspect_png`] then [`check_view`]: every rule of the frame kind. A
@@ -1084,7 +1125,14 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
     if let Some(newer) = newer_profile(view) {
         return ProfileReport {
             profile: PROFILE_ID.to_string(),
-            revision: PROFILE_REVISION,
+            // The revision this build holds the manifest's kind to, as in a
+            // checked report: an export's is the one a revision-1 checker
+            // wrote.
+            revision: if view.frame.is_some() {
+                PROFILE_REVISION
+            } else {
+                EXPORT_RULES_REVISION
+            },
             kind: view
                 .frame
                 .as_ref()
@@ -1395,6 +1443,7 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
                 (Some(h), Some(want)) if hex::encode(h) == *want => {}
                 _ => p.push("hash is not SHA-256 of the PNG outside its manifest chunk".into()),
             }
+            p.extend(hard_binding_extras(v));
             p
         }
         ([(_, v)], None) => {
@@ -1413,6 +1462,7 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
             if hard_hash.as_deref() != Some(&ctx.bundle_sha256[..]) {
                 p.push("hash is not SHA-256 of the bundle".to_string());
             }
+            p.extend(hard_binding_extras(v));
             p
         }
         _ => vec!["no single c2pa.hash.data (rule 10)".to_string()],
@@ -1585,6 +1635,15 @@ pub fn check_view(view: &ProfileView, ctx: &CheckContext) -> ProfileReport {
             p.push(format!("{} actions assertions", actions_store.len()));
         } else if base_label(actions_store[0].0) != "c2pa.actions.v2" {
             p.push(format!("actions label {}", actions_store[0].0));
+        }
+        // The assertion is its list of actions and nothing beside it (no
+        // template, no metadata block, no free field).
+        for (_, v) in &actions_store {
+            for k in v.as_object().into_iter().flatten().map(|(k, _)| k) {
+                if k != "actions" {
+                    p.push(format!("actions assertion key {k}"));
+                }
+            }
         }
         for (i, a) in actions.iter().enumerate() {
             let name = a["action"].as_str().unwrap_or("");
@@ -1850,7 +1909,7 @@ fn check_frame(r: &mut Rules, f: &FrameView, i: &FrameRuleInputs<'_>) {
     r.check(
         25,
         f.png_problems.clone(),
-        "IHDR, caBX, IDAT, IEND; CRCs intact; 8-bit RGB",
+        "IHDR, caBX, IDAT, IEND; CRCs intact; 8-bit RGB; the IDAT data exactly the image",
     );
     // 26
     r.check(
@@ -1919,8 +1978,8 @@ fn check_frame(r: &mut Rules, f: &FrameView, i: &FrameRuleInputs<'_>) {
                     let got = v.and_then(|v| v.get("instanceID")).and_then(Value::as_str);
                     if want.is_none() || got != want.as_deref() {
                         p29.push(
-                            "the ingredient's instanceID is not derived from the bound unseal \
-                             record (receipt_entry_hash)"
+                            "the ingredient's instanceID is not derived from the binding's \
+                             receipt_entry_hash"
                                 .to_string(),
                         );
                     }
@@ -1943,6 +2002,18 @@ fn check_frame(r: &mut Rules, f: &FrameView, i: &FrameRuleInputs<'_>) {
                                 .to_string(),
                         );
                     }
+                    // The writer's reference is a URL and a hash; any other
+                    // key in it is signed content the profile did not list.
+                    for k in refs
+                        .iter()
+                        .flat_map(|r| r.as_object().into_iter().flatten())
+                        .map(|(k, _)| k)
+                        .filter(|k| !["url", "hash"].contains(&k.as_str()))
+                    {
+                        p29.push(format!(
+                            "the opened ingredient reference holds {k} (only url and hash)"
+                        ));
+                    }
                 }
                 other => p29.push(format!(
                     "{} ingredients, not exactly one parent",
@@ -1954,8 +2025,41 @@ fn check_frame(r: &mut Rules, f: &FrameView, i: &FrameRuleInputs<'_>) {
     r.check(
         29,
         p29,
-        "parent named from the unseal record, opened by the first action",
+        "parent id derived from the binding's receipt_entry_hash, opened by the first action",
     );
+}
+
+/// What a hard binding holds beyond what rule 11 reads, for either kind: a
+/// key that is not the assertion's own, an exclusion entry with a key
+/// besides `start` and `length`, or padding that is not zero bytes. The
+/// `c2pa` crate pads the assertion (`pad`, and `pad2` when the sizes fall
+/// that way) so its length does not move when the hash is filled in, and it
+/// pads with zeros. The padding is signed content, so anything else in it
+/// is something the profile did not list. How many zero bytes there are is
+/// the crate's choice and is not held.
+fn hard_binding_extras(v: &Value) -> Vec<String> {
+    let mut p = Vec::new();
+    for (k, value) in v.as_object().into_iter().flatten() {
+        match k.as_str() {
+            "alg" | "name" | "hash" => {}
+            "exclusions" => {
+                let foreign = value.as_array().into_iter().flatten().any(|e| {
+                    e.as_object()
+                        .is_none_or(|o| o.keys().any(|k| k != "start" && k != "length"))
+                });
+                if foreign {
+                    p.push("an exclusion holds more than start and length".to_string());
+                }
+            }
+            "pad" | "pad2" => {
+                if !b64_bytes(value).is_some_and(|b| b.iter().all(|x| *x == 0)) {
+                    p.push(format!("{k} is not zero bytes"));
+                }
+            }
+            other => p.push(format!("hard binding key {other}")),
+        }
+    }
+    p
 }
 
 /// Rule 24: every time stamp present is held to what it must cover, to its
@@ -2505,6 +2609,50 @@ mod tests {
             .unwrap()
     }
 
+    // Reading a PNG into a view needs `c2pa-media`; holding a view to the
+    // rules does not. The frame tests here start from the committed fixture
+    // view, so they run in every build that has the checker; the tests in
+    // `c2pa_media` sign real frames where the file itself is the subject.
+    const FRAME_VIEW: &str =
+        include_str!("../spec/fixtures/c2pa_witness_profile_v1_frame/view.json");
+    const FRAME_REPORT: &str =
+        include_str!("../spec/fixtures/c2pa_witness_profile_v1_frame/report.json");
+
+    fn frame_view() -> ProfileView {
+        serde_json::from_str(FRAME_VIEW).expect("the committed frame view")
+    }
+
+    /// What `check_png` checks the fixture under: anchored, and pinned to
+    /// the fixture seed's device key. A frame's rule 11 reads the hash the
+    /// view carries, so `bundle_sha256` is not read.
+    fn frame_ctx() -> CheckContext {
+        CheckContext {
+            bundle_sha256: [0u8; 32],
+            anchored: true,
+            device_key: Some(
+                credentials_from_seed(fixture::SEED)
+                    .expect("credentials")
+                    .device_public_key,
+            ),
+            tsa_anchored: false,
+            now_unix: now_unix(),
+        }
+    }
+
+    #[track_caller]
+    fn assert_frame_only(view: &ProfileView, name: &str) {
+        assert_only(&check_view(view, &frame_ctx()), name);
+    }
+
+    /// The one ingredient reference of a frame's first action.
+    fn opened_reference_mut(view: &mut ProfileView) -> &mut Value {
+        &mut actions_mut(view)[0]["parameters"]["ingredients"][0]
+    }
+
+    fn hard_binding_mut(view: &mut ProfileView) -> &mut Value {
+        view.assertion_store.get_mut("c2pa.hash.data").unwrap()
+    }
+
     // ── Positive ───────────────────────────────────────────────────────────
 
     #[test]
@@ -2919,6 +3067,54 @@ mod tests {
     }
 
     #[test]
+    fn rule_11_a_hard_binding_holding_more_than_the_rule_reads() {
+        // The assertion is signed, so a key the rule does not read, or
+        // padding that is not zeros, is content the profile did not list.
+        let alter = |key: &str, value: Value| {
+            let mut view = good_view();
+            hard_binding_mut(&mut view)[key] = value;
+            view
+        };
+        for (key, value) in [
+            ("note", Value::String("anything".into())),
+            ("url", Value::String("https://example.invalid/asset".into())),
+            ("pad", Value::String(format!("b64'{}'", b64(&[0, 1, 0])))),
+            ("pad", Value::String("AAAA".into())),
+            ("pad", serde_json::json!([0, 0, 0])),
+            ("pad", Value::Null),
+            ("pad2", Value::String(format!("b64'{}'", b64(b"x")))),
+        ] {
+            assert_view_only(&alter(key, value), "whole_file_binding");
+        }
+        // Zero bytes pass whatever their number, in either padding field:
+        // how many there are is the `c2pa` crate's choice.
+        for (key, len) in [("pad", 0usize), ("pad", 8), ("pad", 37), ("pad2", 4)] {
+            let view = alter(key, Value::String(format!("b64'{}'", b64(&vec![0u8; len]))));
+            assert_eq!(
+                failed(&view),
+                Vec::<String>::new(),
+                "{key} of {len} zero bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn rule_18_an_actions_assertion_holding_more_than_its_actions() {
+        for (key, value) in [
+            ("allActionsIncluded", Value::Bool(true)),
+            ("templates", serde_json::json!([])),
+            ("note", Value::String("anything".into())),
+        ] {
+            let mut view = good_view();
+            view.assertion_store.get_mut("c2pa.actions.v2").unwrap()[key] = value.clone();
+            assert_view_only(&view, "closed_actions");
+            let mut view = frame_view();
+            view.assertion_store.get_mut("c2pa.actions.v2").unwrap()[key] = value;
+            assert_frame_only(&view, "closed_actions");
+        }
+    }
+
+    #[test]
     fn rule_12_an_exif_gps_assertion() {
         let report = signed_variant(
             |_, extra| {
@@ -3172,6 +3368,21 @@ mod tests {
             Some("securacv-c2pa-witness-profile:v2")
         );
         assert!(report.failures()[0].contains("newer than this build"));
+        // The report names the revision of the manifest's kind, as a checked
+        // one does: an export's did not move when the frame kind arrived.
+        assert_eq!(
+            (report.revision, report.kind),
+            (EXPORT_RULES_REVISION, None)
+        );
+        let mut view = frame_view();
+        witness_mut(&mut view)["profile"] =
+            Value::String("securacv-c2pa-witness-profile:v2".into());
+        let report = check_view(&view, &frame_ctx());
+        assert!(!report.conforms && report.rules.is_empty());
+        assert_eq!(
+            (report.revision, report.kind.as_deref()),
+            (PROFILE_REVISION, Some(KIND_DISCLOSED_FRAME))
+        );
     }
 
     #[test]
@@ -3191,5 +3402,251 @@ mod tests {
             }),
         );
         assert_view_only(&view, "ingredient_by_hash_only");
+    }
+
+    // ── The frame kind (rules 25 to 29, and the widened ones) ─────────────
+
+    #[test]
+    fn the_committed_frame_view_checks_to_the_committed_report() {
+        // In a build without `c2pa-media` too: only reading the PNG needs it.
+        let report = check_view(&frame_view(), &frame_ctx());
+        let committed: ProfileReport =
+            serde_json::from_str(FRAME_REPORT).expect("the committed frame report");
+        assert_eq!(report, committed);
+        assert!(report.conforms, "{:#?}", report.failures());
+        assert_eq!(report.rules.len(), RULES.len());
+        assert_eq!(report.revision, PROFILE_REVISION);
+        assert_eq!(report.kind.as_deref(), Some(KIND_DISCLOSED_FRAME));
+    }
+
+    #[test]
+    fn rule_11_a_frames_hard_binding_holding_more_than_the_rule_reads() {
+        // The fixture's own padding is eight zero bytes.
+        let mut view = frame_view();
+        assert_eq!(
+            b64_bytes(&hard_binding_mut(&mut view)["pad"]).as_deref(),
+            Some(&[0u8; 8][..])
+        );
+        for (key, value) in [
+            ("note", Value::String("anything".into())),
+            ("pad", Value::String(format!("b64'{}'", b64(b"8 bytes!")))),
+            ("pad2", Value::String(format!("b64'{}'", b64(&[0, 0, 7])))),
+        ] {
+            let mut view = frame_view();
+            hard_binding_mut(&mut view)[key] = value;
+            assert_frame_only(&view, "whole_file_binding");
+        }
+        // The exclusion is the manifest chunk's start and length, and holds
+        // nothing else.
+        let mut view = frame_view();
+        hard_binding_mut(&mut view)["exclusions"][0]["note"] = Value::String("anything".into());
+        assert_frame_only(&view, "whole_file_binding");
+    }
+
+    #[test]
+    fn rule_29_a_reference_that_is_not_the_claims_own_fails() {
+        // A view carries the checker's verdict on the reference, never the
+        // manifest's text: anything but "equal to the claim's own" fails.
+        for hash in [
+            Value::String(HASH_NOT_CLAIM_REFERENCE.to_string()),
+            Value::String(format!("b64'{}'", b64(&h("another assertion")))),
+            Value::String(String::new()),
+            Value::Null,
+            serde_json::json!(7),
+        ] {
+            let mut view = frame_view();
+            opened_reference_mut(&mut view)["hash"] = hash;
+            assert_frame_only(&view, "frame_parent_bound");
+        }
+        let mut view = frame_view();
+        opened_reference_mut(&mut view)
+            .as_object_mut()
+            .unwrap()
+            .remove("hash");
+        assert_frame_only(&view, "frame_parent_bound");
+        // A reference to another assertion, even one the claim holds.
+        let mut view = frame_view();
+        opened_reference_mut(&mut view)["url"] =
+            Value::String("self#jumbf=c2pa.assertions/c2pa.hash.data".into());
+        assert_frame_only(&view, "frame_parent_bound");
+    }
+
+    #[test]
+    fn rule_29_a_reference_holding_more_than_a_url_and_a_hash() {
+        for (key, value) in [
+            ("alg", Value::String("sha256".into())),
+            ("note", Value::String("anything".into())),
+        ] {
+            let mut view = frame_view();
+            opened_reference_mut(&mut view)[key] = value;
+            let report = check_view(&view, &frame_ctx());
+            assert_only(&report, "frame_parent_bound");
+            assert!(
+                report.failures()[0].contains(&format!("holds {key} ")),
+                "{:?}",
+                report.failures()
+            );
+        }
+    }
+
+    /// An actions assertion whose first action references `refs`.
+    fn actions_with(refs: Value) -> BTreeMap<String, Value> {
+        BTreeMap::from([(
+            "c2pa.actions.v2".to_string(),
+            serde_json::json!({ "actions": [
+                { "action": "c2pa.opened", "parameters": { "ingredients": refs } },
+                { "action": "c2pa.converted" },
+            ]}),
+        )])
+    }
+
+    fn marked(refs: Value, claim: &[(&str, &str)]) -> Value {
+        let mut store = actions_with(refs);
+        let claim: BTreeMap<String, String> = claim
+            .iter()
+            .map(|(url, hash)| (url.to_string(), hash.to_string()))
+            .collect();
+        mark_claim_references(&mut store, &claim);
+        store["c2pa.actions.v2"]["actions"][0]["parameters"]["ingredients"].clone()
+    }
+
+    #[test]
+    fn a_reference_reads_equal_only_when_the_claim_holds_the_same_hash() {
+        const URL: &str = "self#jumbf=c2pa.assertions/c2pa.ingredient.v3";
+        let claim = [
+            (URL, "b64'AAEC'"),
+            ("self#jumbf=c2pa.assertions/x", "b64'AwQF'"),
+        ];
+        let verdict =
+            |reference: Value| marked(serde_json::json!([reference]), &claim)[0]["hash"].clone();
+        let equal = Value::String(HASH_EQUALS_CLAIM_REFERENCE.to_string());
+        let not = Value::String(HASH_NOT_CLAIM_REFERENCE.to_string());
+
+        assert_eq!(
+            verdict(serde_json::json!({ "url": URL, "hash": "b64'AAEC'" })),
+            equal
+        );
+        // Another assertion's hash, under this URL.
+        assert_eq!(
+            verdict(serde_json::json!({ "url": URL, "hash": "b64'AwQF'" })),
+            not
+        );
+        // A URL the claim holds no reference for, and no URL at all.
+        assert_eq!(
+            verdict(
+                serde_json::json!({ "url": "self#jumbf=c2pa.assertions/y", "hash": "b64'AAEC'" })
+            ),
+            not
+        );
+        assert_eq!(verdict(serde_json::json!({ "hash": "b64'AAEC'" })), not);
+        // The manifest spelling the verdict itself: with a claim reference
+        // for the URL, and with none (two absent hashes are not an equality).
+        assert_eq!(
+            verdict(serde_json::json!({ "url": URL, "hash": HASH_EQUALS_CLAIM_REFERENCE })),
+            not
+        );
+        assert_eq!(
+            verdict(serde_json::json!({ "url": "elsewhere", "hash": HASH_EQUALS_CLAIM_REFERENCE })),
+            not
+        );
+        // A hash that is not text, with a claim reference for the URL and
+        // with none.
+        for hash in [
+            Value::Null,
+            serde_json::json!(7),
+            serde_json::json!(["b64'AAEC'"]),
+        ] {
+            for url in [URL, "elsewhere"] {
+                assert_eq!(
+                    verdict(serde_json::json!({ "url": url, "hash": hash })),
+                    not
+                );
+            }
+        }
+        // No hash: nothing is added, so rule 29 sees the reference as it is.
+        assert_eq!(
+            marked(serde_json::json!([{ "url": URL }]), &claim),
+            serde_json::json!([{ "url": URL }])
+        );
+    }
+
+    #[test]
+    fn marking_references_adds_nothing_and_touches_only_actions() {
+        let claim = BTreeMap::from([("u".to_string(), "b64'AAEC'".to_string())]);
+        // Shapes with no reference to mark are left exactly as they are
+        // (indexing a missing key would have inserted a null).
+        for value in [
+            serde_json::json!({}),
+            serde_json::json!({ "actions": [] }),
+            serde_json::json!({ "actions": [{ "action": "c2pa.created" }] }),
+            serde_json::json!({ "actions": [{ "action": "c2pa.opened", "parameters": {} }] }),
+            serde_json::json!({ "actions": [{ "parameters": { "ingredients": "u" } }] }),
+            serde_json::json!({ "actions": [{ "parameters": { "ingredients": ["u", 7, null] } }] }),
+            serde_json::json!({ "actions": "c2pa.opened" }),
+            serde_json::json!([1, 2]),
+        ] {
+            let mut store = BTreeMap::from([("c2pa.actions.v2".to_string(), value.clone())]);
+            mark_claim_references(&mut store, &claim);
+            assert_eq!(store["c2pa.actions.v2"], value);
+        }
+        // An assertion that is not an actions assertion keeps its hashes.
+        let other = serde_json::json!({ "actions": [{ "parameters": {
+            "ingredients": [{ "url": "u", "hash": "b64'AAEC'" }]
+        }}]});
+        let mut store = BTreeMap::from([
+            ("org.securacv.witness_v2".to_string(), other.clone()),
+            ("c2pa.actions.v2__1".to_string(), other.clone()),
+        ]);
+        mark_claim_references(&mut store, &claim);
+        assert_eq!(store["org.securacv.witness_v2"], other);
+        // A second actions assertion is marked like the first (rule 18
+        // refuses it; the view is still the checker's reading of it).
+        assert_eq!(
+            store["c2pa.actions.v2__1"]["actions"][0]["parameters"]["ingredients"][0]["hash"],
+            HASH_EQUALS_CLAIM_REFERENCE
+        );
+    }
+
+    #[test]
+    fn the_hard_bindings_extras_are_named() {
+        let extras = |v: Value| hard_binding_extras(&v);
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            extras(serde_json::json!({
+                "alg": "sha256", "name": "n", "hash": "b64'AAEC'", "pad": "b64''",
+                "exclusions": [{ "start": 33, "length": 4787 }],
+            })),
+            none
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "pad": "b64'AAAA'", "pad2": "b64'AAAAAA=='" })),
+            none
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "pad": "b64'AAEA'" })),
+            ["pad is not zero bytes"]
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "pad2": "AAAA" })),
+            ["pad2 is not zero bytes"]
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "pad": "b64'not base64'" })),
+            ["pad is not zero bytes"]
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "url": "x" })),
+            ["hard binding key url"]
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "exclusions": [{ "start": 0, "length": 1, "x": 0 }] })),
+            ["an exclusion holds more than start and length"]
+        );
+        assert_eq!(
+            extras(serde_json::json!({ "exclusions": [7] })),
+            ["an exclusion holds more than start and length"]
+        );
+        // Not an object: nothing to name (rule 11's own checks fail it).
+        assert_eq!(extras(serde_json::json!("x")), none);
     }
 }

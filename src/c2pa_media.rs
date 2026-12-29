@@ -58,7 +58,9 @@ use zeroize::Zeroizing;
 /// The largest frame side the renderer and the checker accept.
 pub const MAX_FRAME_SIDE: u32 = 16_384;
 /// The most pixel bytes the checker decodes (a 16384 x 5461 RGB24 frame);
-/// a PNG that would decode to more is refused before any allocation.
+/// a PNG whose header gives more is refused before its pixel buffer is
+/// allocated. The file itself is already in memory by then, and the PNG
+/// decoder's own working memory is bounded by the limit it is handed.
 pub const MAX_FRAME_PIXEL_BYTES: usize = 256 << 20;
 /// The builder's local id for the parent ingredient. It links the
 /// `c2pa.opened` action to the ingredient while the manifest is built and is
@@ -163,6 +165,36 @@ pub fn decode_png_rgb24(png_bytes: &[u8]) -> Result<(u32, u32, Zeroizing<Vec<u8>
         .finish()
         .map_err(|e| anyhow!("PNG does not end cleanly: {e}"))?;
     Ok((width, height, pixels))
+}
+
+/// What keeps a frame PNG's `IDAT` data from being exactly its image, for
+/// rule 25: one zlib stream that ends on the last `IDAT` byte, carries its
+/// data's Adler-32 and inflates to one filter byte and three bytes a pixel
+/// for every row of the size `IHDR` gives ([`crate::png_idat`]).
+/// [`decode_png_rgb24`] does not show any of that: the decoder stops once
+/// it has the image.
+///
+/// Empty when `structure` already has a problem (rule 25 has failed, and a
+/// header the pass could trust is not established). A size over
+/// [`MAX_FRAME_SIDE`] or [`MAX_FRAME_PIXEL_BYTES`] is a problem here, not a
+/// pass: the image data of such a frame is not read.
+pub(crate) fn image_data_problems(
+    png_bytes: &[u8],
+    structure: &png_chunks::FrameStructure,
+) -> Vec<String> {
+    if !structure.problems.is_empty() {
+        return Vec::new();
+    }
+    let Some(ihdr) = structure.ihdr else {
+        return vec!["the image data is not read: no header".to_string()];
+    };
+    match rgb24_len(ihdr.width, ihdr.height) {
+        Ok(_) => crate::png_idat::problems(
+            png_bytes,
+            crate::png_idat::rgb8_inflated_len(ihdr.width, ihdr.height),
+        ),
+        Err(e) => vec![format!("the image data is not read: {e}")],
+    }
 }
 
 /// Render a disclosed frame: RGB24 `pixels` of `width` x `height` to a PNG
@@ -487,9 +519,155 @@ mod tests {
         png_bytes.splice(at..at, c.iter().copied());
     }
 
+    /// The data of every `IDAT` chunk, joined, and the bytes those chunks
+    /// occupy in the file.
+    fn idat_of(png_bytes: &[u8]) -> (Vec<u8>, std::ops::Range<usize>) {
+        let w = png_chunks::walk(png_bytes);
+        let idat: Vec<_> = w.chunks.iter().filter(|c| c.kind == *b"IDAT").collect();
+        let data = idat
+            .iter()
+            .flat_map(|c| png_bytes[c.data_range()].iter().copied())
+            .collect();
+        (data, idat[0].offset..idat[idat.len() - 1].end())
+    }
+
+    /// Replace the `IDAT` chunks with one chunk holding `data`.
+    fn replace_idat(png_bytes: &mut Vec<u8>, data: &[u8]) {
+        let (_, range) = idat_of(png_bytes);
+        png_bytes.splice(range, chunk(b"IDAT", data));
+    }
+
+    /// Replace the image data with a zlib stream of what it inflates to
+    /// followed by `more`.
+    fn inflate_append_deflate(png_bytes: &mut Vec<u8>, more: &[u8]) {
+        let (data, _) = idat_of(png_bytes);
+        let mut raw = miniz_oxide::inflate::decompress_to_vec_zlib(&data).unwrap();
+        assert_eq!(raw.len(), rgb24_len(W, H).unwrap() + H as usize);
+        raw.extend_from_slice(more);
+        replace_idat(
+            png_bytes,
+            &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6),
+        );
+    }
+
     #[test]
     fn the_unaltered_parts_conform() {
         assert_eq!(failed(&signed_with(|_| {}, |_| {})), Some(vec![]));
+    }
+
+    // The next four sign a PNG whose IDAT holds more than the image. The
+    // device signature covers every byte of it, the decoder reads the same
+    // pixels as from the clean file (rule 28 passes, as do 11 and 27), and
+    // no chunk is out of place: only the strict read of the image data
+    // (rule 25, `crate::png_idat`) refuses the frame.
+
+    #[test]
+    fn bytes_after_the_zlib_stream_under_the_signature_fail_rule_25_alone() {
+        let png_bytes = signed_with(
+            |_| {},
+            |p| {
+                let (mut data, _) = idat_of(p);
+                data.extend_from_slice(b"not image data");
+                replace_idat(p, &data);
+            },
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![25]));
+    }
+
+    #[test]
+    fn a_further_idat_chunk_under_the_signature_fails_rule_25_alone() {
+        let png_bytes = signed_with(
+            |_| {},
+            |p| insert_before_iend(p, &chunk(b"IDAT", b"not image data")),
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![25]));
+    }
+
+    #[test]
+    fn image_data_inflating_past_the_last_row_fails_rule_25_alone() {
+        // One whole row more than the header gives, then six bytes more.
+        let row = vec![0u8; 1 + 3 * W as usize];
+        for more in [&row[..], &b"hidden"[..]] {
+            let png_bytes = signed_with(|_| {}, |p| inflate_append_deflate(p, more));
+            assert_eq!(failed(&png_bytes), Some(vec![25]), "{} more", more.len());
+        }
+    }
+
+    #[test]
+    fn a_wrong_adler32_under_the_signature_fails_rule_25_alone() {
+        let png_bytes = signed_with(
+            |_| {},
+            |p| {
+                let (mut data, _) = idat_of(p);
+                *data.last_mut().unwrap() ^= 0x01;
+                replace_idat(p, &data);
+            },
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![25]));
+    }
+
+    #[test]
+    fn the_same_stream_cut_into_more_chunks_conforms() {
+        // Where the stream is cut into IDAT chunks is the writer's choice,
+        // an empty chunk included: rule 25 reads the data, not the cuts.
+        let png_bytes = signed_with(
+            |_| {},
+            |p| {
+                let (data, range) = idat_of(p);
+                let (a, b) = (data.len() / 3, 2 * data.len() / 3);
+                let mut cut = chunk(b"IDAT", &data[..a]);
+                cut.extend(chunk(b"IDAT", &data[a..b]));
+                cut.extend(chunk(b"IDAT", &data[b..]));
+                cut.extend(chunk(b"IDAT", b""));
+                p.splice(range, cut);
+            },
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![]));
+    }
+
+    #[test]
+    fn image_data_the_checker_cannot_hold_to_a_size_is_a_problem_not_a_pass() {
+        let header = |width, height| png_chunks::Ihdr {
+            width,
+            height,
+            bit_depth: 8,
+            color_type: 2,
+            compression: 0,
+            filter: 0,
+            interlace: 0,
+        };
+        let with = |ihdr| png_chunks::FrameStructure {
+            ihdr,
+            ..Default::default()
+        };
+        // A side, or a pixel count, over what the checker reads.
+        for (w, h) in [
+            (MAX_FRAME_SIDE + 1, 1),
+            (1, MAX_FRAME_SIDE + 1),
+            (MAX_FRAME_SIDE, MAX_FRAME_SIDE),
+        ] {
+            let problems = image_data_problems(&[], &with(Some(header(w, h))));
+            assert_eq!(problems.len(), 1, "{w}x{h}: {problems:?}");
+            assert!(
+                problems[0].starts_with("the image data is not read: frame size"),
+                "{problems:?}"
+            );
+        }
+        assert_eq!(
+            image_data_problems(&[], &with(None)),
+            vec!["the image data is not read: no header".to_string()]
+        );
+        // A layout that already failed rule 25 is not read a second time.
+        let failed_layout = png_chunks::FrameStructure {
+            problems: vec!["no caBX chunk".to_string()],
+            ..with(Some(header(MAX_FRAME_SIDE + 1, 1)))
+        };
+        assert!(image_data_problems(&[], &failed_layout).is_empty());
+        // A size the checker reads, and no file behind it.
+        assert_eq!(
+            image_data_problems(&[], &with(Some(header(W, H)))),
+            vec!["no IDAT data".to_string()]
+        );
     }
 
     #[test]
@@ -658,6 +836,94 @@ mod tests {
             |_| {},
         );
         assert_eq!(failed(&png_bytes), Some(vec![29]));
+    }
+
+    /// The closure rule 18 holds on an actions assertion is held on what the
+    /// reader reports of a really signed one. `allActionsIncluded` is a field
+    /// the `c2pa` crate writes when it is asked to; the profile's writer
+    /// never asks, and a manifest that carries it is outside the profile.
+    #[test]
+    fn an_actions_assertion_key_under_the_signature_fails_rule_18_alone() {
+        let png_bytes = signed_with(
+            |(d, _)| d["assertions"][0]["data"]["allActionsIncluded"] = true.into(),
+            |_| {},
+        );
+        let view = crate::c2pa_profile::inspect_png(&png_bytes, None, None).unwrap();
+        let shown = view.assertion_store.iter().any(|(label, value)| {
+            label.starts_with("c2pa.actions") && value.get("allActionsIncluded").is_some()
+        });
+        assert!(
+            shown,
+            "the reader's view does not show the key that was signed"
+        );
+        assert_eq!(failed(&png_bytes), Some(vec![18]));
+    }
+
+    /// The stated limit on bytes the claim signature does not cover (the
+    /// spec's "What the checker does not read") holds for a frame, and there
+    /// the hard binding does not cover them either: the manifest chunk is
+    /// its one exclusion. A signed frame whose signature's COSE `pad` is
+    /// overwritten, the chunk's CRC recomputed, checks to the same report.
+    /// The day this fails, the limit was closed: make it the refusal and
+    /// strike the sentence (backlog A161).
+    #[test]
+    fn unsigned_pad_bytes_in_a_frames_manifest_chunk_are_not_read_a_stated_limit() {
+        let png_bytes = signed_with(|_| {}, |_| {});
+        let cabx = png_chunks::walk(&png_bytes)
+            .chunks
+            .into_iter()
+            .find(|c| c.kind == *b"caBX")
+            .expect("a manifest chunk");
+        let data = cabx.data_range();
+        // CBOR: the text key "pad", then a byte string of 24 bytes or more.
+        // The longest one in the chunk is the signature's (the hard
+        // binding's is eight bytes, and signed).
+        let key = b"\x63pad";
+        let body = (data.start..data.end - key.len() - 3)
+            .filter(|i| png_bytes[*i..data.end].starts_with(key))
+            .filter_map(|i| {
+                let at = i + key.len();
+                let (start, len) = match png_bytes[at] {
+                    0x58 => (at + 2, png_bytes[at + 1] as usize),
+                    0x59 => (
+                        at + 3,
+                        u16::from_be_bytes([png_bytes[at + 1], png_bytes[at + 2]]) as usize,
+                    ),
+                    _ => return None,
+                };
+                (start + len <= data.end).then_some(start..start + len)
+            })
+            .max_by_key(|r| r.len())
+            .expect("a pad header");
+        assert!(
+            body.len() >= 64 && png_bytes[body.clone()].iter().all(|b| *b == 0),
+            "the writer's pad is zero-filled"
+        );
+        let stowaway = b"lat=37.7749 lon=-122.4194 seen 2026-12-26T13:05:07Z ";
+        let mut altered = png_bytes.clone();
+        for (i, b) in altered[body].iter_mut().enumerate() {
+            *b = stowaway[i % stowaway.len()];
+        }
+        let crc = png_chunks::crc32(&altered[cabx.offset + 4..data.end]);
+        altered[data.end..data.end + 4].copy_from_slice(&crc.to_be_bytes());
+        assert_ne!(altered, png_bytes);
+
+        let creds = credentials_from_seed(SEED).unwrap();
+        let report = |b: &[u8]| {
+            let report = crate::c2pa_profile::check_png(
+                b,
+                &crate::c2pa_profile::CheckInputs {
+                    anchor_pem: Some(&creds.ca_cert_pem),
+                    device_key: Some(&creds.device_public_key),
+                    tsa_anchor_pem: None,
+                    detached_time_stamp: None,
+                },
+            )
+            .unwrap();
+            serde_json::to_value(&report).unwrap()
+        };
+        assert_eq!(failed(&png_bytes), Some(vec![]));
+        assert_eq!(report(&altered), report(&png_bytes));
     }
 
     #[test]

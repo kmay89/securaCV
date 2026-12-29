@@ -158,6 +158,27 @@ impl Vault<FilesystemVaultStore> {
             store: FilesystemVaultStore::new(cfg)?,
         })
     }
+
+    /// How many plaintext bytes the sealed envelope holds, read from the
+    /// envelope file with no token and no key. Nothing is decrypted and no
+    /// byte of the plaintext is read: the number is the length of the
+    /// ciphertext the file stores in the clear (without its authentication
+    /// tag), which anyone who can read the file already has. The id and
+    /// the ruleset are held as an unseal holds them. For a caller that has
+    /// to know, before a token is spent, whether an unseal would release
+    /// the number of bytes it expects.
+    #[cfg_attr(not(feature = "c2pa-media"), allow(dead_code))]
+    pub(crate) fn sealed_plaintext_len(
+        &self,
+        envelope_id: &str,
+        expected_ruleset_hash: [u8; 32],
+    ) -> Result<usize> {
+        let sanitized = sanitize_envelope_id(envelope_id)?;
+        let encoded = read_file(&self.store.envelope_path(&sanitized))?;
+        let envelope = VaultEnvelope::decode(&encoded)?;
+        envelope.validate(envelope_id, expected_ruleset_hash)?;
+        Ok(envelope.ciphertext_len())
+    }
 }
 
 impl<S: VaultStore> Vault<S> {
@@ -910,6 +931,60 @@ mod tests {
             },
         )?;
         assert_eq!(clear, b"raw bytes");
+        Ok(())
+    }
+
+    #[test]
+    fn the_sealed_length_is_read_with_no_token_and_held_to_the_id_and_ruleset() -> Result<()> {
+        let temp_dir = tempfile::tempdir()?;
+        let vault = Vault::new(VaultConfig {
+            local_path: temp_dir.path().join("vault"),
+            ..VaultConfig::default()
+        })?;
+        let envelope_id = "incident-len";
+        let ruleset_hash = [5u8; 32];
+        let (mut token, verifying_key, receipt_hash) =
+            make_break_glass_token(envelope_id, ruleset_hash);
+        let mut raw = vec![0xA5u8; 3600];
+        vault.seal(
+            envelope_id,
+            &mut token,
+            ruleset_hash,
+            &mut raw,
+            &verifying_key,
+            |hash| {
+                if hash != &receipt_hash {
+                    return Err(anyhow!("unexpected receipt hash"));
+                }
+                Ok(BreakGlassOutcome::Granted)
+            },
+        )?;
+        assert_eq!(vault.sealed_plaintext_len(envelope_id, ruleset_hash)?, 3600);
+        // What an unseal would refuse, this refuses: another ruleset, an
+        // envelope that is not there, an id the vault does not take.
+        assert!(vault.sealed_plaintext_len(envelope_id, [6u8; 32]).is_err());
+        assert!(vault
+            .sealed_plaintext_len("incident-absent", ruleset_hash)
+            .is_err());
+        assert!(vault
+            .sealed_plaintext_len("../incident-len", ruleset_hash)
+            .is_err());
+        // Reading the length spent nothing: a granted token still unseals.
+        let (mut valid, verifying_key, receipt_hash) =
+            make_break_glass_token(envelope_id, ruleset_hash);
+        let clear = vault.unseal(
+            envelope_id,
+            &mut valid,
+            ruleset_hash,
+            &verifying_key,
+            |hash| {
+                if hash != &receipt_hash {
+                    return Err(anyhow!("unexpected receipt hash"));
+                }
+                Ok(BreakGlassOutcome::Granted)
+            },
+        )?;
+        assert_eq!(clear.len(), 3600);
         Ok(())
     }
 
