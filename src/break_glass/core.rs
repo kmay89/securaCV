@@ -2096,7 +2096,14 @@ impl BreakGlass {
         } else {
             match required {
                 Err(reason) => BreakGlassOutcome::Denied { reason },
-                Ok(required) if trustees_used.len() >= required => BreakGlassOutcome::Granted,
+                // The n-of-m floor always holds; the emergency profile only
+                // raises it (`required` is n, or the emergency threshold > n).
+                Ok(required)
+                    if trustees_used.len() >= policy.n as usize
+                        && trustees_used.len() >= required =>
+                {
+                    BreakGlassOutcome::Granted
+                }
                 Ok(required) => BreakGlassOutcome::Denied {
                     reason: format!(
                         "insufficient approvals: {}/{}{}",
