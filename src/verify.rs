@@ -127,6 +127,8 @@ pub struct BreakGlassReceiptCounts {
     pub redeemed: u64,
     /// `Unsealed` rows: one per decrypt the device recorded after a redemption.
     pub unsealed: u64,
+    /// `Vetoed` rows: one per grant a trustee stopped (custody epoch).
+    pub vetoed: u64,
 }
 
 /// What a checkpoint's signature was found to cover (see `log::checkpoint_message`).
@@ -819,7 +821,9 @@ where
         match receipt.outcome {
             BreakGlassOutcome::Granted => granted += 1,
             BreakGlassOutcome::Denied { .. } => denied += 1,
-            BreakGlassOutcome::TokenRedeemed { .. } | BreakGlassOutcome::Unsealed { .. } => {}
+            BreakGlassOutcome::TokenRedeemed { .. }
+            | BreakGlassOutcome::Unsealed { .. }
+            | BreakGlassOutcome::Vetoed { .. } => {}
         }
         let approvals: Vec<Approval> = serde_json::from_str(&approvals_json)?;
         let commitment = approvals_commitment(&approvals);
@@ -893,6 +897,7 @@ where
         denied,
         redeemed: redemptions.redeemed(),
         unsealed: redemptions.unsealed(),
+        vetoed: redemptions.vetoed(),
     })
 }
 
@@ -1340,13 +1345,17 @@ pub fn classify_warning(warning: &str) -> WarningKind {
     }
 }
 
-/// What a redemption row must restate about the grant it redeems.
+/// What a redemption or veto row must restate about the grant it names.
 #[derive(Debug, Clone)]
 struct GrantFacts {
     vault_envelope_id: String,
     ruleset_hash: [u8; 32],
     request_hash: [u8; 32],
-    time_bucket: crate::TimeBucket,
+    policy_commitment: [u8; 32],
+    /// The bucket the grant's token redeems in
+    /// (`BreakGlassReceipt::redemption_bucket`): the grant's own bucket, or
+    /// the bucket at its not-before under a custody-epoch cooling-off.
+    redemption_bucket: crate::TimeBucket,
 }
 
 /// The token-redemption bookkeeping of one receipt-chain walk, shared by
@@ -1376,6 +1385,8 @@ pub struct RedemptionLedger {
     /// checked against the redemption it completes (U1–U5).
     redemptions: std::collections::HashMap<[u8; 32], RedemptionFacts>,
     unsealed_redemptions: std::collections::HashSet<[u8; 32]>,
+    /// Grants a trustee vetoed (custody epoch), by chain hash (V1–V6).
+    vetoed_grants: std::collections::HashSet<[u8; 32]>,
 }
 
 /// What an `Unsealed` row must restate from the redemption it completes.
@@ -1404,7 +1415,8 @@ impl RedemptionLedger {
                         vault_envelope_id: receipt.vault_envelope_id.clone(),
                         ruleset_hash: receipt.ruleset_hash,
                         request_hash: receipt.request_hash,
-                        time_bucket: receipt.time_bucket,
+                        policy_commitment: receipt.policy_commitment,
+                        redemption_bucket: receipt.redemption_bucket(),
                     },
                 );
                 Ok(())
@@ -1444,10 +1456,18 @@ impl RedemptionLedger {
                          of the Granted receipt it redeems"
                     ));
                 }
-                if grant.time_bucket != receipt.time_bucket {
+                if grant.redemption_bucket != receipt.time_bucket {
                     return Err(anyhow!(
                         "redemption row is stamped outside the bucket its grant was issued in \
                          (a token is only redeemable inside that bucket)"
+                    ));
+                }
+                // V6: the gate refuses a vetoed grant's token for good.
+                if self.vetoed_grants.contains(receipt_entry_hash) {
+                    return Err(anyhow!(
+                        "Granted receipt {} is redeemed after a trustee vetoed it — the unseal \
+                         gate refuses a vetoed grant's token",
+                        hex::encode(receipt_entry_hash)
                     ));
                 }
                 if !approvals.is_empty() || !receipt.trustees_used.is_empty() {
@@ -1512,7 +1532,60 @@ impl RedemptionLedger {
                 }
                 Ok(())
             }
+            BreakGlassOutcome::Vetoed {
+                receipt_entry_hash,
+                after_redemption,
+                ..
+            } => {
+                // V1: names an earlier Granted receipt.
+                let Some(grant) = self.grants.get(receipt_entry_hash) else {
+                    return Err(anyhow!(
+                        "veto names receipt {} but no earlier Granted receipt has that hash",
+                        hex::encode(receipt_entry_hash)
+                    ));
+                };
+                // V2: one veto per grant (one suffices; the kernel refuses a second).
+                if !self.vetoed_grants.insert(*receipt_entry_hash) {
+                    return Err(anyhow!(
+                        "Granted receipt {} is vetoed twice — the kernel records one veto per grant",
+                        hex::encode(receipt_entry_hash)
+                    ));
+                }
+                // V3: restates its grant.
+                if grant.vault_envelope_id != receipt.vault_envelope_id
+                    || grant.ruleset_hash != receipt.ruleset_hash
+                    || grant.request_hash != receipt.request_hash
+                    || grant.policy_commitment != receipt.policy_commitment
+                {
+                    return Err(anyhow!(
+                        "veto row does not restate the envelope, ruleset, request hash and policy \
+                         commitment of the Granted receipt it names"
+                    ));
+                }
+                // V4: carries no approvals and credits nobody with consent.
+                if !approvals.is_empty() || !receipt.trustees_used.is_empty() {
+                    return Err(anyhow!(
+                        "veto row carries approvals or names trustees as approving"
+                    ));
+                }
+                // V5: says truthfully whether the token was already spent.
+                let redeemed = self.redeemed_grants.contains(receipt_entry_hash);
+                if *after_redemption != redeemed {
+                    return Err(anyhow!(
+                        "veto row says after_redemption={} but the chain {} a redemption of its \
+                         grant before it",
+                        after_redemption,
+                        if redeemed { "holds" } else { "holds no" }
+                    ));
+                }
+                Ok(())
+            }
         }
+    }
+
+    /// How many `Vetoed` rows were observed.
+    pub fn vetoed(&self) -> u64 {
+        self.vetoed_grants.len() as u64
     }
 
     /// How many redemption rows were observed.
@@ -1861,6 +1934,29 @@ pub(crate) fn verify_receipt_quorum(
             distinct_keys.len(),
             policy.n
         ));
+    }
+    // Custody epoch: a grant under a policy with a cooling-off carries the
+    // schedule its terms imply (the exact not-before, or the emergency
+    // threshold met) and the full roster to notify; a grant under one without
+    // carries none.
+    crate::break_glass::verify_custody_terms(policy, receipt, distinct_keys.len())?;
+    // V7: a veto is signed by a trustee of the grant's policy era, under the
+    // veto domain, over the grant's entry hash — Ed25519 against that
+    // trustee's pinned key.
+    if let Some((grant, trustee, signature, _)) = receipt.veto_record() {
+        let Some(entry) = policy.trustee(trustee) else {
+            return Err(anyhow!(
+                "veto is signed as '{}', who is not a trustee of the grant's policy era",
+                trustee.0
+            ));
+        };
+        if !crate::break_glass::verify_veto(&entry.public_key, &grant, signature) {
+            return Err(anyhow!(
+                "veto signature from trustee '{}' does not verify against their key over the \
+                 grant's entry hash",
+                trustee.0
+            ));
+        }
     }
     // §3.6 truthful attribution: the trustees the receipt NAMES must be the
     // trustees whose approvals verify — a valid quorum from Alice must not
@@ -2310,6 +2406,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         };
         assert!(verify_receipt_quorum(&policy, &[], &forged, &[]).is_err());
 
@@ -2383,6 +2480,7 @@ mod tests {
             purpose: Some("incident".to_string()),
             context: Some(context),
             request_bucket: Some(bucket),
+            custody: None,
         };
         assert!(
             verify_receipt_quorum(&policy, &[], &honest, std::slice::from_ref(&approval)).is_ok()
@@ -2437,6 +2535,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         };
         // history contains only the real current policy's era.
         let history = vec![policy.clone()];

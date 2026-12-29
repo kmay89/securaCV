@@ -150,10 +150,14 @@ pub fn explain_failure(kind: FailureKind) -> FailureExplanation {
             what: "the break-glass chain's record of spent tokens is inconsistent: a nonce \
                    redeemed twice, a redemption naming no earlier Granted receipt, a nonce \
                    burned in the anti-replay table with no signed redemption row behind it, \
-                   or an unseal record that names no redemption or repeats one.",
+                   an unseal record that names no redemption or repeats one, or a \
+                   custody-epoch veto that names no grant, repeats one, misstates whether \
+                   the token was already spent, or is followed by a redemption of the grant \
+                   it stopped.",
             likely_causes: "a single-use token was replayed (its burn row deleted and the \
-                   token presented again); a redemption row was forged or removed from the \
-                   chain tail; the token was spent by a build that wrote no redemption rows.",
+                   token presented again); a redemption or veto row was forged or removed \
+                   from the chain tail; the token was spent by a build that wrote no \
+                   redemption rows, or that did not honor a recorded veto.",
             next_steps: "treat the unseal as possibly repeated. Compare the chain head \
                    against its last anchor, ask who held the token file, and check the \
                    vault for an unsealed artifact that no redemption row accounts for.",

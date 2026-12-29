@@ -646,7 +646,8 @@ function trustedKeyBytes(opts) {
 }
 
 // Returns { status, ok, error?, sealed_events, break_glass_granted, break_glass_denied,
-//           break_glass_redeemed, export_receipts, pq_checked, warnings,
+//           break_glass_redeemed, break_glass_unsealed, break_glass_vetoed,
+//           export_receipts, pq_checked, warnings,
 //           whole_envelope_digest, authorship }.
 //
 // Trust caveat, the same as verifyExportBundle's: the envelope carries its own
@@ -663,6 +664,7 @@ async function verifyEnvelope(envelope, opts = {}) {
     break_glass_denied: 0,
     break_glass_redeemed: 0,
     break_glass_unsealed: 0,
+    break_glass_vetoed: 0,
     export_receipts: 0,
     export_receipts_authorized: 0,
     pq_checked: false,
@@ -763,6 +765,7 @@ async function verifyEnvelope(envelope, opts = {}) {
     const redeemedGrants = new Set();
     const redemptions = new Map();
     const unsealedRedemptions = new Set();
+    const vetoedGrants = new Set();
     for (let i = 0; i < bg.entries.length; i++) {
       const e = bg.entries[i];
       const receipt = JSON.parse(e.payload_json);
@@ -776,11 +779,19 @@ async function verifyEnvelope(envelope, opts = {}) {
       const redeemed = receipt.outcome && receipt.outcome.TokenRedeemed;
       if (receipt.outcome === 'Granted' || (receipt.outcome && receipt.outcome.Granted !== undefined)) {
         result.break_glass_granted++;
+        // Custody epoch (src/break_glass/core.rs BreakGlassReceipt::redemption_bucket):
+        // a delayed grant's token redeems in the one bucket starting at its
+        // not-before; every other grant's in its own bucket.
+        const sched = receipt.custody && receipt.custody.schedule;
+        const bucket = (sched && sched.profile === 'delayed')
+          ? { start_epoch_s: sched.not_before_s, size_s: receipt.time_bucket.size_s }
+          : receipt.time_bucket;
         grants.set(entryHex, {
           envelope: receipt.vault_envelope_id,
           ruleset: bytesToHex(toBytes(receipt.ruleset_hash)),
           request: bytesToHex(toBytes(receipt.request_hash)),
-          bucket: receipt.time_bucket,
+          policy: bytesToHex(toBytes(receipt.policy_commitment || new Array(32).fill(0))),
+          bucket,
         });
       } else if (redeemed) {
         // Mirrors src/verify.rs RedemptionLedger: one signed row per spent
@@ -803,6 +814,9 @@ async function verifyEnvelope(envelope, opts = {}) {
         if (grant.bucket.start_epoch_s !== receipt.time_bucket.start_epoch_s
           || grant.bucket.size_s !== receipt.time_bucket.size_s) {
           throw fail('redemption row is stamped outside the bucket its grant was issued in');
+        }
+        if (vetoedGrants.has(grantHex)) {
+          throw fail(`Granted receipt ${grantHex} is redeemed after a trustee vetoed it — the unseal gate refuses a vetoed grant's token`); // V6
         }
         if (approvals.length > 0 || (receipt.trustees_used && receipt.trustees_used.length > 0)) {
           throw fail('redemption row carries approvals or names trustees');
@@ -839,6 +853,32 @@ async function verifyEnvelope(envelope, opts = {}) {
           throw fail('unseal record carries approvals or names trustees');
         }
         result.break_glass_unsealed++;
+      } else if (receipt.outcome && receipt.outcome.Vetoed) {
+        // Mirrors src/verify.rs RedemptionLedger V1–V5 (same strings). The veto
+        // signature itself (V7) needs the trustee policy, which an envelope does
+        // not carry — like the quorum, it is checked by log_verify and receipts.
+        const v = receipt.outcome.Vetoed;
+        const fail = (why) => chainFail('break-glass token redemption invalid: ' + why,
+          'break_glass_receipts', i, 'token_redemption');
+        const grantHex = bytesToHex(toBytes(v.receipt_entry_hash));
+        const grant = grants.get(grantHex);
+        if (!grant) throw fail(`veto names receipt ${grantHex} but no earlier Granted receipt has that hash`);
+        if (vetoedGrants.has(grantHex)) throw fail(`Granted receipt ${grantHex} is vetoed twice — the kernel records one veto per grant`);
+        vetoedGrants.add(grantHex);
+        if (grant.envelope !== receipt.vault_envelope_id
+          || grant.ruleset !== bytesToHex(toBytes(receipt.ruleset_hash))
+          || grant.request !== bytesToHex(toBytes(receipt.request_hash))
+          || grant.policy !== bytesToHex(toBytes(receipt.policy_commitment || new Array(32).fill(0)))) {
+          throw fail('veto row does not restate the envelope, ruleset, request hash and policy commitment of the Granted receipt it names');
+        }
+        if (approvals.length > 0 || (receipt.trustees_used && receipt.trustees_used.length > 0)) {
+          throw fail('veto row carries approvals or names trustees as approving');
+        }
+        const wasRedeemed = redeemedGrants.has(grantHex);
+        if (v.after_redemption !== wasRedeemed) {
+          throw fail(`veto row says after_redemption=${v.after_redemption} but the chain ${wasRedeemed ? 'holds' : 'holds no'} a redemption of its grant before it`);
+        }
+        result.break_glass_vetoed++;
       } else {
         result.break_glass_denied++;
       }

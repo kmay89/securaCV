@@ -813,6 +813,16 @@ fn facts(shape: Shape, names: &mut Names) -> Option<Facts> {
                     None,
                     Some(("redemption", *redemption_entry_hash)),
                 ),
+                BreakGlassOutcome::Vetoed {
+                    receipt_entry_hash, ..
+                } => (
+                    "break-glass-vetoed",
+                    SECURITY_ALERT,
+                    None,
+                    "0",
+                    None,
+                    Some(("vetoed grant", *receipt_entry_hash)),
+                ),
             };
             let mut details = Vec::new();
             if let Some(case_ref) = r.context.as_ref().and_then(|c| names.case_ref(c)) {

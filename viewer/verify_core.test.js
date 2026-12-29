@@ -643,6 +643,53 @@ describe('handoff-era receipts: context, authorizing_receipt and the unseal reco
     assert.equal(report.error, `break-glass token redemption invalid: unseal record names receipt ${'09'.repeat(32)} but no earlier redemption row has that hash`);
   });
 
+  // Custody-epoch veto rows (src/verify.rs RedemptionLedger V1–V6, same strings).
+  function vetoOfFirstGrant(envelope, afterRedemption) {
+    const rows = envelope.ledgers.break_glass_receipts.entries;
+    const i = rows.findIndex((e) => JSON.parse(e.payload_json).outcome === 'Granted');
+    const grant = JSON.parse(rows[i].payload_json);
+    const redemption = rows.map((e) => JSON.parse(e.payload_json)).find((r) => r.outcome && r.outcome.TokenRedeemed);
+    return {
+      vault_envelope_id: grant.vault_envelope_id, request_hash: grant.request_hash, ruleset_hash: grant.ruleset_hash,
+      time_bucket: grant.time_bucket, trustees_used: [], approvals_commitment: redemption.approvals_commitment,
+      policy_commitment: grant.policy_commitment,
+      outcome: { Vetoed: { receipt_entry_hash: Array.from(V.hexToBytes(rows[i].entry_hash)), trustee: 'alice',
+        signature: new Array(64).fill(7), after_redemption: afterRedemption } },
+      purpose: null, context: null, request_bucket: null,
+    };
+  }
+
+  it('counts a veto recorded after its grant was redeemed (the veto changes nothing)', async () => {
+    const envelope = loadFixture('valid_envelope_unsealed.json');
+    await appendBreakGlassRow(envelope, vetoOfFirstGrant(envelope, true));
+    const report = await V.verifyEnvelope(envelope);
+    assert.equal(report.ok, true, report.error);
+    assert.equal(report.break_glass_vetoed, 1);
+    assert.equal(report.break_glass_denied, 0);
+  });
+
+  it('fails a veto that says the token was not yet spent when the chain shows it was (V5)', async () => {
+    const envelope = loadFixture('valid_envelope_unsealed.json');
+    await appendBreakGlassRow(envelope, vetoOfFirstGrant(envelope, false));
+    const report = await V.verifyEnvelope(envelope);
+    assert.equal(report.failure.kind, 'token_redemption');
+    assert.equal(report.error, 'break-glass token redemption invalid: veto row says after_redemption=false but the chain holds a redemption of its grant before it');
+  });
+
+  it('fails a veto naming no grant, and a second veto of one grant (V1, V2)', async () => {
+    let envelope = loadFixture('valid_envelope_unsealed.json');
+    const stray = vetoOfFirstGrant(envelope, true);
+    stray.outcome.Vetoed.receipt_entry_hash = rep(9);
+    await appendBreakGlassRow(envelope, stray);
+    let report = await V.verifyEnvelope(envelope);
+    assert.equal(report.error, `break-glass token redemption invalid: veto names receipt ${'09'.repeat(32)} but no earlier Granted receipt has that hash`);
+    envelope = loadFixture('valid_envelope_unsealed.json');
+    await appendBreakGlassRow(envelope, vetoOfFirstGrant(envelope, true));
+    await appendBreakGlassRow(envelope, vetoOfFirstGrant(envelope, true));
+    report = await V.verifyEnvelope(envelope);
+    assert.match(report.error, /^break-glass token redemption invalid: Granted receipt [0-9a-f]{64} is vetoed twice — the kernel records one veto per grant$/);
+  });
+
   it('fails an envelope whose re-signed export receipt names a grant that does not exist (R2, export_authorization)', async () => {
     const envelope = loadFixture('valid_envelope_unsealed.json');
     const exp = envelope.ledgers.export_receipts;

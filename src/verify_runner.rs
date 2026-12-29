@@ -88,6 +88,11 @@ pub struct VerifyReport {
     /// exists — and `None` on a failed report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub break_glass_unsealed: Option<u64>,
+    /// `Vetoed` rows: grants a trustee stopped (custody epoch,
+    /// `docs/design/custody_epoch.md`). `None` when zero — so a report is
+    /// byte-identical until the first veto exists — and on a failed report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_glass_vetoed: Option<u64>,
     pub export_receipts_verified: u64,
     /// Export receipts that name the Granted receipt whose token authorized
     /// them (`authorizing_receipt`), each link checked (rules R0–R6). `None`
@@ -133,6 +138,7 @@ impl VerifyReport {
             break_glass_denied: 0,
             break_glass_redeemed: 0,
             break_glass_unsealed: None,
+            break_glass_vetoed: None,
             export_receipts_verified: 0,
             export_receipts_authorized: None,
             alarm_count: 0,
@@ -237,6 +243,7 @@ fn run_full_verify_impl(
             // A count of verified records has no meaning on a failed report.
             report.clock_provenance_verified = None;
             report.break_glass_unsealed = None;
+            report.break_glass_vetoed = None;
             report.export_receipts_authorized = None;
         }
     }
@@ -353,6 +360,7 @@ fn run_inner(
     report.break_glass_denied = counts.denied;
     report.break_glass_redeemed = counts.redeemed;
     report.break_glass_unsealed = (counts.unsealed > 0).then_some(counts.unsealed);
+    report.break_glass_vetoed = (counts.vetoed > 0).then_some(counts.vetoed);
 
     report.export_receipts_verified = verify::verify_export_receipts_with(
         conn,
@@ -1150,6 +1158,7 @@ mod tests {
             break_glass_denied: 0,
             break_glass_redeemed: 0,
             break_glass_unsealed: None,
+            break_glass_vetoed: None,
             export_receipts_verified: 1,
             export_receipts_authorized: None,
             alarm_count: 0,

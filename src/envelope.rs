@@ -403,6 +403,10 @@ pub struct EnvelopeReport {
     pub break_glass_redeemed: u64,
     /// `Unsealed` rows: decrypts the device recorded after a redemption.
     pub break_glass_unsealed: u64,
+    /// `Vetoed` rows: grants a trustee stopped (custody epoch). The veto
+    /// signature needs the trustee policy, which an envelope does not carry;
+    /// the walk checks the row's structure (V1–V6), as for the quorum.
+    pub break_glass_vetoed: u64,
     pub export_receipts: u64,
     /// Export receipts that name their authorizing grant (R0–R6 held).
     pub export_receipts_authorized: u64,
@@ -595,7 +599,8 @@ pub fn verify_envelope(envelope: &EvidenceEnvelope, mode: SignatureMode) -> Resu
             crate::BreakGlassOutcome::Granted => granted += 1,
             crate::BreakGlassOutcome::Denied { .. } => denied += 1,
             crate::BreakGlassOutcome::TokenRedeemed { .. }
-            | crate::BreakGlassOutcome::Unsealed { .. } => {}
+            | crate::BreakGlassOutcome::Unsealed { .. }
+            | crate::BreakGlassOutcome::Vetoed { .. } => {}
         }
         // Chain-internal redemption rules (one redemption per nonce and per
         // grant, restating the grant it redeems). The burn table is not part
@@ -776,6 +781,7 @@ pub fn verify_envelope(envelope: &EvidenceEnvelope, mode: SignatureMode) -> Resu
         break_glass_denied: denied,
         break_glass_redeemed: redeemed,
         break_glass_unsealed: unsealed,
+        break_glass_vetoed: redemptions.vetoed(),
         export_receipts: envelope.ledgers.export_receipts.entries.len() as u64,
         export_receipts_authorized,
         pq_checked,

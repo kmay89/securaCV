@@ -4526,20 +4526,143 @@ CREATE TABLE IF NOT EXISTS conformance_alarms (
         self.append_break_glass_receipt(&unsealed, &[])
     }
 
+    /// The outcome of the receipt a token names, as the unseal gate honors
+    /// it: [`break_glass_receipt_outcome_for_verifier`] (signature, binding,
+    /// quorum and custody terms re-derived), then, for a `Granted` receipt,
+    /// the custody-epoch gate against the kernel clock ([`custody_gate`]: a
+    /// vetoed grant is refused, a delayed grant is refused before its
+    /// not-before). Every path that honors a token — unseal, export, frame
+    /// sealing, redemption — asks through here; minting a token does not
+    /// (`sign_break_glass_token` runs before any not-before by design).
     pub fn break_glass_receipt_outcome(
         &self,
         expected_envelope_id: &str,
         expected_ruleset_hash: [u8; 32],
         receipt_entry_hash: &[u8; 32],
     ) -> Result<break_glass::BreakGlassOutcome> {
-        break_glass_receipt_outcome_for_verifier(
+        let outcome = break_glass_receipt_outcome_for_verifier(
             &self.conn,
             &self.device_verifying_key(),
             expected_envelope_id,
             expected_ruleset_hash,
             receipt_entry_hash,
             self.device_pq_public_key_ref(),
-        )
+        )?;
+        if matches!(outcome, break_glass::BreakGlassOutcome::Granted) {
+            let Some(row) = break_glass_row_by_entry_hash(&self.conn, receipt_entry_hash)? else {
+                return Err(anyhow!("break-glass receipt not found for token"));
+            };
+            let receipt: break_glass::BreakGlassReceipt = serde_json::from_str(&row.payload_json)?;
+            custody_gate(
+                &self.conn,
+                &receipt,
+                receipt_entry_hash,
+                TimeBucket::now(600)?,
+            )?;
+        }
+        Ok(outcome)
+    }
+
+    /// Record one trustee's veto of a `Granted` receipt (custody epoch,
+    /// spec/quorum_unseal_v2.md §3.5). The veto signature is verified —
+    /// Ed25519 under `DOMAIN_BREAK_GLASS_VETO` over the grant's entry hash,
+    /// against the vetoing trustee's key on the grant's policy roster (the
+    /// current policy, or an era the authenticated policy-change history
+    /// proves) — and only then is a device-signed `Vetoed` row appended, in
+    /// one transaction. Any trustee of that roster may veto, signer or not.
+    /// A second veto of one grant is refused (one suffices). A veto of a
+    /// grant already redeemed is recorded with `after_redemption: true` and
+    /// changes nothing: the cleartext was released. Returns the row's entry
+    /// hash and that flag.
+    pub fn record_veto(&mut self, veto: &break_glass::Veto) -> Result<([u8; 32], bool)> {
+        let now_bucket = TimeBucket::now(600)?;
+        self.in_immediate_write_tx("break_glass_veto", |kernel| {
+            kernel.record_veto_locked(veto, now_bucket)
+        })
+    }
+
+    fn record_veto_locked(
+        &mut self,
+        veto: &break_glass::Veto,
+        now_bucket: TimeBucket,
+    ) -> Result<([u8; 32], bool)> {
+        let h = hex::encode(veto.grant_entry_hash);
+        let Some(row) = break_glass_row_by_entry_hash(&self.conn, &veto.grant_entry_hash)? else {
+            return Err(anyhow!(
+                "veto refused: receipt {} is not in the receipt chain",
+                h
+            ));
+        };
+        let granted: break_glass::BreakGlassReceipt = serde_json::from_str(&row.payload_json)?;
+        if !matches!(granted.outcome, break_glass::BreakGlassOutcome::Granted) {
+            return Err(anyhow!(
+                "veto refused: receipt {} is not a Granted receipt",
+                h
+            ));
+        }
+        // The roster the grant was decided under.
+        let current = self.break_glass_policy_checked()?.cloned();
+        let policy = match current {
+            Some(p)
+                if granted.policy_commitment == [0u8; 32]
+                    || granted.policy_commitment == p.commitment() =>
+            {
+                p
+            }
+            _ => {
+                let lineage = crate::verify_helpers::lineage_verifying_keys(
+                    &self.conn,
+                    &self.device_verifying_key(),
+                )?;
+                let eras = crate::verify::load_authenticated_policy_eras(
+                    &self.conn,
+                    &lineage,
+                    self.device_pq_public_key_ref(),
+                )?;
+                eras.into_iter()
+                    .find(|p| p.commitment() == granted.policy_commitment)
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "veto refused: the policy era receipt {} was decided under cannot be \
+                             resolved, so the vetoing trustee's key cannot be checked",
+                            h
+                        )
+                    })?
+            }
+        };
+        let Some(entry) = policy.trustee(&veto.trustee) else {
+            return Err(anyhow!(
+                "veto refused: '{}' is not a trustee of the policy that granted receipt {}",
+                break_glass::display_safe(&veto.trustee.0),
+                h
+            ));
+        };
+        if !break_glass::verify_veto(&entry.public_key, &veto.grant_entry_hash, &veto.signature) {
+            return Err(anyhow!(
+                "veto refused: the signature does not verify against trustee '{}''s key over \
+                 receipt {} (signed for another grant, or with another key)",
+                break_glass::display_safe(&veto.trustee.0),
+                h
+            ));
+        }
+        if let Some(existing) = break_glass_veto_for_grant(&self.conn, &veto.grant_entry_hash)? {
+            return Err(anyhow!(
+                "veto refused: receipt {} is already vetoed (record {}); one veto suffices",
+                h,
+                hex::encode(existing)
+            ));
+        }
+        let after_redemption =
+            break_glass_redemption_for_grant(&self.conn, &veto.grant_entry_hash)?.is_some();
+        let row = break_glass::BreakGlassReceipt::veto_of(
+            &granted,
+            veto.grant_entry_hash,
+            veto,
+            after_redemption,
+            now_bucket,
+        )?;
+        let entry_hash = self.append_break_glass_receipt(&row, &[])?;
+        Ok((entry_hash, after_redemption))
     }
 }
 
@@ -5256,6 +5379,53 @@ pub(crate) fn break_glass_redemption_for_grant(
     })
 }
 
+/// The `Vetoed` row that names `grant`, by its entry hash (custody epoch).
+pub fn break_glass_veto_for_grant(conn: &Connection, grant: &[u8; 32]) -> Result<Option<[u8; 32]>> {
+    break_glass_find_entry(conn, |r| {
+        r.veto_record()
+            .is_some_and(|(vetoed, _, _, _)| &vetoed == grant)
+    })
+}
+
+/// The custody-epoch half of the unseal gate, for a `Granted` receipt whose
+/// chain hash is `grant_hash`, against the kernel clock's `now_bucket`
+/// (spec/quorum_unseal_v2.md §3.5; docs/design/custody_epoch.md):
+///
+/// - a vetoed grant is refused, whenever the veto was recorded;
+/// - a delayed grant is refused while `now_bucket.start_epoch_s <
+///   not_before_s`. `not_before_s` is a bucket boundary and `now_bucket` is
+///   the floor of the clock to a bucket of the same size, so the comparison
+///   is exact: it holds from the instant `not_before_s` on, never earlier.
+///   (The token's own bucket — the one starting at `not_before_s` — then
+///   closes the window ten minutes later; the window moves, it does not
+///   widen.)
+pub fn custody_gate(
+    conn: &Connection,
+    receipt: &break_glass::BreakGlassReceipt,
+    grant_hash: &[u8; 32],
+    now_bucket: TimeBucket,
+) -> Result<()> {
+    if let Some(veto_hash) = break_glass_veto_for_grant(conn, grant_hash)? {
+        return Err(anyhow!(
+            "break-glass grant {} was vetoed by a trustee (veto record {}) — its token is \
+             refused for good; a new unseal needs a new request and fresh approvals",
+            hex::encode(grant_hash),
+            hex::encode(veto_hash)
+        ));
+    }
+    if let Some(not_before_s) = receipt.not_before_s() {
+        if now_bucket.start_epoch_s < not_before_s {
+            let (y, mo, d, hh, mm, _) = epoch_civil_utc(not_before_s);
+            return Err(anyhow!(
+                "break-glass grant is in its cooling-off: not before \
+                 {y:04}-{mo:02}-{d:02} {hh:02}:{mm:02} UTC (any one trustee may veto it until \
+                 it is redeemed)"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The `Unsealed` row that completes `redemption`, by its entry hash.
 pub(crate) fn break_glass_unsealed_for_redemption(
     conn: &Connection,
@@ -5306,6 +5476,9 @@ mod disclosure_tests;
 
 #[cfg(test)]
 mod break_glass_reader_tests;
+
+#[cfg(test)]
+mod custody_epoch_tests;
 
 pub(crate) fn blob32(bytes: Vec<u8>, context: &str) -> Result<[u8; 32]> {
     if bytes.len() != 32 {
@@ -5854,6 +6027,11 @@ pub fn break_glass_receipt_outcome_for_verifier(
                 policy.n
             ));
         }
+        // Custody epoch, fail-closed at the gate too: the schedule the
+        // grant records is the one its policy implies (and an emergency
+        // grant carries its higher threshold).
+        break_glass::verify_custody_terms(&policy, &receipt, valid)
+            .map_err(|e| anyhow!("break-glass receipt custody terms failed: {}", e))?;
         // §3.6 truthful attribution, fail-closed at the gate too: the
         // trustees the receipt names must be exactly the trustees whose
         // approvals verify.
@@ -8204,6 +8382,7 @@ mod tests {
             purpose: Some(request.purpose.clone()),
             context: None,
             request_bucket: Some(bucket),
+            custody: None,
         };
         let forged_hash = kernel.append_break_glass_receipt(&forged, &[])?;
         let dev = kernel.device_verifying_key();

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::crypto::signatures::{
-    sign_ed25519_only, verify_ed25519_only, DOMAIN_BREAK_GLASS_TOKEN,
+    sign_ed25519_only, verify_ed25519_only, DOMAIN_BREAK_GLASS_TOKEN, DOMAIN_BREAK_GLASS_VETO,
     DOMAIN_POLICY_CHANGE_APPROVAL, DOMAIN_TRUSTEE_APPROVAL,
 };
 use crate::vault::crypto::VaultCryptoMode;
@@ -36,6 +36,119 @@ pub struct QuorumPolicy {
     pub trustees: Vec<TrusteeEntry>,
     #[serde(default)]
     pub vault: VaultPolicy,
+    /// The custody epoch (spec/quorum_unseal_v2.md §3.5): a cooling-off delay
+    /// between authorization and unseal, a single-trustee veto, and an
+    /// optional emergency profile. `None` on every policy written before it
+    /// existed and on a policy that does not opt in; such a policy, its
+    /// commitments and its receipts behave exactly as before
+    /// (docs/design/custody_epoch.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_epoch: Option<CustodyEpoch>,
+}
+
+/// Version of the [`CustodyEpoch`] shape this build writes and accepts.
+pub const CUSTODY_EPOCH_VERSION: u32 = 1;
+
+/// The bucket every custody-epoch instant is coarsened to (Invariant III):
+/// a delay is a whole number of these, and `not_before` is a boundary of one.
+pub const CUSTODY_BUCKET_S: u32 = 600;
+
+/// The cooling-off a policy gets when it opts into the custody epoch without
+/// naming a delay: 24 hours.
+pub const DEFAULT_COOLING_OFF_S: u64 = 24 * 60 * 60;
+
+/// The longest cooling-off a policy may set: 30 days. A delay beyond this
+/// is a vault nobody can open in time, not a deliberation window.
+pub const MAX_COOLING_OFF_S: u64 = 30 * 24 * 60 * 60;
+
+/// A policy's custody-epoch terms (`securacv` custody epoch v1). Bound into
+/// both policy commitments when present, so a policy change that adds,
+/// removes or alters them needs the current quorum's consent, and a receipt's
+/// `policy_commitment` names the terms it was decided under.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustodyEpoch {
+    /// Always [`CUSTODY_EPOCH_VERSION`].
+    pub version: u32,
+    /// Seconds between the END of the request's bucket and `not_before`. A
+    /// positive multiple of [`CUSTODY_BUCKET_S`], at most [`MAX_COOLING_OFF_S`].
+    pub delay_s: u64,
+    /// Distinct trustee approvals the emergency profile needs (it skips the
+    /// delay). Strictly greater than the policy's `n`, at most `m`. `None`:
+    /// this policy has no emergency profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emergency_threshold: Option<u8>,
+}
+
+impl CustodyEpoch {
+    /// Terms with `delay_s` and an optional emergency threshold, version 1.
+    pub fn new(delay_s: u64, emergency_threshold: Option<u8>) -> Self {
+        Self {
+            version: CUSTODY_EPOCH_VERSION,
+            delay_s,
+            emergency_threshold,
+        }
+    }
+
+    /// The `not_before` a request opened in `request_bucket` carries: the
+    /// end of that bucket plus the delay. Because the delay is a whole number
+    /// of buckets, this is a bucket boundary, and since authorization happens
+    /// inside `request_bucket`, at least `delay_s` (and less than `delay_s`
+    /// plus one bucket) separates the grant from `not_before` — coarsening
+    /// never shortens the delay.
+    pub fn not_before_for(&self, request_bucket: TimeBucket) -> u64 {
+        request_bucket
+            .start_epoch_s
+            .saturating_add(request_bucket.size_s as u64)
+            .saturating_add(self.delay_s)
+    }
+
+    fn validate(&self, n: u8, m: u8) -> Result<()> {
+        if self.version != CUSTODY_EPOCH_VERSION {
+            return Err(anyhow!(
+                "custody epoch version {} is not supported (this build knows version {})",
+                self.version,
+                CUSTODY_EPOCH_VERSION
+            ));
+        }
+        if self.delay_s == 0 || !self.delay_s.is_multiple_of(CUSTODY_BUCKET_S as u64) {
+            return Err(anyhow!(
+                "custody epoch delay must be a positive whole number of {}-second buckets \
+                 (got {}s)",
+                CUSTODY_BUCKET_S,
+                self.delay_s
+            ));
+        }
+        if self.delay_s > MAX_COOLING_OFF_S {
+            return Err(anyhow!(
+                "custody epoch delay {}s exceeds the maximum {}s (30 days)",
+                self.delay_s,
+                MAX_COOLING_OFF_S
+            ));
+        }
+        if let Some(e) = self.emergency_threshold {
+            if e <= n || e > m {
+                return Err(anyhow!(
+                    "emergency threshold {} must be greater than the threshold {} and at most \
+                     the trustee count {} — speed costs consensus",
+                    e,
+                    n,
+                    m
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Bytes appended to a policy commitment when the terms are present.
+    fn commit_into(&self, hasher: &mut Sha256) {
+        hasher.update(b"securacv-custody-epoch");
+        hasher.update(self.version.to_le_bytes());
+        hasher.update(self.delay_s.to_le_bytes());
+        match self.emergency_threshold {
+            Some(e) => hasher.update([0x01, e]),
+            None => hasher.update([0x00]),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,6 +164,7 @@ impl QuorumPolicy {
             m: trustees.len() as u8,
             trustees,
             vault: VaultPolicy::default(),
+            custody_epoch: None,
         };
         policy.validate()?;
         Ok(policy)
@@ -97,6 +211,9 @@ impl QuorumPolicy {
                 ));
             }
         }
+        if let Some(epoch) = &self.custody_epoch {
+            epoch.validate(self.n, self.trustees.len() as u8)?;
+        }
         Ok(())
     }
 
@@ -124,7 +241,25 @@ impl QuorumPolicy {
             hasher.update(id_bytes);
             hasher.update(pk);
         }
+        // The custody epoch rides after every legacy field and only when
+        // present, so a policy without one commits byte-identically to the
+        // pre-epoch derivation (every existing receipt keeps resolving its
+        // era), while one with it commits to its exact terms.
+        if let Some(epoch) = &self.custody_epoch {
+            epoch.commit_into(&mut hasher);
+        }
         hasher.finalize().into()
+    }
+
+    /// The ids of every trustee on the roster, in roster order: the people a
+    /// custody-epoch grant must be made known to (signers and non-signers).
+    pub fn trustee_ids(&self) -> Vec<TrusteeId> {
+        self.trustees.iter().map(|t| t.id.clone()).collect()
+    }
+
+    /// The trustee entry for `id`, if it is on this roster.
+    pub fn trustee(&self, id: &TrusteeId) -> Option<&TrusteeEntry> {
+        self.trustees.iter().find(|t| t.id.0 == id.0)
     }
 
     /// A commitment to the WHOLE policy: the quorum identity (`commitment`)
@@ -378,6 +513,56 @@ pub struct UnlockRequest {
     /// in that case, so old approvals and old request files stay valid.
     #[serde(default)]
     pub context: Option<OperatorContext>,
+    /// Custody-epoch schedule (spec/quorum_unseal_v2.md §3.5): when the
+    /// unseal may happen, or that it is an emergency. Bound into the request
+    /// hash when present, so every trustee consents to it; `None` on every
+    /// request made under a policy without a custody epoch, which then hashes
+    /// byte-identically to the pre-epoch derivation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<UnsealSchedule>,
+}
+
+/// When a custody-epoch unseal may happen. Recorded on the receipt inside
+/// [`CustodyTerms`] and bound into the request hash (tags `0x02`, `0x03`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "profile", rename_all = "snake_case")]
+pub enum UnsealSchedule {
+    /// The normal profile: the token redeems in exactly one bucket, the one
+    /// that starts at `not_before_s` (a bucket boundary, epoch seconds), and
+    /// not before. Needs the policy's `n` approvals.
+    Delayed {
+        /// [`CustodyEpoch::not_before_for`] of the request's bucket.
+        not_before_s: u64,
+    },
+    /// The emergency profile: no cooling-off; the token redeems in the
+    /// authorization bucket, as a pre-epoch token did. Needs `threshold`
+    /// approvals, the policy's emergency threshold.
+    Emergency {
+        /// The emergency threshold the trustees consented to.
+        threshold: u8,
+    },
+}
+
+impl UnsealSchedule {
+    /// The schedule a request opened in `request_bucket` carries under
+    /// `epoch`: the delayed profile, or the emergency one when `emergency`.
+    /// Refuses the emergency profile when the policy defines none.
+    pub fn for_request(
+        epoch: &CustodyEpoch,
+        request_bucket: TimeBucket,
+        emergency: bool,
+    ) -> Result<Self> {
+        if emergency {
+            let threshold = epoch.emergency_threshold.ok_or_else(|| {
+                anyhow!("the stored policy defines no emergency profile (no emergency threshold)")
+            })?;
+            Ok(Self::Emergency { threshold })
+        } else {
+            Ok(Self::Delayed {
+                not_before_s: epoch.not_before_for(request_bucket),
+            })
+        }
+    }
 }
 
 impl UnlockRequest {
@@ -401,7 +586,14 @@ impl UnlockRequest {
             purpose: purpose.trim().to_string(),
             time_bucket,
             context: None,
+            schedule: None,
         })
+    }
+
+    /// Attach a custody-epoch schedule. It becomes part of the request hash.
+    pub fn with_schedule(mut self, schedule: UnsealSchedule) -> Self {
+        self.schedule = Some(schedule);
+        self
     }
 
     /// Attach validated §3.6 operator context. The context becomes part of
@@ -431,6 +623,7 @@ impl UnlockRequest {
             purpose: purpose.to_string(),
             time_bucket,
             context,
+            schedule: None,
         }
     }
 
@@ -485,6 +678,22 @@ impl UnlockRequest {
                 }
                 None => hasher.update([0x00]),
             }
+        }
+        // The custody-epoch schedule rides last, and only when present, under
+        // tags that can never open the context block (0x01): after the legacy
+        // fields the next byte is 0x01 (context), 0x02 or 0x03 (schedule), or
+        // nothing, so the encoding keeps exactly one parse and a request
+        // without a schedule hashes byte-identically to the pre-epoch
+        // derivation (golden vectors in the tests below).
+        match &self.schedule {
+            Some(UnsealSchedule::Delayed { not_before_s }) => {
+                hasher.update([0x02]);
+                hasher.update(not_before_s.to_le_bytes());
+            }
+            Some(UnsealSchedule::Emergency { threshold }) => {
+                hasher.update([0x03, *threshold]);
+            }
+            None => {}
         }
         hasher.finalize().into()
     }
@@ -799,6 +1008,278 @@ pub enum BreakGlassOutcome {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recipient_commitment: Option<[u8; 32]>,
     },
+    /// One trustee stopped a grant (custody epoch, spec/quorum_unseal_v2.md
+    /// §3.5): `signature` is that trustee's Ed25519 signature under
+    /// `DOMAIN_BREAK_GLASS_VETO` over `receipt_entry_hash`, the `Granted`
+    /// receipt's chain hash, verified against the trustee's key on the grant's
+    /// policy roster before this row was written. Written only by
+    /// `Kernel::record_veto`. The unseal gate refuses a vetoed grant's token
+    /// for good. `after_redemption` is true when the chain already held the
+    /// grant's redemption row: such a veto is recorded and changes nothing,
+    /// because the cleartext was already released.
+    Vetoed {
+        receipt_entry_hash: [u8; 32],
+        trustee: TrusteeId,
+        signature: Vec<u8>,
+        after_redemption: bool,
+    },
+}
+
+/// Version of the [`CustodyTerms`] shape this build writes.
+pub const CUSTODY_TERMS_VERSION: u32 = 1;
+
+/// What a `Granted` or `Denied` receipt records about the custody epoch: the
+/// schedule the request bound (so the request hash re-derives from receipt
+/// fields alone) and, under a policy with a custody epoch, every trustee on
+/// the roster — the people the operator must tell, over their precommitted
+/// channels, that a grant is pending. The kernel sends nothing; the list is
+/// the recorded duty, not a delivery record.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustodyTerms {
+    /// Always [`CUSTODY_TERMS_VERSION`].
+    pub version: u32,
+    /// The schedule the request carried (and the trustees signed).
+    pub schedule: UnsealSchedule,
+    /// Every trustee of the deciding policy, in roster order; empty when the
+    /// policy defined no custody epoch (the request was then denied).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notify_trustees: Vec<TrusteeId>,
+}
+
+/// The custody terms `authorize` records for `request` decided under
+/// `policy`: `None` when the request carries no schedule.
+pub fn custody_terms_for(policy: &QuorumPolicy, request: &UnlockRequest) -> Option<CustodyTerms> {
+    request.schedule.map(|schedule| CustodyTerms {
+        version: CUSTODY_TERMS_VERSION,
+        schedule,
+        notify_trustees: if policy.custody_epoch.is_some() {
+            policy.trustee_ids()
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+/// Why `request`'s schedule does not fit `policy`, or `None` when it does.
+/// Returns the distinct approvals the request needs alongside: the policy's
+/// `n`, or its emergency threshold for the emergency profile.
+pub fn schedule_mismatch(
+    policy: &QuorumPolicy,
+    request: &UnlockRequest,
+) -> std::result::Result<usize, String> {
+    match (&policy.custody_epoch, &request.schedule) {
+        (None, None) => Ok(policy.n as usize),
+        (None, Some(_)) => Err(
+            "request carries a custody-epoch schedule but the quorum policy defines no custody \
+             epoch"
+                .to_string(),
+        ),
+        (Some(_), None) => Err(
+            "the quorum policy has a custody epoch (cooling-off) and this request carries no \
+             schedule — re-open it with `break_glass request` given the database key, so the \
+             tool reads the policy and binds the not-before time (or --emergency)"
+                .to_string(),
+        ),
+        (Some(epoch), Some(UnsealSchedule::Delayed { not_before_s })) => {
+            let expected = epoch.not_before_for(request.time_bucket);
+            if *not_before_s == expected {
+                Ok(policy.n as usize)
+            } else {
+                Err(format!(
+                    "request not-before {} does not match the policy's cooling-off ({}s after \
+                     the request window, i.e. {})",
+                    not_before_s, epoch.delay_s, expected
+                ))
+            }
+        }
+        (Some(epoch), Some(UnsealSchedule::Emergency { threshold })) => {
+            match epoch.emergency_threshold {
+                Some(e) if e == *threshold => Ok(e as usize),
+                Some(e) => Err(format!(
+                    "request names emergency threshold {} but the policy's is {}",
+                    threshold, e
+                )),
+                None => Err(
+                    "request asks for the emergency profile but the policy defines none"
+                        .to_string(),
+                ),
+            }
+        }
+    }
+}
+
+/// Custody-epoch audit of a `Granted` receipt against the policy era it was
+/// decided under, given the number of distinct valid approvals it carries:
+/// a policy without a custody epoch grants no custody terms; one with it
+/// grants only with the schedule its terms imply (the exact `not_before`, or
+/// the emergency threshold met) and lists every trustee of the roster to
+/// notify. Shared by the chain walks (`verify_receipt_quorum`) and the unseal
+/// gate, so neither can accept a grant the other refuses.
+pub fn verify_custody_terms(
+    policy: &QuorumPolicy,
+    receipt: &BreakGlassReceipt,
+    valid_approvals: usize,
+) -> Result<()> {
+    if !matches!(receipt.outcome, BreakGlassOutcome::Granted) {
+        return Ok(());
+    }
+    let Some(epoch) = &policy.custody_epoch else {
+        if receipt.custody.is_some() {
+            return Err(anyhow!(
+                "Granted receipt carries custody-epoch terms its policy era does not define"
+            ));
+        }
+        return Ok(());
+    };
+    let Some(terms) = &receipt.custody else {
+        return Err(anyhow!(
+            "Granted receipt carries no custody-epoch terms, but its policy era has a \
+             cooling-off — a grant under that policy is delayed or emergency, never neither"
+        ));
+    };
+    if terms.version != CUSTODY_TERMS_VERSION {
+        return Err(anyhow!(
+            "custody terms version {} is not supported",
+            terms.version
+        ));
+    }
+    if terms.notify_trustees != policy.trustee_ids() {
+        return Err(anyhow!(
+            "Granted receipt's notification list is not its policy era's full roster — every \
+             trustee, signer or not, is to be told"
+        ));
+    }
+    match terms.schedule {
+        UnsealSchedule::Delayed { not_before_s } => {
+            let Some(bucket) = receipt.request_bucket else {
+                return Err(anyhow!(
+                    "delayed grant records no request bucket to derive its not-before from"
+                ));
+            };
+            if not_before_s != epoch.not_before_for(bucket) {
+                return Err(anyhow!(
+                    "delayed grant's not-before {} is not its policy era's cooling-off after the \
+                     request window ({})",
+                    not_before_s,
+                    epoch.not_before_for(bucket)
+                ));
+            }
+        }
+        UnsealSchedule::Emergency { threshold } => {
+            if epoch.emergency_threshold != Some(threshold) {
+                return Err(anyhow!(
+                    "emergency grant names threshold {} but its policy era's emergency threshold \
+                     is {:?}",
+                    threshold,
+                    epoch.emergency_threshold
+                ));
+            }
+            if valid_approvals < threshold as usize {
+                return Err(anyhow!(
+                    "emergency grant carries only {} of the required {} distinct trustee \
+                     approvals — the emergency profile skips the delay only at its higher \
+                     threshold",
+                    valid_approvals,
+                    threshold
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Sign one trustee's veto of the `Granted` receipt whose chain entry hash is
+/// `grant_entry_hash`, under `DOMAIN_BREAK_GLASS_VETO`.
+pub fn sign_veto(signing_key: &SigningKey, grant_entry_hash: &[u8; 32]) -> [u8; 64] {
+    sign_ed25519_only(DOMAIN_BREAK_GLASS_VETO, signing_key, grant_entry_hash)
+}
+
+/// Verify a veto signature against a trustee public key: Ed25519 under
+/// `DOMAIN_BREAK_GLASS_VETO` over the grant's entry hash. False on a
+/// malformed key, a wrong-length signature, or a signature minted under any
+/// other domain (an approval is never a veto).
+pub fn verify_veto(public_key: &[u8; 32], grant_entry_hash: &[u8; 32], signature: &[u8]) -> bool {
+    let Ok(verifying_key) = crate::crypto::signatures::verifying_key_strict(public_key) else {
+        return false;
+    };
+    let Ok(sig_array) = <[u8; 64]>::try_from(signature) else {
+        return false;
+    };
+    verify_ed25519_only(
+        DOMAIN_BREAK_GLASS_VETO,
+        &verifying_key,
+        grant_entry_hash,
+        &sig_array,
+    )
+    .is_ok()
+}
+
+/// Format string of a trustee's veto file (`break_glass veto`).
+pub const VETO_FILE_FORMAT: &str = "securacv-break-glass-veto:v1";
+
+/// The file a trustee writes with `break_glass veto` and the operator hands
+/// to `break_glass record-veto`. Frozen shape (golden-byte test below): the
+/// format string, the grant's entry hash (hex), the trustee id, and the
+/// Ed25519 signature (hex) under `DOMAIN_BREAK_GLASS_VETO`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VetoFile {
+    pub format: String,
+    pub grant_entry_hash: String,
+    pub trustee: String,
+    pub signature: String,
+}
+
+/// A parsed, shape-checked veto: what `Kernel::record_veto` verifies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Veto {
+    pub grant_entry_hash: [u8; 32],
+    pub trustee: TrusteeId,
+    pub signature: [u8; 64],
+}
+
+impl Veto {
+    /// Sign a veto of `grant_entry_hash` as `trustee`.
+    pub fn signed(trustee: TrusteeId, grant_entry_hash: [u8; 32], key: &SigningKey) -> Self {
+        Self {
+            grant_entry_hash,
+            trustee,
+            signature: sign_veto(key, &grant_entry_hash),
+        }
+    }
+
+    /// The file form.
+    pub fn to_file(&self) -> VetoFile {
+        VetoFile {
+            format: VETO_FILE_FORMAT.to_string(),
+            grant_entry_hash: hex::encode(self.grant_entry_hash),
+            trustee: self.trustee.0.clone(),
+            signature: hex::encode(self.signature),
+        }
+    }
+}
+
+impl VetoFile {
+    /// Parse and shape-check (format, hex lengths, non-empty id). The
+    /// signature itself is verified by the kernel against the pinned key.
+    pub fn into_veto(self) -> Result<Veto> {
+        if self.format != VETO_FILE_FORMAT {
+            return Err(anyhow!(
+                "unrecognized veto file format '{}' (expected {})",
+                self.format,
+                VETO_FILE_FORMAT
+            ));
+        }
+        let trustee = TrusteeId::new(&self.trustee);
+        if trustee.0.is_empty() {
+            return Err(anyhow!("veto file names no trustee"));
+        }
+        check_text_field("trustee id", &trustee.0)?;
+        Ok(Veto {
+            grant_entry_hash: parse_hex32(&self.grant_entry_hash, "grant_entry_hash")?,
+            trustee,
+            signature: parse_hex64(&self.signature, "signature")?,
+        })
+    }
 }
 
 /// `(redemption entry hash, plaintext commitment, recipient commitment)`
@@ -839,6 +1320,11 @@ pub struct BreakGlassReceipt {
     /// fields alone at audit time.
     #[serde(default)]
     pub request_bucket: Option<TimeBucket>,
+    /// Custody-epoch terms (spec/quorum_unseal_v2.md §3.5): present on a
+    /// `Granted` or `Denied` receipt whose request carried a schedule, absent
+    /// on every other row and on every receipt written before the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody: Option<CustodyTerms>,
 }
 
 fn zero_policy_commitment() -> [u8; 32] {
@@ -896,9 +1382,10 @@ impl BreakGlassReceipt {
         if token.token_nonce() == [0u8; 32] {
             return Err(anyhow!("break-glass token nonce invalid"));
         }
-        if token.expires_bucket() != granted.time_bucket {
+        if token.expires_bucket() != granted.redemption_bucket() {
             return Err(anyhow!(
-                "token bucket is not the bucket its Granted receipt was issued in"
+                "token bucket is not its Granted receipt's redemption bucket (the grant's own \
+                 bucket, or the bucket at its not-before under a cooling-off)"
             ));
         }
         Ok(Self {
@@ -916,6 +1403,7 @@ impl BreakGlassReceipt {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         })
     }
 
@@ -958,7 +1446,102 @@ impl BreakGlassReceipt {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         })
+    }
+
+    /// The veto row for `granted` (chain hash `granted_entry_hash`) signed by
+    /// `veto.trustee`, recorded in `now_bucket`. Restates the grant's
+    /// envelope, ruleset, request hash and policy commitment, carries no
+    /// approvals and names no trustee in `trustees_used` (the vetoing trustee
+    /// and signature live in the outcome). Refuses a receipt that is not
+    /// `Granted` or a veto naming another grant. The signature is verified by
+    /// the caller (`Kernel::record_veto`) against the grant's policy roster.
+    pub fn veto_of(
+        granted: &BreakGlassReceipt,
+        granted_entry_hash: [u8; 32],
+        veto: &Veto,
+        after_redemption: bool,
+        now_bucket: TimeBucket,
+    ) -> Result<Self> {
+        if !matches!(granted.outcome, BreakGlassOutcome::Granted) {
+            return Err(anyhow!("only a Granted receipt can be vetoed"));
+        }
+        if veto.grant_entry_hash != granted_entry_hash {
+            return Err(anyhow!(
+                "veto names receipt {} but the row would name receipt {}",
+                hex::encode(veto.grant_entry_hash),
+                hex::encode(granted_entry_hash)
+            ));
+        }
+        Ok(Self {
+            vault_envelope_id: granted.vault_envelope_id.clone(),
+            request_hash: granted.request_hash,
+            ruleset_hash: granted.ruleset_hash,
+            time_bucket: now_bucket,
+            trustees_used: vec![],
+            approvals_commitment: empty_approvals_commitment(),
+            policy_commitment: granted.policy_commitment,
+            outcome: BreakGlassOutcome::Vetoed {
+                receipt_entry_hash: granted_entry_hash,
+                trustee: veto.trustee.clone(),
+                signature: veto.signature.to_vec(),
+                after_redemption,
+            },
+            purpose: None,
+            context: None,
+            request_bucket: None,
+            custody: None,
+        })
+    }
+
+    /// The bucket this grant's token redeems in: the bucket starting at the
+    /// custody-epoch `not_before` for a delayed grant, else the grant's own
+    /// bucket (the pre-epoch rule, and the emergency profile's). The width
+    /// never changes; under a cooling-off the window moves, it does not widen.
+    pub fn redemption_bucket(&self) -> TimeBucket {
+        match self.custody.as_ref().map(|c| c.schedule) {
+            Some(UnsealSchedule::Delayed { not_before_s }) => TimeBucket {
+                start_epoch_s: not_before_s,
+                size_s: self.time_bucket.size_s,
+            },
+            _ => self.time_bucket,
+        }
+    }
+
+    /// The custody-epoch `not_before` (epoch seconds) of a delayed grant.
+    pub fn not_before_s(&self) -> Option<u64> {
+        match self.custody.as_ref().map(|c| c.schedule) {
+            Some(UnsealSchedule::Delayed { not_before_s }) => Some(not_before_s),
+            _ => None,
+        }
+    }
+
+    /// Whether this receipt records the emergency profile.
+    pub fn is_emergency(&self) -> bool {
+        matches!(
+            self.custody.as_ref().map(|c| c.schedule),
+            Some(UnsealSchedule::Emergency { .. })
+        )
+    }
+
+    /// `(grant entry hash, vetoing trustee, signature, after redemption)`
+    /// when this row records a veto.
+    pub fn veto_record(&self) -> Option<([u8; 32], &TrusteeId, &[u8], bool)> {
+        match &self.outcome {
+            BreakGlassOutcome::Vetoed {
+                receipt_entry_hash,
+                trustee,
+                signature,
+                after_redemption,
+            } => Some((
+                *receipt_entry_hash,
+                trustee,
+                signature.as_slice(),
+                *after_redemption,
+            )),
+            _ => None,
+        }
     }
 
     /// `(redemption hash, plaintext commitment, recipient commitment)` when
@@ -1001,7 +1584,7 @@ impl BreakGlassReceipt {
     pub fn verify_context_binding(&self) -> Result<bool> {
         let (purpose, bucket) = match (&self.purpose, self.request_bucket) {
             (Some(purpose), Some(bucket)) => (purpose, bucket),
-            (None, None) if self.context.is_none() => return Ok(false),
+            (None, None) if self.context.is_none() && self.custody.is_none() => return Ok(false),
             _ => {
                 return Err(anyhow!(
                     "receipt records a partial request context — purpose, operator context, \
@@ -1012,13 +1595,14 @@ impl BreakGlassReceipt {
         if let Some(context) = &self.context {
             context.check_shape()?;
         }
-        let request = UnlockRequest::from_recorded(
+        let mut request = UnlockRequest::from_recorded(
             &self.vault_envelope_id,
             self.ruleset_hash,
             purpose,
             bucket,
             self.context.clone(),
         );
+        request.schedule = self.custody.as_ref().map(|terms| terms.schedule);
         if request.request_hash() != self.request_hash {
             return Err(anyhow!(
                 "recorded request context does not re-derive the receipt's request hash — \
@@ -1043,10 +1627,25 @@ impl BreakGlassReceipt {
             display_safe(&self.vault_envelope_id)
         ));
         match &self.outcome {
-            BreakGlassOutcome::Granted => out.push_str(&format!(
-                "  Outcome: GRANTED at {}\n",
-                bucket_utc_label(self.time_bucket)
-            )),
+            BreakGlassOutcome::Granted => match self.custody.as_ref().map(|c| c.schedule) {
+                Some(UnsealSchedule::Emergency { threshold }) => out.push_str(&format!(
+                    "  Outcome: GRANTED UNDER THE EMERGENCY PROFILE at {} — no cooling-off; \
+                     the policy's higher emergency threshold ({} distinct trustee consents) \
+                     applied instead\n",
+                    bucket_utc_label(self.time_bucket),
+                    threshold
+                )),
+                Some(UnsealSchedule::Delayed { .. }) => out.push_str(&format!(
+                    "  Outcome: GRANTED at {} — cooling-off: redeemable only during {}, not \
+                     before; any one trustee may veto it\n",
+                    bucket_utc_label(self.time_bucket),
+                    bucket_utc_label(self.redemption_bucket())
+                )),
+                None => out.push_str(&format!(
+                    "  Outcome: GRANTED at {}\n",
+                    bucket_utc_label(self.time_bucket)
+                )),
+            },
             BreakGlassOutcome::Denied { reason } => out.push_str(&format!(
                 "  Outcome: DENIED at {} — {}\n",
                 bucket_utc_label(self.time_bucket),
@@ -1076,6 +1675,37 @@ impl BreakGlassReceipt {
                     ""
                 }
             )),
+            BreakGlassOutcome::Vetoed {
+                receipt_entry_hash,
+                trustee,
+                after_redemption,
+                ..
+            } => out.push_str(&format!(
+                "  Outcome: VETOED at {} — grant {} stopped by trustee {}{}\n",
+                bucket_utc_label(self.time_bucket),
+                hex::encode(receipt_entry_hash),
+                display_safe(&trustee.0),
+                if *after_redemption {
+                    " (recorded AFTER the token was redeemed: the veto changes nothing — the \
+                     cleartext was already released)"
+                } else {
+                    "; its token is refused at the unseal gate for good"
+                }
+            )),
+        }
+        if let Some(terms) = &self.custody {
+            if !terms.notify_trustees.is_empty() {
+                let names: Vec<String> = terms
+                    .notify_trustees
+                    .iter()
+                    .map(|t| display_safe(&t.0))
+                    .collect();
+                out.push_str(&format!(
+                    "  Trustees to notify (all of them; the device sends nothing — the operator \
+                     delivers it over each trustee's precommitted channel): {}\n",
+                    names.join(", ")
+                ));
+            }
         }
         match &self.context {
             Some(ctx) => {
@@ -1118,7 +1748,14 @@ impl BreakGlassReceipt {
                 bucket_utc_label(trustee_bucket)
             ));
         }
-        if self.trustees_used.is_empty() {
+        if let BreakGlassOutcome::Vetoed { trustee, .. } = &self.outcome {
+            out.push_str(&format!(
+                "    - {}: signed a veto of the grant as trustee (one trustee suffices to stop \
+                 an unseal), recorded during {}\n",
+                display_safe(&trustee.0),
+                bucket_utc_label(self.time_bucket)
+            ));
+        } else if self.trustees_used.is_empty() {
             out.push_str("    - (no valid trustee approvals were counted)\n");
         }
         out.push_str(&format!(
@@ -1384,6 +2021,7 @@ impl BreakGlass {
                 purpose: Some(request.purpose.clone()),
                 context: request.context.clone(),
                 request_bucket: Some(request.time_bucket),
+                custody: custody_terms_for(policy, request),
             };
             (Err(anyhow!(reason)), receipt)
         };
@@ -1438,6 +2076,10 @@ impl BreakGlass {
             }
         }
 
+        // Custody epoch: the schedule the trustees signed must be the one
+        // the policy implies, and it sets the bar — `n`, or the emergency
+        // threshold for the emergency profile (speed costs consensus).
+        let required = schedule_mismatch(policy, request);
         let outcome = if !unknown_trustees.is_empty() {
             BreakGlassOutcome::Denied {
                 reason: format!(
@@ -1449,15 +2091,25 @@ impl BreakGlass {
                         .join(", ")
                 ),
             }
-        } else if trustees_used.len() >= policy.n as usize {
-            BreakGlassOutcome::Granted
         } else {
-            BreakGlassOutcome::Denied {
-                reason: format!(
-                    "insufficient approvals: {}/{}",
-                    trustees_used.len(),
-                    policy.n
-                ),
+            match required {
+                Err(reason) => BreakGlassOutcome::Denied { reason },
+                Ok(required) if trustees_used.len() >= required => BreakGlassOutcome::Granted,
+                Ok(required) => BreakGlassOutcome::Denied {
+                    reason: format!(
+                        "insufficient approvals: {}/{}{}",
+                        trustees_used.len(),
+                        required,
+                        if request
+                            .schedule
+                            .is_some_and(|s| matches!(s, UnsealSchedule::Emergency { .. }))
+                        {
+                            " (emergency profile)"
+                        } else {
+                            ""
+                        }
+                    ),
+                },
             }
         };
 
@@ -1479,16 +2131,20 @@ impl BreakGlass {
             purpose: Some(request.purpose.clone()),
             context: request.context.clone(),
             request_bucket: Some(request.time_bucket),
+            custody: custody_terms_for(policy, request),
         };
+        let redemption_bucket = receipt.redemption_bucket();
 
         match outcome {
             BreakGlassOutcome::Granted => {
                 // Minted straight from the OS RNG; never a zeroed array that
                 // is filled afterwards, which a scanner reads as a constant.
                 let nonce: [u8; 32] = rand::random();
+                // A delayed grant's token lives in the one bucket at its
+                // not-before; every other grant's in the authorization bucket.
                 let token = BreakGlassToken {
                     token_nonce: nonce,
-                    expires_bucket: now_bucket,
+                    expires_bucket: redemption_bucket,
                     vault_envelope_id: request.vault_envelope_id.clone(),
                     ruleset_hash: request.ruleset_hash,
                     receipt_entry_hash: [0u8; 32],
@@ -1506,6 +2162,10 @@ impl BreakGlass {
             ),
             BreakGlassOutcome::Unsealed { .. } => (
                 Err(anyhow!("authorize cannot produce an unseal outcome")),
+                receipt,
+            ),
+            BreakGlassOutcome::Vetoed { .. } => (
+                Err(anyhow!("authorize cannot produce a veto outcome")),
                 receipt,
             ),
         }
@@ -1548,6 +2208,9 @@ impl BreakGlass {
             )),
             BreakGlassOutcome::Unsealed { .. } => Err(anyhow!(
                 "break-glass token points at an unseal record, not a grant"
+            )),
+            BreakGlassOutcome::Vetoed { .. } => Err(anyhow!(
+                "break-glass token points at a veto record, not a grant"
             )),
         }
     }
@@ -1754,6 +2417,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         };
 
         let json = serde_json::to_string(&receipt).unwrap();
@@ -2531,6 +3195,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody: None,
         };
         assert!(verify_trustee_attribution(&policy, &honest, &approvals).is_ok());
 
@@ -2773,6 +3438,7 @@ mod tests {
             purpose: Some(long_purpose.clone()),
             context: None,
             request_bucket: Some(bucket),
+            custody: None,
         };
         assert!(receipt.verify_context_binding().unwrap());
         // ...while the same strings are refused at admission today.
@@ -2803,6 +3469,7 @@ mod tests {
                 requester_key: None,
             }),
             request_bucket: Some(test_bucket()),
+            custody: None,
         };
         let rendered = receipt.render_human();
         // Line-based: the forged text survives as TEXT inside its own field's

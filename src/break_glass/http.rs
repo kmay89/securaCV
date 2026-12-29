@@ -290,6 +290,22 @@ fn open_request<O: BreakGlassOps>(
     now_bucket: TimeBucket,
     body: &[u8],
 ) -> HttpReply {
+    // The console authorizes and unseals in one sitting; a custody-epoch
+    // policy puts a cooling-off (and a veto window) between the two, which
+    // this surface does not carry. Refuse up front, before anything is
+    // recorded, and point at the CLI, which does.
+    if policy.custody_epoch.is_some() {
+        return HttpReply::json(
+            409,
+            json!({
+                "error": "custody_epoch_cli_only",
+                "hint": "this policy has a custody epoch (cooling-off and veto window); open the \
+                         request with `break_glass request` (it binds the not-before time), \
+                         authorize with `break_glass authorize`, and unseal with \
+                         `break_glass unseal` once the window opens",
+            }),
+        );
+    }
     let req: OpenReq = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(_) => return HttpReply::error(400, "invalid_json"),

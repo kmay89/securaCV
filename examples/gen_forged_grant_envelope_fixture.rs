@@ -78,6 +78,7 @@ fn main() -> anyhow::Result<()> {
         purpose: Some(request.purpose.clone()),
         context: None,
         request_bucket: Some(bucket),
+        custody: None,
     };
     kernel.log_break_glass_receipt(&receipt, &approvals)?;
 
