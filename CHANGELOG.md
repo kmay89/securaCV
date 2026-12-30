@@ -3,10 +3,13 @@
 ## [Unreleased]
 ### Both desktop apps take the `zbus` 5.19.2 and `zvariant` 5.15.2 security fixes
 
-- RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published 2026-12-29. The
-  Flasher's lockfile also lists `zbus` 4.4.0 and `zvariant` 4.2.0, which no
-  target compiles and which have no fixed 4.x release; the dependency audit
-  still reports those two (`SECURITY.md`, Group 12).
+- RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published 2026-12-29.
+- The Flasher's lockfile no longer lists the old `zbus` 4 and `zvariant` 4,
+  which nothing compiled and which have no fix. On Linux the Flasher now
+  talks to the desktop's keyring through `dbus-secret-service` directly
+  instead of through `keyring`; the session is still encrypted and saved
+  passwords and tokens are still found. macOS and Windows are unchanged. The
+  audit exception for the old copy is dropped (`SECURITY.md`, Group 12).
 
 ### Sense, Vision and Sentinel share one copy of their common network code
 

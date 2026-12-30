@@ -30,9 +30,6 @@ on:
       - 'desktop/src-tauri/**'
       - '.github/workflows/desktop-hub-core.yml'
       - '.github/scripts/touch-own-crates.sh'
-      # The compile job asks cargo whether the Flasher builds the one zbus
-      # copy the dependency audit ignores; the script names that copy.
-      - 'scripts/check_advisory_ignores.py'
       # hub-io embeds these provisioning-bundle files (include_str!) and
       # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
       # change to any of them must re-run this workflow or the check goes stale.
@@ -238,12 +235,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # For the one python3 step below (the audit-exception question): the
-      # image's interpreter moves with the image (CI.md R9). Standard library
-      # only, so nothing to install.
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: pyproject.toml
       - name: Install Linux build dependencies
         # Same set the desktop release workflow installs; gdk-sys and friends
         # cannot configure without them.
@@ -258,7 +249,9 @@ jobs:
             libssl-dev \
             libudev-dev \
             pkg-config \
-            build-essential
+            build-essential \
+            gnome-keyring \
+            dbus
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -286,17 +279,6 @@ jobs:
         # not (RELEASE_LESSONS 2026-12-04; CI.md R13). The same race can pass
         # a hub-io that does not compile.
         run: bash .github/scripts/touch-own-crates.sh
-      - name: Nothing compiles the zbus copy the dependency audit ignores
-        # .cargo/audit.toml ignores RUSTSEC-2026-0724 for one copy: zbus 4.4.0
-        # in this crate's lockfile, which keyring 3 lists through a weak
-        # feature and no target builds (SECURITY.md, Group 11). An ignore
-        # entry silences the advisory whether or not that stays true, so the
-        # claim is asked of cargo here, on every change to the crate: every
-        # target, every kind of edge, every feature. Turning on keyring's
-        # async backend fails this step, and so does a lockfile that no longer
-        # holds the copy (the entry then has no reason left). Before the
-        # compile, so the answer does not wait for it.
-        run: python3 scripts/check_advisory_ignores.py --built desktop/src-tauri
       - name: Stub the bundled sidecars
         # tauri-build refuses to run until every externalBin/resource named in
         # tauri.conf.json exists on disk — it is checking the BUNDLE, which is
@@ -356,6 +338,21 @@ jobs:
         # the check above.
         working-directory: desktop/src-tauri
         run: cargo test
+      - name: Secret store round trip (a throwaway GNOME Keyring)
+        # secret_store.rs talks to the Secret Service itself on Linux. This
+        # saves, replaces, reads and deletes one entry through a real one, on
+        # its own session bus and in an empty data directory.
+        working-directory: desktop/src-tauri
+        env:
+          SECURACV_SECRET_STORE_LIVE: "1"
+        run: |
+          set -euo pipefail
+          home="$(mktemp -d)"
+          XDG_DATA_HOME="$home" XDG_RUNTIME_DIR="$home" \
+            dbus-run-session -- bash -euc '
+              printf test | gnome-keyring-daemon --unlock --components=secrets
+              cargo test linux_store_round_trip -- --nocapture' | tee "$home/out.txt"
+          grep -q "1 passed" "$home/out.txt"
 
   tauri-pure-modules:
     runs-on: ubuntu-24.04  # pinned ahead of the 26.04 image move; revisit before 24.04 retires

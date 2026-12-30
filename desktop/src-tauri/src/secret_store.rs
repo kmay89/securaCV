@@ -80,7 +80,7 @@ fn backend() -> &'static str {
 }
 
 /// Ask the session bus whether a Secret Service is really there. One read of
-/// an entry this app never writes: `Ok` or `NoEntry` means a daemon answered
+/// an entry this app never writes: `Ok` means a daemon answered
 /// the search (the store exists, whether or not it holds anything);
 /// anything else — no `DBUS_SESSION_BUS_ADDRESS`, no daemon behind it, the
 /// service refusing — is "none". Fails CLOSED on purpose: a wrong "none"
@@ -91,15 +91,143 @@ fn backend() -> &'static str {
 /// D-Bus call it makes is bounded (dbus-secret-service's 2 s proxy timeout).
 #[cfg(target_os = "linux")]
 fn probe_backend() -> &'static str {
-    match keyring::Entry::new(SERVICE, "probe").map(|e| e.get_password()) {
-        Ok(Ok(_)) | Ok(Err(keyring::Error::NoEntry)) => "secret-service",
+    match os_store::get("probe") {
+        Ok(_) => "secret-service",
         _ => "none",
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-fn entry(key: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, key).map_err(|e| format!("couldn't open the secret store: {e}"))
+/// The Keychain and the Credential Manager, through `keyring`.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod os_store {
+    use super::SERVICE;
+
+    fn entry(key: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(SERVICE, key)
+            .map_err(|e| format!("couldn't open the secret store: {e}"))
+    }
+
+    pub fn set(key: &str, value: &str) -> Result<(), String> {
+        entry(key)?
+            .set_password(value)
+            .map_err(|e| format!("couldn't save to the secret store: {e}"))
+    }
+
+    pub fn get(key: &str) -> Result<Option<String>, String> {
+        match entry(key)?.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("couldn't read the secret store: {e}")),
+        }
+    }
+
+    pub fn delete(key: &str) -> Result<(), String> {
+        match entry(key)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("couldn't remove from the secret store: {e}")),
+        }
+    }
+}
+
+/// The freedesktop Secret Service, through `dbus-secret-service` directly:
+/// the crate `keyring` 3 itself calls on Linux. Cargo.toml says why keyring
+/// is not in between.
+///
+/// Items keep the shape keyring 3 gave them (attributes, default collection,
+/// content type), so what an earlier Flasher saved is still found, replaced
+/// and deleted, and an earlier Flasher reads what this one saves.
+#[cfg(target_os = "linux")]
+mod os_store {
+    use super::SERVICE;
+    use dbus_secret_service::{EncryptionType, Item, SecretService};
+    use std::collections::HashMap;
+
+    type StoreError = Box<dyn std::error::Error>;
+
+    /// keyring's name for the default collection.
+    const TARGET: &str = "default";
+
+    /// `Dh` is the encrypted session. `Plain` would put every secret on the
+    /// session bus in the clear.
+    fn connect() -> Result<SecretService, String> {
+        SecretService::connect(EncryptionType::Dh)
+            .map_err(|e| format!("couldn't open the secret store: {e}"))
+    }
+
+    /// Run `work` on the one item stored under `key`, unlocked first; `None`
+    /// when there is none. Two matches are an error, not a guess. An item
+    /// with no `target` attribute (keyring 1 and other tools wrote those) is
+    /// looked for second, as keyring 3 does.
+    fn with_item<T>(
+        ss: &SecretService,
+        key: &str,
+        work: impl FnOnce(&Item) -> Result<T, StoreError>,
+    ) -> Result<Option<T>, StoreError> {
+        let mut wanted =
+            HashMap::from([("service", SERVICE), ("username", key), ("target", TARGET)]);
+        let found = ss.search_items(wanted.clone())?;
+        let mut items = found.unlocked;
+        items.extend(found.locked);
+        let collection;
+        if items.is_empty() {
+            wanted.remove("target");
+            collection = ss.get_default_collection()?;
+            items = collection.search_items(wanted)?;
+        }
+        match items.as_slice() {
+            [] => Ok(None),
+            [item] => {
+                if item.is_locked()? {
+                    item.unlock()?;
+                }
+                work(item).map(Some)
+            }
+            _ => Err("more than one entry has this name".into()),
+        }
+    }
+
+    fn set_item(ss: &SecretService, key: &str, value: &str) -> Result<(), StoreError> {
+        let secret = value.as_bytes();
+        let replaced = with_item(ss, key, |item| Ok(item.set_secret(secret, "text/plain")?))?;
+        if replaced.is_some() {
+            return Ok(());
+        }
+        let collection = ss.get_default_collection()?;
+        if collection.is_locked()? {
+            collection.unlock()?;
+        }
+        let attributes = HashMap::from([
+            ("service", SERVICE),
+            ("username", key),
+            ("target", TARGET),
+            ("application", "rust-keyring"),
+        ]);
+        let label = format!("{key}@{SERVICE}");
+        collection.create_item(&label, attributes, secret, true, "text/plain")?;
+        Ok(())
+    }
+
+    fn get_item(ss: &SecretService, key: &str) -> Result<Option<String>, StoreError> {
+        with_item(ss, key, |item| Ok(String::from_utf8(item.get_secret()?)?))
+    }
+
+    fn delete_item(ss: &SecretService, key: &str) -> Result<(), StoreError> {
+        with_item(ss, key, |item| Ok(item.delete()?)).map(|_| ())
+    }
+
+    pub fn set(key: &str, value: &str) -> Result<(), String> {
+        set_item(&connect()?, key, value)
+            .map_err(|e| format!("couldn't save to the secret store: {e}"))
+    }
+
+    pub fn get(key: &str) -> Result<Option<String>, String> {
+        get_item(&connect()?, key).map_err(|e| format!("couldn't read the secret store: {e}"))
+    }
+
+    pub fn delete(key: &str) -> Result<(), String> {
+        delete_item(&connect()?, key)
+            .map_err(|e| format!("couldn't remove from the secret store: {e}"))
+    }
 }
 
 /// Where every store call runs: tauri's blocking pool — never the main
@@ -162,9 +290,7 @@ fn set_in(backend: &str, key: &str, value: &str) -> Result<(), String> {
     }
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        entry(key)?
-            .set_password(value)
-            .map_err(|e| format!("couldn't save to the secret store: {e}"))
+        os_store::set(key, value)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -181,11 +307,7 @@ fn get_in(backend: &str, key: &str) -> Result<Option<String>, String> {
     }
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        match entry(key)?.get_password() {
-            Ok(v) => Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("couldn't read the secret store: {e}")),
-        }
+        os_store::get(key)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -202,10 +324,7 @@ fn delete_in(backend: &str, key: &str) -> Result<(), String> {
     }
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        match entry(key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("couldn't remove from the secret store: {e}")),
-        }
+        os_store::delete(key)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -257,6 +376,27 @@ mod tests {
         // Key hygiene comes first, whatever the backend.
         assert_eq!(get_in("none", "nope"), Err("bad secret key".into()));
         assert_eq!(set_in("none", "wifi:Nest", ""), Ok(()));
+    }
+
+    /// A round trip through a real Secret Service. It writes to whatever
+    /// store is on the session bus, so it runs only when asked:
+    /// desktop-hub-core.yml starts a throwaway GNOME Keyring for it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_store_round_trip() {
+        if std::env::var_os("SECURACV_SECRET_STORE_LIVE").is_none() {
+            return;
+        }
+        let key = "wifi:securacv-round-trip-test";
+        assert_eq!(probe_backend(), "secret-service");
+        assert_eq!(delete_in("secret-service", key), Ok(()));
+        assert_eq!(get_in("secret-service", key), Ok(None));
+        for value in ["hunter2", "a longer pässword, replaced in place"] {
+            assert_eq!(set_in("secret-service", key, value), Ok(()));
+            assert_eq!(get_in("secret-service", key), Ok(Some(value.into())));
+        }
+        assert_eq!(delete_in("secret-service", key), Ok(()));
+        assert_eq!(get_in("secret-service", key), Ok(None));
     }
 
     /// The probe must fail CLOSED where no Secret Service can answer: point

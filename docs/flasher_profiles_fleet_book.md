@@ -31,9 +31,9 @@ The Canary form and the hub form share one memory:
   each form routes the Wi-Fi password (keyed by SSID, so two homes don't
   overwrite each other), the broker password (keyed by host + user), and the
   hub's Home Assistant login into the **OS credential store** — the macOS
-  Keychain or the Windows Credential Manager (`secret_store.rs`, `keyring`
-  crate, platform-gated). On Linux there is no packaged backend, so the app
-  falls back to its prefs file **and the consent note says so** — the same
+  Keychain, the Windows Credential Manager, or on Linux the desktop's Secret
+  Service (`secret_store.rs`). A Linux desktop with no Secret Service falls
+  back to the app's prefs file **and the consent note says so** — the same
   trade the browser flasher's opt-in Wi-Fi memory makes.
 - Autofill never overwrites something typed, and announces itself ("Filled
   from your setup profile…") instead of silently materializing a secret.
