@@ -456,10 +456,10 @@ const PSEUDO_PAGES = {
 function projectPins(project) {
   return [
     [`${project}/src/main.cpp`, 'boot_kv("Hardware ID", devid_hex);'],
-    [`${project}/src/net/mdns_mgr.cpp`, "char base[24];"],
-    [`${project}/src/net/mdns_mgr.cpp`, 'copy_str(base, sizeof(base), device_id && device_id[0] ? device_id : "canary");'],
-    [`${project}/src/net/mdns_mgr.cpp`, "if (*p == '_' || *p == ' ' || *p == '.') *p = '-';"],
-    [`${project}/src/net/mdns_mgr.cpp`, 'snprintf(out, cap, "%s-%.6s", base, devid_hex);'],
+    ["firmware/common/node/mdns_mgr.cpp", "char base[24];"],
+    ["firmware/common/node/mdns_mgr.cpp", 'copy_str(base, sizeof(base), device_id && device_id[0] ? device_id : "canary");'],
+    ["firmware/common/node/mdns_mgr.cpp", "if (*p == '_' || *p == ' ' || *p == '.') *p = '-';"],
+    ["firmware/common/node/mdns_mgr.cpp", 'snprintf(out, cap, "%s-%.6s", base, devid_hex);'],
     [`${project}/src/net/mqtt_mgr.cpp`, 'String clientId = String("securacv-") + cfg.device_id + "-" + devid_hex;'],
     [`${project}/src/net/mqtt_mgr.cpp`, '"Connecting %s:%u as %s ...\\n", cfg.mqtt_host, cfg.mqtt_port, clientId.c_str()'],
   ];
@@ -515,7 +515,7 @@ test("the pseudonym recipe is the firmware's, and the derivation reproduces it",
   for (const [file, literal] of [...PSEUDO_PINS, ...Object.values(PSEUDO_PAGES).flatMap((p) => projectPins(p.project))])
     assert.ok(read(file).includes(literal), `${file} no longer has ${JSON.stringify(literal)}`);
   for (const { project } of Object.values(PSEUDO_PAGES)) {
-    const body = read(`${project}/src/net/mdns_mgr.cpp`).split("void make_hostname(")[1].split("\n}\n")[0];
+    const body = read("firmware/common/node/mdns_mgr.cpp").split("void make_hostname(")[1].split("\n}\n")[0];
     assert.ok(!/tolower|toupper/.test(body), `${project}'s make_hostname changes case now; the example host must follow`);
   }
   // the derivation on its own: 16 characters, the alphabet only, stable
@@ -577,9 +577,9 @@ const PSEUDO_HOST_FMT = 'snprintf(out, cap, "%s-%.6s", base, devid_hex);';
 const HOST_TEMPLATES = {
   "canary-display": { want: ["<device-id>-<pseudonym>.local"], pins: [[DISPLAY_HOST_H, PSEUDO_HOST_FMT]] },
   "canary-sense": { want: ["<device-id>-<pseudonym>.local"],
-    pins: [["firmware/projects/canary-sense/src/net/mdns_mgr.cpp", PSEUDO_HOST_FMT]] },
+    pins: [["firmware/common/node/mdns_mgr.cpp", PSEUDO_HOST_FMT]] },
   "canary-vision": { want: ["<device-id>-<pseudonym>.local"],
-    pins: [["firmware/projects/canary-vision/src/net/mdns_mgr.cpp", PSEUDO_HOST_FMT]] },
+    pins: [["firmware/common/node/mdns_mgr.cpp", PSEUDO_HOST_FMT]] },
   "canary-wap": { want: ["canary-<name>.local", "canary-<4 hex>.local"],
     pins: [[`${WAP}/canary_wap.ino`, 'snprintf(out, cap, "canary-%s", label);'],
       [`${WAP}/canary_wap.ino`, WAP_NAME_PINS[4]]] },

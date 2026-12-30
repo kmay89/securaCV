@@ -152,6 +152,15 @@ static constexpr uint32_t WIFI_RETRY_BASE_MS    = 2000;    // backoff base (doub
 static constexpr uint32_t WIFI_RETRY_MAX_MS     = 30000;   // backoff cap
 static constexpr uint32_t WIFI_OUTAGE_REBOOT_MS = 300000;  // 5 min outage -> reboot
 
+// The setup network a phone joins: the product it names, and its channel.
+static constexpr const char* SETUP_PRODUCT_NAME = "Canary Vision";
+// Park the portal on the fleet fallback channel, where a never-provisioned
+// radio already sits, so a boxed pair stays audible to each other while both
+// are unprovisioned. Phones scan every channel for an SSID; they do not care
+// which one this is. fleet_espnow.cpp asserts it equals
+// FLEET_BEACON_ESPNOW_FALLBACK_CHANNEL.
+static constexpr uint8_t SETUP_AP_CHANNEL = 6;
+
 // Power policy. Modem sleep (WIFI_PS_MIN_MODEM) saves ~20 mA at the cost of
 // some broker-to-device latency; off by default on a mains-powered witness.
 // TX power is in quarter-dBm (8..84); -1 keeps the radio default.

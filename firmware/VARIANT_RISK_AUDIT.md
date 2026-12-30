@@ -1,4 +1,4 @@
-# Firmware Variant Audit (Canary Family)
+# Variant risk audit (Canary family)
 
 **Last updated:** 2026-09-23 (canary-sentinel row: Phase 1a network/witness path compile-gated in CI, unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota to reflect the 2026-06 engine promotion to `firmware/common/ota/`). Previous: 2026-08-20 (refreshed canary-vision + canary-sense onboarding readiness: both now raise the shared setup portal from `firmware/common/network/setup_portal` when unprovisioned or recovery-stuck, alongside flasher NVS credential seeding)
 **Original audit date:** 2026-03-07

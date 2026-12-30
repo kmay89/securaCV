@@ -253,7 +253,6 @@ on:
       # files outside the globs above
       - "firmware/projects/canary-sentinel/src/main.cpp"
       - "firmware/projects/canary-sentinel/src/witness.cpp"
-      - "firmware/projects/canary-sentinel/src/net/mdns_mgr.cpp"
       - "firmware/projects/canary-sentinel/src/net/mqtt_mgr.cpp"
       - "firmware/projects/canary-sentinel/src/ha/ha_discovery.cpp"
       - "firmware/projects/canary-sentinel/include/canary/topics.h"

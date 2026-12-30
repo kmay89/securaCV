@@ -809,12 +809,10 @@ jobs:
           python3 firmware/projects/canary-wap/arduino/canary_wap/gen_web_assets_gz.py --check
 
       - name: Verify canary-sentinel's network/witness stack matches canary-sense's
-        # canary-sentinel (F22 Phase 1a) carries canary-sense's src/net,
-        # runtime config, diagnostics and witness key/chain plumbing as a
-        # project-local copy (the way canary-vision carries its own src/net)
-        # instead of promoting them to firmware/common. A copy is only safe if
-        # it cannot drift: this pins the shared files byte-identical,
-        # wifi_mgr.cpp but for its setup-network product name, and mqtt_mgr /
+        # canary-sentinel (F22 Phase 1a) carries canary-sense's MQTT manager,
+        # runtime config and witness key/chain plumbing; the rest of that stack
+        # is one copy in firmware/common/node. A copy is only safe if it cannot
+        # drift: this pins the shared files byte-identical, and mqtt_mgr /
         # witness as whole files but for a named list of product regions (the
         # payloads, the event canonical's call sites, sense's radar dials and
         # identify button) — so the TLS gate, client ID, OTA command parser,

@@ -10,7 +10,7 @@
 >
 > **Companion:** [`../docs/v1-roadmap.md`](../docs/v1-roadmap.md) (decisions on record) ·
 > [`../docs/V1_BENCH_TEST_RUNBOOK.md`](../docs/V1_BENCH_TEST_RUNBOOK.md) (on-device proof) ·
-> [`VARIANT_POLICY.md`](VARIANT_POLICY.md) + [`FIRMWARE_VARIANT_AUDIT.md`](FIRMWARE_VARIANT_AUDIT.md)
+> [`VARIANT_POLICY.md`](VARIANT_POLICY.md) + [`VARIANT_RISK_AUDIT.md`](VARIANT_RISK_AUDIT.md)
 > (lifecycle + de-rot plan — note its item #6 recommends *convergence*, which §2 reconciles with
 > this *parity* decision).
 >

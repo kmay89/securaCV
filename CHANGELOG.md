@@ -1,6 +1,17 @@
 # Changelog
 
 ## [Unreleased]
+### Sense, Vision and Sentinel share one copy of their common network code
+
+- `firmware/common/node` holds the Wi-Fi shim, the mDNS advert, the OTA glue
+  and the heap diagnostics that each of the three products carried as its own
+  copy. The setup network's name and channel, the only things that differed,
+  are now `SETUP_PRODUCT_NAME` and `SETUP_AP_CHANNEL` in each product's
+  `canary/config.h`, with the values they had. A build-time check holds
+  Vision's channel to the fleet's fallback channel.
+- `firmware/FIRMWARE_VARIANT_AUDIT.md` is now `firmware/VARIANT_RISK_AUDIT.md`:
+  a different document in `docs/` has the old name.
+
 ### The kernel's crate root holds the kernel, not its tests
 
 - The three test modules inside `src/lib.rs` are files beside it

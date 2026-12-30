@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:6dd26751-ab2f-5e53-8c29-780247a4f386",
+  "serialNumber": "urn:uuid:9c277070-0ab5-584c-9058-7b6ef2dbff25",
   "version": 1,
   "metadata": {
     "tools": {
@@ -1095,6 +1095,27 @@
     {
       "type": "library",
       "group": "securacv",
+      "name": "node",
+      "version": "1.0.0",
+      "properties": [
+        {
+          "name": "securacv:first_party",
+          "value": "true"
+        },
+        {
+          "name": "securacv:manifest",
+          "value": "firmware/common/node/library.json"
+        },
+        {
+          "name": "securacv:path",
+          "value": "firmware/common/node"
+        }
+      ],
+      "bom-ref": "common:node"
+    },
+    {
+      "type": "library",
+      "group": "securacv",
       "name": "securacv_ota",
       "version": "2.0.0",
       "properties": [
@@ -1996,6 +2017,10 @@
       "dependsOn": []
     },
     {
+      "ref": "common:node",
+      "dependsOn": []
+    },
+    {
       "ref": "common:ota",
       "dependsOn": []
     },
@@ -2109,6 +2134,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",
@@ -2134,6 +2160,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@1.4.3",
@@ -2156,6 +2183,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",
@@ -2171,6 +2199,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:knolleary/PubSubClient@2.8.0",
@@ -2187,6 +2216,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:Seeed-Studio/Seeed_Arduino_SSCMA@1.0.3",
         "lib:bblanchon/ArduinoJson@7.4.3",
@@ -2207,6 +2237,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",

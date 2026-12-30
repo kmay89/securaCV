@@ -18,8 +18,8 @@
 
   PHASE STATUS. Phase 0 composed the sensing + fusion core (host-tested).
   Phase 1a (this file) wires the network/witness path — canary-sense's stack,
-  carried in src/net + src/runtime_config.cpp + src/diagnostics.cpp and pinned
-  to canary-sense by firmware/scripts/check_sentinel_net_sync.sh: NVS-backed
+  shared in common/node, with src/net/mqtt_mgr.cpp + src/runtime_config.cpp
+  carried here and pinned to canary-sense by firmware/scripts/check_sentinel_net_sync.sh: NVS-backed
   runtime config, supervised WiFi STA with the shared setup portal, MQTT with
   LWT + Home Assistant discovery, the Ed25519 witness chain over the
   `sentinel` v1 canonical, signed pull-OTA, the _securacv._tcp mDNS advert

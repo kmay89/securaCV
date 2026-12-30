@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-09-23 (canary-sentinel row: Phase 1a, compile-gated and unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota after the engine's promotion to `common/ota`)
 **Owner:** firmware maintainers
-**Companion docs:** [ARCHITECTURE.md](ARCHITECTURE.md), [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md), [FEATURES.md](FEATURES.md)
+**Companion docs:** [ARCHITECTURE.md](ARCHITECTURE.md), [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md), [FEATURES.md](FEATURES.md)
 
 This document defines the **lifecycle**, **ownership**, and **maintenance cadence** for each firmware variant under `firmware/`. It exists so contributors and reviewers know, at a glance, which tree is the source of truth for a given change.
 
@@ -89,7 +89,7 @@ Variants move between labels via explicit, reviewed transitions. No label change
 1. **Promoting to ACTIVE** requires retiring or re-labeling the current ACTIVE tree in the same change.
 2. **Demoting ACTIVE → COMPATIBILITY** requires:
    - A replacement ACTIVE tree already present and passing CI
-   - An explicit row update in this file and in [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md)
+   - An explicit row update in this file and in [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md)
 3. **Demoting to ARCHIVED** requires:
    - Moving the tree under `firmware/projects/_archive/`
    - Adding a build-time `#error` guarded by a `SECURACV_ALLOW_ARCHIVED_BUILD` override macro
@@ -122,7 +122,7 @@ When reviewing a firmware PR, confirm:
 - [ ] The PR touches the ACTIVE tree for new features (or a SPECIALIZED tree within scope).
 - [ ] Any COMPATIBILITY-tree change is either a security fix or an explicitly scoped backport.
 - [ ] No files under `firmware/projects/_archive/**` are touched unless the PR is labeled `[archive-edit]` and the change is a forward-graduation.
-- [ ] [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md) and [FEATURES.md](FEATURES.md) are updated if feature parity shifts.
+- [ ] [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md) and [FEATURES.md](FEATURES.md) are updated if feature parity shifts.
 - [ ] Label changes (ACTIVE/COMPATIBILITY/SPECIALIZED/ARCHIVED) are reflected in this file in the same PR.
 
 ---
@@ -132,7 +132,7 @@ When reviewing a firmware PR, confirm:
 - [ARCHITECTURE.md](ARCHITECTURE.md) — module composition rules (the "what can import what" contract)
 - [HARDWARE.md](HARDWARE.md) — board support tiers (verified/community/compile-tested) — the *hardware* axis, orthogonal to the variant (code-lane) axis here
 - [PORTING.md](PORTING.md) — new-board bring-up guide and submission checklist
-- [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md) — per-variant risk analysis
+- [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md) — per-variant risk analysis
 - [FEATURES.md](FEATURES.md) — feature-parity matrix across variants
 - [canary/CONSOLIDATION.md](canary/CONSOLIDATION.md) — roadmap for collapsing the Arduino COMPATIBILITY tree into the ACTIVE canary PIO tree
 - [scripts/regression_check.sh](./scripts/regression_check.sh) — automated regression gate

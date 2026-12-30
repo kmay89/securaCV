@@ -6,9 +6,9 @@
 // preset (configs/canary-sentinel/<preset>/config.h via -I, the SENT_*/FEATURE_
 // macros) and derives the housekeeping + network constants the loop and the
 // net stack consume. Mirrors the role canary-sense's include/canary/config.h
-// plays: the Phase 1a net layer (src/net, src/runtime_config.cpp,
-// src/diagnostics.cpp) is canary-sense's, pinned byte-identical by
-// firmware/scripts/check_sentinel_net_sync.sh, and reads the SAME constant
+// plays: the Phase 1a net layer is shared with it (common/node) or carried from
+// it (src/net/mqtt_mgr.cpp, src/runtime_config.cpp, pinned by
+// firmware/scripts/check_sentinel_net_sync.sh), and reads the SAME constant
 // names from here that it reads from canary-sense's config.h.
 //
 // Angle brackets on purpose (same trick as canary-sense): a quoted include
@@ -48,12 +48,17 @@ static constexpr size_t MQTT_BUFFER_BYTES        = 1536;
 
 // -------------------- WiFi robustness / power --------------------
 // Same values as canary-sense / canary-vision: the supervisor that consumes
-// them (src/net/wifi_mgr.cpp) is canary-sense's, byte for byte, and the rules
+// them (common/node/wifi_mgr.cpp) is one file for all three, and the rules
 // themselves live once in common/network/wifi_join_policy.h.
 static constexpr uint32_t WIFI_BOOT_TIMEOUT_MS  = 30000;   // blocking boot connect
 static constexpr uint32_t WIFI_RETRY_BASE_MS    = 2000;    // backoff base (doubles)
 static constexpr uint32_t WIFI_RETRY_MAX_MS     = 30000;   // backoff cap
 static constexpr uint32_t WIFI_OUTAGE_REBOOT_MS = 300000;  // 5 min outage -> reboot
+
+// The setup network a phone joins: the product it names, and its channel.
+static constexpr const char* SETUP_PRODUCT_NAME = "Canary Sentinel";
+// No ESP-NOW band on this board, so the setup network takes plain channel 1.
+static constexpr uint8_t SETUP_AP_CHANNEL = 1;
 
 // Power policy. Modem sleep saves current at some latency cost; off on a
 // mains-powered guardian. TX power in quarter-dBm (8..84); -1 keeps the

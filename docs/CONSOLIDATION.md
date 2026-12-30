@@ -17,14 +17,14 @@ against the sprawl becoming a maintenance nightmare.
 | `backoffice/` | 35 | **The business backend** — orders, support inbox, contacts/consent, mail, inventory, serial registry, warranty, invoices, books, status page, exceptions; one Node 22 process on one SQLite file, zero dependencies. Strategy doc 31. | No |
 | `desktop-lab/` | 30 | **The Lab desktop app** — a Tauri shell around `canary-local` (the browser Lab), for Mac/Linux. Different app, different job. | No |
 | `firmware/canary/` | 141 | **Active firmware** (PlatformIO, `seeed_xiao_esp32s3`) and the shared `lib/` the other trees pull from. | No — canonical |
-| `firmware/projects/canary-wap/` | 267 | **The WAP variant** — Arduino compatibility lane **plus** a PlatformIO lane that FEATURES.md flags as a skeleton. Carries sketch copies of `common/csi`, mesh and signature code, kept byte-identical by the sync checks in `firmware/scripts/`. | Partial — see decision 1 |
+| `firmware/projects/canary-wap/` | 267 | **The WAP variant** — one sketch, built by both the Arduino IDE and PlatformIO (`src_dir` is the sketch). Carries committed copies of shared files so a zip download compiles; `firmware/scripts/sketch_copies.py` lists and holds them. | Partial — see decision 1 |
 | `firmware/projects/canary-display/` | 423 | **Canary Display** — the wall displays and dashes (the Nightstand Line, the Nightlight, the watch face); the most actively released product and the source the WASM emulator compiles. | No |
 | `firmware/projects/canary-vision/` | 52 | **Canary Vision** — camera + on-device person detection, reports to Home Assistant. Specialized lane per the variant audit. | No |
 | `firmware/projects/canary-sense/` | 34 | **Canary Sense** — presence and breathing radar (60 GHz MR60BHA2), no camera. | No |
 | `firmware/projects/canary-ota/` | 16 | **The retired standalone OTA harness** (ESP-IDF). Signed updates ship from `firmware/common/ota/` now; this tree is kept for the tooling under `tools/`. | Superseded — see README OTA row |
 | `firmware/projects/canary-tincan/` | 14 | **Canary Tincan** — the two-can acoustic-link experiment; host-tested core, Arduino sketch. | No |
 | `firmware/projects/canary-companion/` | 9 | **Canary Companion** — host-tested headers for the companion-device contract; no board build. | No |
-| `firmware/projects/canary-sentinel/` | 29 | **Canary Sentinel** — *Phase 1a*: multi-sensor fusion core, host-tested; carries canary-sense's network/witness stack (pinned to it by `firmware/scripts/check_sentinel_net_sync.sh`), compile-gated in CI, no released build. | No — the net stack is a pinned copy of canary-sense's |
+| `firmware/projects/canary-sentinel/` | 29 | **Canary Sentinel** — *Phase 1a*: multi-sensor fusion core, host-tested; shares `firmware/common/node` with canary-sense and canary-vision, and carries canary-sense's MQTT and witness code (pinned to it by `firmware/scripts/check_sentinel_net_sync.sh`), compile-gated in CI, no released build. | Partly — MQTT and witness are a pinned copy of canary-sense's |
 | `firmware/projects/canary-fence-guard/` | 3 | **Canary Fence Guard** — *concept*; nothing builds yet. | No |
 
 File counts are `git ls-files <tree> | wc -l` on 2026-09-02; they will drift,
@@ -35,10 +35,11 @@ the rows will not.
 
 ## Open decisions
 
-1. **`canary-wap` PIO lane (~40% skeleton).** `firmware/FEATURES.md` already
-   asks whether to retire it. Decide: promote it to parity, or drop the PIO
-   lane and keep the Arduino compatibility lane. Leaving a half-built lane in
-   the tree is the single biggest "which one do I touch?" trap here.
+1. **`canary-wap` and `firmware/canary` are two firmwares for one job.** The
+   skeleton PlatformIO tree is gone: `canary-wap` is one sketch that both
+   toolchains build. What remains is merging its features into
+   `firmware/canary`; the plan is
+   [`firmware/canary/CONSOLIDATION.md`](../firmware/canary/CONSOLIDATION.md).
 2. **`kernel/` → rename.** It's docs, not a kernel, but sits next to `src/`
    (the actual kernel) and `privacy_witness_kernel/` (the add-on). Renaming to
    `docs/kernel/` (or folding into `docs/`) would remove a real ambiguity —

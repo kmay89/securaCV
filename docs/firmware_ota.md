@@ -74,10 +74,10 @@ The engine is canonical at `firmware/common/ota/` and consumed by:
   PlatformIO env builds the same sketch directory as arduino-cli, so one
   codebase serves both.
 - **canary-vision (PIO):** as a PlatformIO library via `lib_extra_dirs =
-  ../../common` (glue in `src/net/ota_mgr.cpp`).
+  ../../common` (glue in `firmware/common/node/ota_mgr.cpp`).
 - **canary-sense (PIO):** via `build_src_filter` (the pioarduino C6 core
   forces chain-mode LDF, so `lib_extra_dirs` alone doesn't link the
-  engine); same `src/net/ota_mgr.cpp` glue as canary-vision.
+  engine); the same `firmware/common/node/ota_mgr.cpp` glue as canary-vision.
 
 ### Unified versioning
 
@@ -543,7 +543,7 @@ Every future firmware flavor gets the same update process with five steps:
    add it via `lib_extra_dirs`/`build_src_filter` + the shared
    `ota_release_key.h`; Arduino-IDE-style sketches take committed copies and
    extend `sketch_copies.py`'s file list.
-2. **Wire the glue** (copy `canary-vision/src/net/ota_mgr.cpp` as the
+2. **Wire the glue** (start from `firmware/common/node/ota_mgr.cpp` as the
    template): boot self-test with a required is-it-doing-its-job probe,
    `securacv_ota_init()` with a unique `product` id (`securacv-<variant>`)
    and default manifest URL

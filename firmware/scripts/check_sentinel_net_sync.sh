@@ -4,25 +4,20 @@ set -euo pipefail
 # Guards against drift between canary-sense's network/witness stack and the
 # copy canary-sentinel carries (F22 Phase 1a).
 #
-# canary-sentinel's Phase 1a network path is canary-sense's: supervised WiFi
-# STA with the shared setup portal, MQTT with LWT + HA discovery, the witness
-# key/chain plumbing, signed pull-OTA glue, the _securacv._tcp mDNS advert,
-# NVS-backed runtime config and heap diagnostics. It is COPIED into
-# firmware/projects/canary-sentinel (the way canary-vision carries its own
-# src/net) rather than promoted to firmware/common, because a common/net
-# promotion would move canary-sense, canary-vision and their sketch mirrors —
-# its own milestone. A copy is only safe if it cannot drift silently: a fix
-# to canary-sense's reconnect, TLS gate or key handling must reach the
-# sentinel, or the two products quietly stop behaving alike. This script is
-# what makes the copy a pin. It does what
-# sketch_copies.py does for the WAP sketch, with two finer grains where a whole-file pin
-# would force product-specific code into both trees:
+# canary-sentinel's Phase 1a network path is canary-sense's. The parts that are
+# the same code are one copy, firmware/common/node (the Wi-Fi shim, the mDNS
+# advert, the OTA glue, heap diagnostics). What is left here is still COPIED
+# into firmware/projects/canary-sentinel: the NVS-backed runtime config, and
+# MQTT and the witness key/chain plumbing, which each carry the product's own
+# payloads. A copy is only safe if it cannot drift silently: a fix to
+# canary-sense's TLS gate or key handling must reach the sentinel, or the two
+# products quietly stop behaving alike. This script is what makes the copy a
+# pin. It does what sketch_copies.py does for the WAP sketch, with a finer
+# grain where a whole-file pin would force product-specific code into both
+# trees:
 #
 #   1. WHOLE FILES, byte-identical (cmp -s) — IDENTICAL below.
-#   2. wifi_mgr.cpp, byte-identical but for ONE line: the setup network's
-#      product name (`pc.product_name = "..."`), which must name the product
-#      a phone is joining. The line must appear exactly once in each copy.
-#   3. mqtt_mgr.cpp and witness.cpp, byte-identical as WHOLE FILES once a
+#   2. mqtt_mgr.cpp and witness.cpp, byte-identical as WHOLE FILES once a
 #      short, named list of product regions is set aside. Everything else is
 #      pinned — includes, the file-scope transport objects and constants
 #      (wifiClient, PubSubClient, s_broker_tls, MQTT_SOCKET_TIMEOUT_SEC), the
@@ -72,8 +67,7 @@ set -euo pipefail
 #
 # To fix drift: make the change in canary-sense, then carry it here —
 #   cp firmware/projects/canary-sense/<file> firmware/projects/canary-sentinel/<file>
-# (for wifi_mgr.cpp, re-apply the sentinel's product-name line; for mqtt_mgr.cpp
-# and witness.cpp, carry the hunk the diff below names). If a change is
+# (for mqtt_mgr.cpp and witness.cpp, carry the hunk the diff below names). If a change is
 # genuinely sense-only, keep it inside one of the regions above, or add a new
 # region here with the narrowest line shape that describes it.
 #
@@ -90,22 +84,11 @@ IDENTICAL=(
   include/canary/log.h
   include/canary/version.h
   include/canary/runtime_config.h
-  include/canary/diagnostics.h
-  include/canary/net/wifi_mgr.h
-  include/canary/net/mdns_mgr.h
-  include/canary/net/ota_mgr.h
   include/canary/ha/ha_discovery.h
   include/secrets.ci.h
   secrets/secrets.example.h
   src/runtime_config.cpp
-  src/diagnostics.cpp
-  src/net/mdns_mgr.cpp
-  src/net/ota_mgr.cpp
 )
-
-WIFI=src/net/wifi_mgr.cpp
-WIFI_PRODUCT_LINE='^  pc\.product_name = "[^"]*";$'
-SENTINEL_PRODUCT='  pc.product_name = "Canary Sentinel";'
 
 MQTT=src/net/mqtt_mgr.cpp
 WITNESS=src/witness.cpp
@@ -340,29 +323,7 @@ for rel in "${IDENTICAL[@]}"; do
   fi
 done
 
-# 2. wifi_mgr.cpp — identical but for the setup network's product name.
-for f in "$SENSE/$WIFI" "$SENT/$WIFI"; do
-  if [ ! -f "$f" ]; then
-    fail "Missing $f"
-    continue
-  fi
-  n="$(grep -cE "$WIFI_PRODUCT_LINE" "$f" || true)"
-  if [ "$n" != "1" ]; then
-    fail "$f: expected exactly one \`pc.product_name = \"...\";\` line, found $n — the one line this pin excuses"
-  fi
-done
-if [ -f "$SENT/$WIFI" ] && ! grep -qxF "$SENTINEL_PRODUCT" "$SENT/$WIFI"; then
-  fail "canary-sentinel/$WIFI must name its own setup network: $SENTINEL_PRODUCT"
-fi
-if [ -f "$SENSE/$WIFI" ] && [ -f "$SENT/$WIFI" ]; then
-  norm() { sed -E "s/$WIFI_PRODUCT_LINE/  pc.product_name = <PRODUCT>;/" "$1"; }
-  if ! diff -q <(norm "$SENSE/$WIFI") <(norm "$SENT/$WIFI") > /dev/null; then
-    fail "Drift detected: canary-sentinel/$WIFI differs from canary-sense/$WIFI beyond the product-name line"
-    diff -u <(norm "$SENSE/$WIFI") <(norm "$SENT/$WIFI") || true
-  fi
-fi
-
-# 3. Whole files but for the named product regions.
+# 2. Whole files but for the named product regions.
 pin_file "$MQTT" excise_sense_mqtt mask_mqtt -- mask_mqtt
 pin_file "$WITNESS" mask_witness -- mask_witness
 
@@ -373,4 +334,4 @@ if [ "$drift" -ne 0 ]; then
   echo "firmware/projects/canary-sentinel (see this script's header)."
   exit 1
 fi
-echo "canary-sentinel net stack in sync with canary-sense: ${#IDENTICAL[@]} files byte-identical, wifi_mgr.cpp identical but its product name, mqtt_mgr.cpp + witness.cpp identical but their named product regions."
+echo "canary-sentinel net stack in sync with canary-sense: ${#IDENTICAL[@]} files byte-identical, mqtt_mgr.cpp + witness.cpp identical but their named product regions."

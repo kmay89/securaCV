@@ -1,4 +1,4 @@
-// src/net/wifi_mgr.cpp — this board's thin shim over the fleet's ONE Wi-Fi
+// wifi_mgr.cpp — the headless boards' thin shim over the fleet's ONE Wi-Fi
 // supervisor (firmware/common/network/wifi_supervisor.cpp).
 //
 // Three boards used to carry this file as 300 near-identical lines each
@@ -8,8 +8,8 @@
 // shim to `p.base_ms = WIFI_RETRY_BASE_MS;` and friends), its power policy,
 // and how its runtime_config persists the current network.
 //
-// firmware/scripts/check_sentinel_net_sync.sh keeps canary-sentinel's copy of
-// this file byte-identical but for the product-name line.
+// canary-sense, canary-vision and canary-sentinel compile this one file; what
+// differs is in each product's canary/config.h (see README.md here).
 
 #include "canary/net/wifi_mgr.h"
 
@@ -78,10 +78,10 @@ void wifi_init_or_reboot(void (*idle_poll)()) {
   p.outage_reboot_ms = WIFI_OUTAGE_REBOOT_MS;
 
   wifi_sup::Config pc{};
-  pc.product_name = "Canary Sense";
+  pc.product_name = SETUP_PRODUCT_NAME;
   pc.node_type = onboard::node_type_from_device_type(DEVICE_TYPE);
   pc.id_suffix = s_suffix;
-  pc.ap_channel = 1;  // no ESP-NOW band on this board — plain channel 1
+  pc.ap_channel = SETUP_AP_CHANNEL;
   pc.seed_ssid = cfg.wifi_ssid;
   pc.seed_pass = cfg.wifi_pass;
   pc.seed_configured = canary::cfg::wifi_credentials_configured();

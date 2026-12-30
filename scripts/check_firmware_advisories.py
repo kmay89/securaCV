@@ -114,7 +114,7 @@ REVIEWED: dict[str, str] = {
         "NBNS name_len overflow in the core's NetBIOS library, in range for 2.0.17 only. No "
         "firmware source includes NetBIOS.h or calls NBNS.begin(), so the library is not "
         "compiled into any image and nothing listens on UDP/137; LAN naming is ESPmDNS "
-        "(firmware/projects/canary-vision/src/net/mdns_mgr.cpp)."
+        "(firmware/common/node/mdns_mgr.cpp)."
     ),
     "GHSA-9vfw-wx65-c872": (
         "CSRF on HTTPUpdateServer's /update upload and two OTA example sketches, in range for "

@@ -26,6 +26,10 @@
 #include "canary/net/wifi_mgr.h"
 #include "canary/log.h"
 
+// The setup portal parks on the same channel (config.h SETUP_AP_CHANNEL).
+static_assert(SETUP_AP_CHANNEL == FLEET_BEACON_ESPNOW_FALLBACK_CHANNEL,
+              "the setup portal must share the fleet fallback channel");
+
 namespace canary::net {
 
 namespace {

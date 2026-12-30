@@ -1284,7 +1284,7 @@ No new lan-tier or open write is ever added. Displays and the trio have no owner
 
      | Disclosure | Held to |
      |---|---|
-     | mDNS keys | per family: for the flagship and the trio, parsed from `firmware/common/network/mdns_txt.h`, which `securacv_network.cpp` and each trio `src/net/mdns_mgr.cpp` build their TXT from; for the WAP, from the `MDNS.addServiceTxt` calls in `canary_wap.ino`; for the displays, from those in `src/net/discovery.cpp`. Neither of the last two includes `mdns_txt.h`, so the header's keys they never send (`caps`, `coord`, `tls`, `secure_port`, and on the WAP `hw`) are not listed for them |
+     | mDNS keys | per family: for the flagship and the trio, parsed from `firmware/common/network/mdns_txt.h`, which `securacv_network.cpp` and the trio's `firmware/common/node/mdns_mgr.cpp` build their TXT from; for the WAP, from the `MDNS.addServiceTxt` calls in `canary_wap.ino`; for the displays, from those in `src/net/discovery.cpp`. Neither of the last two includes `mdns_txt.h`, so the header's keys they never send (`caps`, `coord`, `tls`, `secure_port`, and on the WAP `hw`) are not listed for them |
      | The beacon | `firmware/scripts/sketch_copies.py` |
      | The chirp | parsed from `firmware/common/fleet_link/fleet_chirp.h`, the one header that spells the advert since #1961; the WAP's `ble_chirp.h` sends what its `fleet_chirp_build()` writes, and the same sync script holds the WAP's staged copy |
      | "Bluetooth address: fixed by the factory address" | true for a family exactly while its shipped configurations do not compile `ble_addr_policy.h` ON (`FEATURE_BLE_RANDOM_ADDR` resolved per configuration) |

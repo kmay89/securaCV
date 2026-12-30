@@ -6543,7 +6543,7 @@ function cSourcesUnder(root) {
 //     firmware/common/boot/boot_banner.cpp (its library.json puts its
 //     include directory at firmware/common, and main.cpp includes
 //     boot/boot_banner.h) and firmware/common/ota/src/securacv_ota.cpp (an
-//     Arduino library; src/net/ota_mgr.cpp includes securacv_ota.h). The
+//     Arduino library; common/node/ota_mgr.cpp includes securacv_ota.h). The
 //     Vision's lib_extra_dirs is firmware/common, so the whole of
 //     firmware/common is read.
 // Nothing else is: firmware/canary and the other projects reach no Vision
@@ -6699,7 +6699,7 @@ test("F384: the module-id deny reaches every Vision source, and reads code, not 
     "the Vision no longer includes boot/boot_banner.h: say how boot_banner.cpp reaches it, or that it does not");
   assert.ok(files.includes("common/boot/boot_banner.cpp"), "the scan no longer reads the library source the Vision links");
   assert.ok(existsSync(join(FIRMWARE, "common/ota/library.properties")), "firmware/common/ota is no longer an Arduino library");
-  assert.match(read(join(VISION_FW, "src/net/ota_mgr.cpp")), /^#include "securacv_ota\.h"/m,
+  assert.match(read(join(FIRMWARE, "common/node/ota_mgr.cpp")), /^#include "securacv_ota\.h"/m,
     "the Vision no longer includes securacv_ota.h: say how securacv_ota.cpp reaches it, or that it does not");
   assert.ok(!tus.includes("common/ota/src/securacv_ota.cpp") && files.includes("common/ota/src/securacv_ota.cpp"),
     "securacv_ota.cpp reaches the Vision as a library source, and the scan reads it");
@@ -6754,7 +6754,7 @@ test("F384: the module-id deny reaches every Vision source, and reads code, not 
     // reads network/wifi_join_policy.h), and the two library sources the
     // build links through lib_extra_dirs. Before F414 the scan read none of
     // these.
-    assert.match(read(join(mirror, `${P}src/net/wifi_mgr.cpp`)), /#include "network\/wifi_join_policy\.h"/);
+    assert.match(read(join(mirror, "common/node/wifi_mgr.cpp")), /#include "network\/wifi_join_policy\.h"/);
     const sharedHeader = plant("common/network/wifi_join_policy.h", "\ninline int planted_policy(SSCMA* ai) { return ai->ID(); }\n");
     const library = plant("common/boot/boot_banner.cpp", "\nint planted_banner() { return AI.ID(); }\n");
     const otaLibrary = plant("common/ota/src/securacv_ota.cpp", "\nint planted_ota() { return AI.ID(); }\n");

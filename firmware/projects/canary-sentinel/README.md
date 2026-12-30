@@ -198,9 +198,10 @@ projects/canary-sentinel/
                                  #   file but the payloads) + the sentinel's state and
                                  #   heartbeat payloads
   src/ha/ha_discovery.cpp        # the sentinel's HA entity set
-  src/net/{wifi,mdns,ota}_mgr.cpp src/runtime_config.cpp src/diagnostics.cpp
-                                 # canary-sense's (wifi_mgr: all but the setup-network name)
+  src/runtime_config.cpp         # canary-sense's, byte for byte
   secrets/secrets.example.h      # USB-provisioning template (secrets.h is git-ignored)
+common/node/                     # the Wi-Fi shim, mDNS advert, OTA glue and heap diagnostics,
+                                 #   one copy with canary-sense and canary-vision
 common/fusion/                   # the board-agnostic, host-tested fusion brain
 configs/canary-sentinel/<preset> # door / window / hallway / mailbox-lite / perimeter-demo
 boards/xiao-esp32c6-sentinel     # Standard/Heavy head pins (radar + PIR + lux)
@@ -238,10 +239,9 @@ per-preset OTA channels follow the bench checklist, not this list.
 
 ## Keeping the copied stack honest
 
-`src/net`, `src/runtime_config.cpp`, `src/diagnostics.cpp` and the witness
-key/chain plumbing are canary-sense's, carried rather than promoted to
-`firmware/common` (a common/net promotion would move canary-sense,
-canary-vision and their sketch mirrors — its own milestone).
+`src/net/mqtt_mgr.cpp`, `src/runtime_config.cpp` and the witness key/chain
+plumbing are canary-sense's, carried here. The rest of that stack is one copy
+in `firmware/common/node`, compiled into both products and canary-vision.
 `firmware/scripts/check_sentinel_net_sync.sh` runs in `firmware.yml` and fails
 on any drift outside a short, named list of product regions: the shared files
 byte-identical, `wifi_mgr.cpp` but for its setup-network product name, and
