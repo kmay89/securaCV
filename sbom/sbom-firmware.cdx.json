@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:9c277070-0ab5-584c-9058-7b6ef2dbff25",
+  "serialNumber": "urn:uuid:c1061cd9-e4f1-585a-8c44-8b70fa4d770d",
   "version": 1,
   "metadata": {
     "tools": {
@@ -1450,7 +1450,7 @@
     },
     {
       "type": "library",
-      "name": "GFX Library for Arduino",
+      "name": "Arduino_GFX",
       "properties": [
         {
           "name": "securacv:envs",
@@ -1469,15 +1469,16 @@
       "version": "1.4.9",
       "externalReferences": [
         {
-          "type": "website",
-          "url": "https://registry.platformio.org/libraries/moononournation/GFX%20Library%20for%20Arduino"
+          "type": "distribution",
+          "url": "https://github.com/moononournation/Arduino_GFX/archive/refs/tags/v1.4.9.zip"
         }
       ],
-      "bom-ref": "lib:moononournation/GFX Library for Arduino@1.4.9"
+      "purl": "pkg:github/moononournation/Arduino_GFX@v1.4.9",
+      "bom-ref": "lib:moononournation/Arduino_GFX@1.4.9"
     },
     {
       "type": "library",
-      "name": "GFX Library for Arduino",
+      "name": "Arduino_GFX",
       "properties": [
         {
           "name": "securacv:envs",
@@ -1496,11 +1497,12 @@
       "version": "1.6.6",
       "externalReferences": [
         {
-          "type": "website",
-          "url": "https://registry.platformio.org/libraries/moononournation/GFX%20Library%20for%20Arduino"
+          "type": "distribution",
+          "url": "https://github.com/moononournation/Arduino_GFX/archive/refs/tags/v1.6.6.zip"
         }
       ],
-      "bom-ref": "lib:moononournation/GFX Library for Arduino@1.6.6"
+      "purl": "pkg:github/moononournation/Arduino_GFX@v1.6.6",
+      "bom-ref": "lib:moononournation/Arduino_GFX@1.6.6"
     },
     {
       "type": "library",
@@ -2077,11 +2079,11 @@
       "dependsOn": []
     },
     {
-      "ref": "lib:moononournation/GFX Library for Arduino@1.4.9",
+      "ref": "lib:moononournation/Arduino_GFX@1.4.9",
       "dependsOn": []
     },
     {
-      "ref": "lib:moononournation/GFX Library for Arduino@1.6.6",
+      "ref": "lib:moononournation/Arduino_GFX@1.6.6",
       "dependsOn": []
     },
     {
@@ -2168,8 +2170,8 @@
         "lib:knolleary/PubSubClient@2.8.0",
         "lib:lvgl/lvgl@8.4.0",
         "lib:lvgl/lvgl@9.5.0",
-        "lib:moononournation/GFX Library for Arduino@1.4.9",
-        "lib:moononournation/GFX Library for Arduino@1.6.6",
+        "lib:moononournation/Arduino_GFX@1.4.9",
+        "lib:moononournation/Arduino_GFX@1.6.6",
         "lib:rweather/Crypto@0.4.0",
         "platform:platform_core3",
         "platform:platform_s3c3",

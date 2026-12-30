@@ -82,6 +82,8 @@ UPSTREAM: dict[str, str] = {
     "Crypto": "rweather/arduinolibs",
     "lvgl": "lvgl/lvgl",
     "GFX Library for Arduino": "moononournation/Arduino_GFX",
+    # The same library, as canary-display.ini names it (by release tag).
+    "Arduino_GFX": "moononournation/Arduino_GFX",
     "Seeed_Arduino_SSCMA": "Seeed-Studio/Seeed_Arduino_SSCMA",
     "platformio/espressif32": "platformio/platform-espressif32",
     "pioarduino/platform-espressif32": "pioarduino/platform-espressif32",

@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+### The display builds fetch their graphics library by release tag
+
+- PlatformIO's registry dropped `GFX Library for Arduino` 1.6.6 after
+  2026-12-26, so every display build that pins it stopped at installing it.
+  `canary-display.ini` now takes the same two releases, 1.4.9 and 1.6.6, from
+  the library's GitHub release tags. The versions did not change.
+
 ### Both desktop apps take the `zbus` 5.19.2 and `zvariant` 5.15.2 security fixes
 
 - RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published 2026-12-29.
