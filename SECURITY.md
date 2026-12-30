@@ -671,6 +671,23 @@ upstream fix lets the ignore go.
   people only in a build. The newest Flasher and Lab releases (0.12.8 and
   0.4.4) are from 2026-11-17, before the advisory and its fix.
 
+### Group 12 — `zbus` and `zvariant` (RUSTSEC-2026-0740, RUSTSEC-2026-0741, Medium) — FIXED where they are built; the Flasher's unbuilt 4.x copies OPEN
+
+- **What the audit said.** Two advisories dated 2026-12-29, both 5.5
+  (medium): `zbus`, "One message can cut a program off from D-Bus or use up
+  its memory" (patched in `^5.19.2` and `>=6.10.0`), and `zvariant`,
+  "Untrusted data can use up memory or cause a panic" (patched in
+  `>=5.15.2`).
+- **Fix: `zbus` and `zbus_macros` 5.19.2, `zvariant` 5.15.2,
+  `zvariant_utils` 4.2.1**, in both desktop apps' lockfiles. Only those four
+  entries and the edges that name them changed, and each lockfile passes
+  `cargo metadata --locked`. Released apps carry it from their next release.
+- **Still open: `zbus` 4.4.0 and `zvariant` 4.2.0 in the Flasher's
+  lockfile.** These are the copies Group 11 describes. `cargo tree --locked
+  --all-features --target all -i` prints nothing for either (2026-12-30), so
+  no target compiles them. No ignore entry has been added: `cargo audit`
+  fails on the Flasher's lockfile until that is decided.
+
 ## Non-goals
 
 The following are explicitly out of scope:

@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+### Both desktop apps take the `zbus` 5.19.2 and `zvariant` 5.15.2 security fixes
+
+- RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published 2026-12-29. The
+  Flasher's lockfile also lists `zbus` 4.4.0 and `zvariant` 4.2.0, which no
+  target compiles and which have no fixed 4.x release; the dependency audit
+  still reports those two (`SECURITY.md`, Group 12).
+
 ### Sense, Vision and Sentinel share one copy of their common network code
 
 - `firmware/common/node` holds the Wi-Fi shim, the mDNS advert, the OTA glue
