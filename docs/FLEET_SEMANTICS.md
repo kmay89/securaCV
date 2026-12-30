@@ -238,6 +238,6 @@ has not been measured.
 | Display deadlines and beacon model | `test_fleet_beacon_model`, `test_espnow_peer`, `test_beacon_parse` (display host tests) |
 | Device roster expiry | `firmware/common/fleet_link` host tests |
 | Opera per-peer counter, pairing | `securacv_mesh` host tests; WAP mesh tests (source-text pins, not linked code, for the Beacon receive path — `beacon_source_scan.h` says so) |
-| Break-glass quorum counts distinct trustee keys, binds bucket and ruleset, replay ledger durable | `src/break_glass/core.rs` tests, `consumed_break_glass_tokens` tests in `src/lib.rs` |
+| Break-glass quorum counts distinct trustee keys, binds bucket and ruleset, replay ledger durable | `src/break_glass/core.rs` tests, `consumed_break_glass_tokens` tests in `src/tests.rs` |
 | No relay on Opera/Beacon, no election verification | **no test; established by reading the code** (this page's §5–6 cite the lines) |
 | Chirp: an ACK, and since F234 a suppress vote, counts from a key present ten minutes, counted from its row's insert; the ten minutes run together for every key one radio beacons; made-up rows can keep a neighbor out of a full table (F232) | canary-wap `test_chirp_security.cpp` (`c13_*`) and `test_chirp_suppress_wap.cpp` (the "Who may vote" cases, among them `a_fresh_key_votes_for_nothing`, `a_vote_waits_for_ten_minutes_of_presence` and `keys_beaconed_ten_minutes_still_vote`, and `a_padded_table_keeps_a_neighbor_out`), on the real `chirp_channel.cpp` |

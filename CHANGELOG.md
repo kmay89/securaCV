@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+### The kernel's crate root holds the kernel, not its tests
+
+- The three test modules inside `src/lib.rs` are files beside it
+  (`src/tests.rs`, `src/clock_provenance_tests.rs`,
+  `src/argon2_seed_tests.rs`), so the file goes from 11,017 lines to 5,996.
+  No kernel code changed, and every test keeps its name.
+
 ### Each workflow writes its path list once
 
 - A workflow whose push and pull request triggers watch the same files now

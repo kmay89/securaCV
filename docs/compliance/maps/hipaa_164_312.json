@@ -23,7 +23,7 @@
       "evidence": [
         {
           "kind": "test",
-          "path": "src/lib.rs",
+          "path": "src/tests.rs",
           "test": "authenticated_history_rejects_forged_era_and_tampered_approvals"
         },
         {
@@ -69,7 +69,7 @@
       "evidence": [
         {
           "kind": "test",
-          "path": "src/lib.rs",
+          "path": "src/tests.rs",
           "test": "verify_sealed_log_accepts_good_chain_and_rejects_tampering"
         },
         {
@@ -115,7 +115,7 @@
       "evidence": [
         {
           "kind": "test",
-          "path": "src/lib.rs",
+          "path": "src/tests.rs",
           "test": "verify_sealed_log_accepts_good_chain_and_rejects_tampering"
         },
         {
