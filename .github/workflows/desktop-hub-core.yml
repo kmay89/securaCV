@@ -18,7 +18,7 @@ name: Hub Core
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'desktop/hub-core/**'
       - 'desktop/hub-io/**'
       - 'desktop/flash-engine/**'
@@ -44,30 +44,7 @@ on:
       - 'homeassistant/frigate/config.yaml'
   pull_request:
     branches: [ main ]
-    paths:
-      - 'desktop/hub-core/**'
-      - 'desktop/hub-io/**'
-      - 'desktop/flash-engine/**'
-      # The flash engine's catalog tests pin its derivations against the
-      # real catalog (include_str! of this file).
-      - 'canary-local/devices/flash.json'
-      # The WHOLE crate, so a change to hub.rs / lib.rs / host.rs reaches the
-      # compile job below instead of nothing at all.
-      - 'desktop/src-tauri/**'
-      - '.github/workflows/desktop-hub-core.yml'
-      - '.github/scripts/touch-own-crates.sh'
-      # The compile job asks cargo whether the Flasher builds the one zbus
-      # copy the dependency audit ignores; the script names that copy.
-      - 'scripts/check_advisory_ignores.py'
-      # hub-io embeds these provisioning-bundle files (include_str!) and
-      # cross-checks their bytes against the Python manifest's SHA-256 pins, so a
-      # change to any of them must re-run this workflow or the check goes stale.
-      - 'canary-local/devices/hub_seed.json'
-      - 'canary-local/devices/hub_provision_bundle.json'
-      - 'canary-local/tools/hub_seed_apply.py'
-      - 'canary-local/tools/hub_host_provision.sh'
-      - 'canary-local/tools/gen_hub_provision_bundle.py'
-      - 'homeassistant/frigate/config.yaml'
+    paths: *paths
 
 # Read-only token: this workflow only checks out and runs cargo — it needs
 # nothing else. (CodeQL flags workflows that don't pin GITHUB_TOKEN scope.)

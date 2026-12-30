@@ -3,7 +3,7 @@ name: Firmware Build
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - 'firmware/**'
       # The shared witness-page fixture: the canary-wap host test byte-compares
       # it and the generator's --check pins it, so an edit here must run this job.
@@ -38,39 +38,7 @@ on:
       - '.github/actions/setup-arduino-esp32/**'
   pull_request:
     branches: [main]
-    paths:
-      - 'firmware/**'
-      # The shared witness-page fixture: the canary-wap host test byte-compares
-      # it and the generator's --check pins it, so an edit here must run this job.
-      - 'spec/fixtures/witness_page_v1.json'
-      - 'spec/fixtures/gen_witness_page_v1.py'
-      # The sealed-snapshot vault's python half and its cross-language
-      # fixture: "Mesh + Scout Host Tests" runs tools/test_unseal_snapshot.py
-      # and gen_svlt_parity.py --check, and the golden header they share
-      # with test_vault_logic.cpp is a firmware contract, so an edit here
-      # must run this job (the same reason the witness-page fixture is listed).
-      - 'tools/unseal_snapshot.py'
-      - 'tools/test_unseal_snapshot.py'
-      - 'tools/gen_svlt_parity.py'
-      - 'tools/fixtures/vault/**'
-      # The Vision core's browser ABI and the Arduino shim it builds against:
-      # firmware/tests_host's test_vision_core_bindings.cpp links them with
-      # the canary-vision sources, so an edit to either alone must run it.
-      - 'canary-local/emulator/vision/**'
-      - 'canary-local/emulator/shim/**'
-      - '.github/workflows/firmware.yml'
-      # The release workflow is a checked INPUT here, not just a neighbor:
-      # "Regression Guards" runs check_ota_channels.py, which reads the
-      # manifests firmware-release.yml publishes and fails when firmware polls
-      # one that nothing signs. Without this path, a PR that only edits the
-      # publishing side skips the very guard that covers it.
-      - '.github/workflows/firmware-release.yml'
-      # test_make_factory.py ties the esptool its merges run on to the pin in
-      # both release workflows, so an edit to either must run it.
-      - '.github/workflows/flasher-release.yml'
-      # The Arduino CLI + ESP32 core setup both Arduino jobs here run: an edit
-      # to the action alone (its cache steps, its install) must run them.
-      - '.github/actions/setup-arduino-esp32/**'
+    paths: *paths
 
 # A new push to a PR branch supersedes its in-flight run; main is never
 # canceled.

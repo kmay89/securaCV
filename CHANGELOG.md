@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+### Each workflow writes its path list once
+
+- A workflow whose push and pull request triggers watch the same files now
+  names one list (`paths: &paths`, then `paths: *paths`), in 23 workflows and
+  718 fewer lines. Every file parses to the triggers it had. The checks that
+  counted a path twice in the text now read the parsed triggers, and actionlint
+  moves from 1.7.7 to 1.7.12, which reads an alias.
+
 ### The canary-wap sketch's staged copies have one list and one command
 
 - `firmware/scripts/sketch_copies.py` replaces thirteen `check_*_sync.sh`

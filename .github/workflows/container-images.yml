@@ -16,7 +16,7 @@ name: Container images
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "Dockerfile"
       - "src/**"
       - "Cargo.toml"
@@ -25,13 +25,7 @@ on:
       - ".github/workflows/container-images.yml"
   push:
     branches: [main]
-    paths:
-      - "Dockerfile"
-      - "src/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".dockerignore"
-      - ".github/workflows/container-images.yml"
+    paths: *paths
 
 permissions:
   contents: read

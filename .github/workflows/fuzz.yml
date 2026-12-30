@@ -16,7 +16,7 @@ name: Fuzz
 on:
   pull_request:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - "fuzz/**"
       - "src/tsa.rs"
       - "src/ots.rs"
@@ -33,19 +33,7 @@ on:
     branches: [ "main" ]
     # Identical to the pull_request list above (CI.md R6) — including this
     # file itself (R7), so editing the workflow runs it.
-    paths:
-      - "fuzz/**"
-      - "src/tsa.rs"
-      - "src/ots.rs"
-      - "src/vault/**"
-      - "src/transport/frigate.rs"
-      - "src/canonical_json.rs"
-      - "src/module_runtime/**"
-      - "src/api/mod.rs"
-      - "src/adapter/webhook.rs"
-      - "src/png_chunks.rs"
-      - ".github/workflows/fuzz.yml"
-      - ".github/scripts/touch-own-crates.sh"
+    paths: *paths
   schedule:
     # 04:20 UTC daily — the hunt runs while nobody is waiting on it.
     - cron: "20 4 * * *"
