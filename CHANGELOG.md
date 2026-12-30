@@ -1,6 +1,17 @@
 # Changelog
 
 ## [Unreleased]
+### The canary-wap sketch's staged copies have one list and one command
+
+- `firmware/scripts/sketch_copies.py` replaces thirteen `check_*_sync.sh`
+  scripts and the copy list in `setup.sh arduino`, which had drifted apart:
+  `setup.sh arduino` re-staged 60 of the 108 copies. It checks every copy in
+  CI, `--write` re-stages them, and a shared file staged on no list fails. The
+  sketch still compiles from a raw zip download.
+- `check_csi_sync.sh` is now `check_csi_rules.sh`: the rules about the CSI
+  source it also held, unchanged. `check_ble_scan_sync.sh` and
+  `check_audio_sync.sh` keep only the files adapted on purpose.
+
 ### A disclosed frame's image data is held to exactly the image, four profile rules refuse what they let through, and a frame size the envelope does not hold is refused before the token is spent
 
 - **Why (the review of #2125).** The frame code merged on 2026-12-28. A

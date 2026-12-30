@@ -14,8 +14,8 @@ set -euo pipefail
 # its own milestone. A copy is only safe if it cannot drift silently: a fix
 # to canary-sense's reconnect, TLS gate or key handling must reach the
 # sentinel, or the two products quietly stop behaving alike. This script is
-# what makes the copy a pin. Same shape as check_boot_sync.sh /
-# check_fleet_beacon_sync.sh, with two finer grains where a whole-file pin
+# what makes the copy a pin. It does what
+# sketch_copies.py does for the WAP sketch, with two finer grains where a whole-file pin
 # would force product-specific code into both trees:
 #
 #   1. WHOLE FILES, byte-identical (cmp -s) — IDENTICAL below.

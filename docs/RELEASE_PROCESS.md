@@ -136,7 +136,7 @@ firmware/scripts/setup_release_key.sh --key ~/securacv-releaser.pem
 
 That helper (idempotent, refuses to write the key inside the repo) generates
 the private key, embeds the **public** header in the canonical location, and
-syncs the two committed Arduino copies so `check_ota_sync.sh` stays green.
+syncs the two committed Arduino copies so `sketch_copies.py` stays green.
 Then, exactly as it prints:
 
 1. Add the private key as the `OTA_SIGNING_KEY_PEM` secret of the
@@ -158,7 +158,7 @@ privately, rotate via `ota_release_key_previous.h` (see `docs/firmware_ota.md`).
 
 ```sh
 # 0) preflight (any release, either channel)
-firmware/scripts/check_ota_sync.sh           # engine copies in sync
+python3 firmware/scripts/sketch_copies.py    # engine copies in sync
 make -C firmware/projects/canary-wap/tests_host run   # host suites green
 # bump FIRMWARE_VERSION / CANARY_FW_VERSION in every variant, update CHANGELOG
 

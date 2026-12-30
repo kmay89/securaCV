@@ -22,7 +22,7 @@
  *     csi_hal:: shim only checked it in a process() nobody called.
  *
  * Host-only. The device build is firmware.yml's PlatformIO leg;
- * firmware/scripts/check_csi_sync.sh is the shape gate on the adapter.
+ * firmware/scripts/check_csi_rules.sh is the shape gate on the adapter.
  */
 
 #include "securacv_csi.h"

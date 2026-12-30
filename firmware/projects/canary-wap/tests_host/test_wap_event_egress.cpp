@@ -5,7 +5,7 @@
  * Compiles the REAL csi_event_egress.cpp, the REAL csi_event_log.cpp over a
  * RAM card (stubs/sd_fake) and the REAL staged CSI chokepoint
  * (csi_event.cpp / csi_module.cpp / csi_bundler.cpp, byte-identical to
- * firmware/common/csi/src by check_csi_sync.sh), with the staged
+ * firmware/common/csi/src by sketch_copies.py), with the staged
  * csi_event_backfill.h. Rows are committed through csi_event_emit, so ids,
  * the ring and the bundler are the firmware's.
  *

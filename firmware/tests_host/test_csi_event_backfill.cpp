@@ -28,7 +28,7 @@
 // In the firmware those are securacv_mqtt.cpp's mqtt_publish_event_live()
 // and mqtt_destination_epoch(), and csi_event_egress.cpp's current_link(),
 // csi_event_egress_begin() and csi_event_egress_pump().
-// firmware/scripts/check_event_egress_order.py, run by check_csi_sync.sh,
+// firmware/scripts/check_event_egress_order.py, run by check_csi_rules.sh,
 // holds that source to them. The scenarios here
 // that involve tamper alerts check only the planner's side of the contract:
 // it keeps a row it could not send, and it holds a tamper row's events copy

@@ -323,7 +323,7 @@ so — see D2 below.)
   canary-wap's nearby scan reads the bytes without this parser, on a wider
   rule of its own; fix it in the next change to `firmware/common/fleet_link`
   (it moves the WAP's staged copy and the display's regenerated one,
-  `check_fleet_beacon_sync.sh` and `check_display_arduino_sync.sh`). From code
+  `sketch_copies.py` and `check_display_arduino_sync.sh`). From code
   and the host suite. Found by F316 (#1961).
 
 - [ ] **F481 [code] canary-wap: the Wi-Fi sensing probe broadcasts a counter

@@ -10,4 +10,4 @@ same driver surface the device uses. Every function declared here is
 
 Only the members the HAL touches are modeled. Nothing here is compiled into
 a device build: the Arduino and PlatformIO manifests build `src/` only, and
-`check_csi_sync.sh` stages `src/` only.
+`sketch_copies.py` stages `src/` only.

@@ -54,7 +54,7 @@
 #include "log_level.h"
 // Pure battery decision logic (SoC curve, charge-state classification,
 // health/runtime estimates). Sketch-local copy of the canonical
-// firmware/common/power/power_logic.h; CI's check_power_sync.sh guards
+// firmware/common/power/power_logic.h; CI's sketch_copies.py guards
 // against drift. Host-tested in firmware/common/power/test_power_logic.cpp.
 #include "power_logic.h"
 #include "csi_module_settings_nvs.h"  // begin_read_only(): the quiet probe (sweep F201)

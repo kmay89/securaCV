@@ -38,8 +38,8 @@ bool sha256_domain(const char* domain,
    * answer checked, a step after a failed one not run, and the output
    * zeroed and false answered when one is an error (sweep F364), so
    * it never holds a part-written digest or the stack's old bytes and no
-   * caller takes 32 zero bytes for a hash. Neither check_mesh_sync.sh nor
-   * check_ble_scan_sync.sh covers mesh_crypto.*, so a change to either copy
+   * caller takes 32 zero bytes for a hash. sketch_copies.py lists
+   * mesh_crypto.* as adapted and compares neither file, so a change to either copy
    * is made to both by hand; tests_host/test_mesh_crypto_lines.cpp runs this
    * body and the canary library's on both IDF lines through one failing
    * mbedTLS stand-in and holds their answers equal. Its callers' inputs are

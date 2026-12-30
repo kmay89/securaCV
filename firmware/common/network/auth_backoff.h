@@ -3,7 +3,7 @@
 // Pure: <stdint.h> only, no Arduino, no httpd, no heap. Host-tested in
 // firmware/tests_host/test_auth_backoff.cpp. Two consumers, one table each:
 //   * The canary-wap sketch compiles only its own folder, so it stages a
-//     byte-identical copy (firmware/scripts/check_improv_sync.sh holds the
+//     byte-identical copy (firmware/scripts/sketch_copies.py holds the
 //     two equal), and its api_auth.h holds the one Table every file of the
 //     sketch shares, keyed by auth_request_source() (canary_wap.ino).
 //   * The canary (PIO) tree reads this file by path (-I firmware/common):

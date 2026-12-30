@@ -73,7 +73,7 @@
 #include "esp_http_server.h"
 
 // Signed pull-OTA engine — committed copy of firmware/common/ota (kept in
-// sync by firmware/scripts/check_ota_sync.sh). ota_release_key.h carries
+// sync by firmware/scripts/sketch_copies.py). ota_release_key.h carries
 // the shared Ed25519 release public key, the same one ble_ota verifies.
 #include "securacv_ota.h"
 #include "ota_release_key.h"
@@ -173,7 +173,7 @@
 #include "wap_json_writer.h"      // pure, host-tested: an SSID's control bytes as U+FFFD (F262)
 #include "receipt_authority.h"   // pure, host-tested: which address the receipt's base_url names (F255)
 #include "fleet_qr_query.h"      // pure, host-tested: GET /api/fleet/qr's query read whole or refused (F304)
-#include "host_guard.h"          // pure, host-tested: does the Host name THIS device (staged copy of firmware/common/network/, check_improv_sync.sh; F344)
+#include "host_guard.h"          // pure, host-tested: does the Host name THIS device (staged copy of firmware/common/network/, sketch_copies.py; F344)
 #include "device_name_rule.h"    // pure, host-tested: no control byte in the device name (F226)
 #include "device_signature.h"    // Ed25519 sigs over MQTT publishes (per-device PKI)
 #include "seal_api.h"            // GET /api/device/seal and api_auth.h's Sealed-header hook (api_seal.h)
@@ -185,10 +185,10 @@
 #include "usb_evidence_drive.h" // USB evidence drive / update drop-zone (opt-in build)
 #include "setup_page_html.h"     // Static captive-portal "open canary.local" page
 #include "captive_probe.h"       // Pure per-platform connectivity-probe response policy
-#include "ap_security_policy.h"  // F16: SoftAP WPA2/WPA3 + PMF request (staged copy of firmware/common/network/, check_ap_security_sync.sh)
-#include "wifi_credential_policy.h"  // the one home-Wi-Fi credential rule + the words beside the field (staged copy of firmware/common/network/, check_wifi_credential_sync.sh)
+#include "ap_security_policy.h"  // F16: SoftAP WPA2/WPA3 + PMF request (staged copy of firmware/common/network/, sketch_copies.py)
+#include "wifi_credential_policy.h"  // the one home-Wi-Fi credential rule + the words beside the field (staged copy of firmware/common/network/, sketch_copies.py)
 // The fleet's onboarding parity family — staged copies of firmware/common/
-// (network/ and io/), byte-identical, check_onboarding_sync.sh:
+// (network/ and io/), byte-identical, sketch_copies.py:
 #include "onboarding_fsm.h"      // the ONE onboarding state machine: the setup AP's name, the AP hold after a join, the factory-reset hold, the serial QR line (includes provision_core.h, staged beside it)
 #include "wifi_join_policy.h"    // JoinFailure + the words every setup surface shows for a failed join
 #include "wifi_store.h"          // the saved-networks ring beside the legacy wifi_ssid/wifi_pass pair
@@ -4142,7 +4142,7 @@ static esp_err_t send_gzip_html(httpd_req_t* req, const uint8_t* gz, size_t gz_l
 // ── The Host question (sweep F344) ──────────────────────────────────────────
 // Does the Host this request targeted name THIS device? host_guard.h's rule
 // (firmware/common/network, staged here byte-identical and held by
-// check_improv_sync.sh; host-tested by firmware/tests_host/
+// sketch_copies.py; host-tested by firmware/tests_host/
 // test_host_guard.cpp), the one the flagship (securacv_network's
 // host_is_foreign) and the display (glass_web) already apply: an IP literal
 // (no DNS was involved, so nothing was rebound), or a name public DNS cannot

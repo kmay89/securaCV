@@ -25,7 +25,7 @@
 // What it cannot show: the commit lock. The host build is single-threaded
 // (the FreeRTOS mutex compiles out), so the ordering between the loop task
 // and the NimBLE host task is held by firmware/scripts/
-// check_csi_commit_order.py instead (run by check_csi_sync.sh).
+// check_csi_commit_order.py instead (run by check_csi_rules.sh).
 //
 // Build/run: make -C firmware/tests_host (the CI "host tests" job).
 

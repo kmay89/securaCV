@@ -5,7 +5,7 @@
 // Pure: no Arduino, no esp_wifi. Canonical here; the canary (PIO) tree
 // includes it from firmware/common, and the canary-wap Arduino sketch carries
 // a byte-identical staged copy next to the .ino
-// (firmware/scripts/check_ap_security_sync.sh fails CI on drift). Host test:
+// (firmware/scripts/sketch_copies.py fails CI on drift). Host test:
 // firmware/tests_host/test_ap_security_policy.cpp.
 //
 // The decision (option (b) — maintainer to confirm):

@@ -24,7 +24,7 @@
 #   2. Generates releaser.pem if it doesn't exist (refuses to clobber an
 #      existing key unless you pass --force).
 #   3. Writes the PUBLIC key header to the canonical location and syncs the
-#      two committed Arduino copies, so check_ota_sync.sh stays green.
+#      two committed Arduino copies, so sketch_copies.py stays green.
 #   4. Prints the exact next steps: set the secret, commit the public header,
 #      cut the release.
 #
@@ -123,12 +123,10 @@ for dst in "${STAGED_HEADERS[@]}"; do
     cp "$CANONICAL_HEADER" "$dst"
     echo "  synced -> ${dst#"${REPO_ROOT}/"}"
 done
-if [ -x "${REPO_ROOT}/firmware/scripts/check_ota_sync.sh" ]; then
-    if "${REPO_ROOT}/firmware/scripts/check_ota_sync.sh" >/dev/null 2>&1; then
-        ok "  check_ota_sync.sh: all copies byte-identical ✓"
-    else
-        warn "  check_ota_sync.sh reported drift — inspect before committing."
-    fi
+if "$PY" "${REPO_ROOT}/firmware/scripts/sketch_copies.py" >/dev/null 2>&1; then
+    ok "  sketch_copies.py: all copies byte-identical ✓"
+else
+    warn "  sketch_copies.py reported drift — inspect before committing."
 fi
 
 # The pubkey header embeds the key id in a comment ("Key id ...: <hex>").

@@ -10,7 +10,7 @@
  * device_signature::sign_event plus the identity strings — so a host test
  * (firmware/tests_host/test_csi_event_wire.cpp) can pin the bytes with a
  * fake signer. Staged into the canary-wap sketch by setup.sh with the rest
- * of this directory; check_csi_sync.sh byte-gates the copy.
+ * of this directory; sketch_copies.py byte-gates the copy.
  *
  * Wire shape (locked against custom_components/securacv/sensor.py and
  * signature.py's verify_event, which rebuilds the canonical

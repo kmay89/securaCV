@@ -333,7 +333,7 @@ BACKOFF_CLEARS = ("handle_provisioning_receipt",)
 BACKOFF_CLEAR_CALL = re.compile(r"\b(auth_record_success|record_success)\s*\(")
 # Where a clear is the mechanism itself, not a route: api_auth.h (the right
 # bearer frees its address) and the staged auth_backoff.h, which defines
-# record_success() and calls it from grant() (check_improv_sync.sh holds it
+# record_success() and calls it from grant() (sketch_copies.py holds it
 # byte-identical to firmware/common/network/auth_backoff.h).
 BACKOFF_CLEAR_HOMES = (RAW_COMPARE_HOME, "auth_backoff.h")
 # The lockout table every file shares (api_auth.h's inline g_auth_table):

@@ -99,7 +99,7 @@ Witness Wall** is the Apple TV app that polls `GET /api/fleet`.
    look — but every rule they apply is `onboarding_fsm.h`'s (typed SSID,
    announce and QR lines, the 120 s / 1.6 s hold, the join words, the reset
    hold, the saved-network ring), consumed through staged byte-checked copies
-   (`check_onboarding_sync.sh`) or the display's `setup.sh regen`. One
+   (`sketch_copies.py`) or the display's `setup.sh regen`. One
    template is the goal; one rule set is what is shipped and tested.
 4. **The WAP re-raises its SoftAP, not its BLE door.** On a lost network the
    management AP comes back as before; the Improv door stays on its first-boot

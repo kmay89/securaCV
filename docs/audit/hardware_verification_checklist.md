@@ -2448,7 +2448,7 @@ device.
 
 Code: `ble_scout_advert_kind.h` (pure; byte-identical in
 `firmware/canary/lib/securacv_ble_scan/src/` and the canary-wap sketch
-folder, held by `check_ble_scan_sync.sh`), the `offerable` flag of
+folder, held by `sketch_copies.py`), the `offerable` flag of
 `ble_scout_on_advert()` in `ble_scout.cpp`, and both trees' scan callbacks
 in `ble_scout_nimble.cpp`. Host-tested (`test_ble_scout_pairing.cpp`:
 strong presence-beacon and Chirp adverts from unpaired advertisers never

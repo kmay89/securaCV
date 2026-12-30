@@ -8,7 +8,7 @@
 // The golden bytes below are the canary-wap's buildChirpPayload() output as
 // it was before fleet_chirp.h existed (ble_chirp.h at a2f5bb97), so a change
 // to the layout that every receiver reads fails here first. The canary-wap
-// copy is kept byte-identical by firmware/scripts/check_fleet_beacon_sync.sh;
+// copy is kept byte-identical by firmware/scripts/sketch_copies.py;
 // the canary-display sketch's copy by check_display_arduino_sync.sh.
 //
 // Build (firmware.yml fleet-link-host-tests), from the repository root:

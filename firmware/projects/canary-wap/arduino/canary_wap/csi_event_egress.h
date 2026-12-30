@@ -7,7 +7,7 @@
  * The canary-wap's counterpart of the canary PIO tree's
  * src/csi_event_egress.cpp, on the same pure rules:
  * common/csi/src/csi_event_backfill.h's Planner (staged copy, byte-gated by
- * check_csi_sync.sh), host-tested in firmware/tests_host against a model of
+ * sketch_copies.py), host-tested in firmware/tests_host against a model of
  * Home Assistant's replay gate and here, against the real SD event log and
  * CSI library, in tests_host/test_wap_event_egress.cpp.
  *

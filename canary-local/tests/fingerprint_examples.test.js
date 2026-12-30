@@ -332,7 +332,7 @@ const FP_SUFFIX_CALL = "unambiguous_suffix16((uint16_t)((g_device.pubkey_fp[0] <
   "                       suffix);";
 
 // The SSID's prefix and node type word are onboarding_fsm.h's (the staged
-// copy beside the sketch is what it compiles; check_onboarding_sync.sh holds
+// copy beside the sketch is what it compiles; sketch_copies.py holds
 // it to firmware/common), read, never typed.
 const ONBOARDING_FSM_H = read(`${WAP}/onboarding_fsm.h`);
 const SSID_PREFIX = ONBOARDING_FSM_H.match(/SSID_PREFIX = "([^"]+)";/)[1];

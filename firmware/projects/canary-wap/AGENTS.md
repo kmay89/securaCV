@@ -14,7 +14,8 @@ does [`firmware/AGENTS.md`](../../AGENTS.md).
   `companion_pwa.h` by `gen_web_assets_gz.py` (`--check` in CI); edit the
   source page, then regenerate.
 - The copies of `firmware/common/*` staged in the sketch are byte-identical by
-  CI (`firmware/scripts/check_*_sync.sh`): edit `common/` first.
+  CI (`firmware/scripts/sketch_copies.py`): edit the source, then run it with
+  `--write`.
 - Host tests: `tests_host/` (the WAP's own) beside `firmware/tests_host/`.
   `firmware/scripts/check_wap_*.py` are the route, loop-command and
   JSON-answer gates.

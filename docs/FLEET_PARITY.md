@@ -46,13 +46,13 @@ behavior is a change to that one file — never a sweep across boards.
     (Arduino `WebServer`) each gather `{name, product, online, chain}` from
     local state and call the builder — **two server styles, byte-identical
     output.**
-  - Guards: `check_fleet_selfreport_sync.sh` (wap byte-copy) +
+  - Guards: `sketch_copies.py` (wap byte-copy) +
     `check_display_arduino_sync.sh` (display regen).
 
 - **Fleet-link presence beacon** — the byte-exact BLE advertisement shared
   between a Canary and a display. Core:
   `firmware/common/fleet_link/fleet_beacon.h`; guard:
-  `check_fleet_beacon_sync.sh`; tested next to the canary PIO build.
+  `sketch_copies.py`; tested next to the canary PIO build.
 
 - **Fleet Chirp advert** — the 17-byte BLE alert the canary-wap sends on the
   beacon's company id, and the one parse rule the firmware receivers share
@@ -61,7 +61,7 @@ behavior is a change to that one file — never a sweep across boards.
   canary-wap's own nearby scan, `ble_nearby.h`, which read the offsets on a
   wider rule of its own before). Core:
   `firmware/common/fleet_link/fleet_chirp.h` (its opening comment names the
-  include path each tree uses); guards: `check_fleet_beacon_sync.sh` (wap
+  include path each tree uses); guards: `sketch_copies.py` (wap
   byte-copy) + `check_display_arduino_sync.sh` (display regen); test:
   `firmware/common/fleet_link/test_fleet_chirp.cpp`.
 

@@ -2,7 +2,7 @@
 // REVOCATION_GRACE_MS) — F33 part 6.
 //
 // The list itself is the PlatformIO tree's mesh_revocation module, staged
-// byte-identical into the sketch (firmware/scripts/check_mesh_sync.sh); its
+// byte-identical into the sketch (firmware/scripts/sketch_copies.py); its
 // behavior suite (firmware/canary/lib/securacv_mesh/test_mesh_revocation.cpp)
 // also runs here against the staged copy (the Makefile's
 // test_mesh_revocation_staged). This file pins what the sketch does with it,

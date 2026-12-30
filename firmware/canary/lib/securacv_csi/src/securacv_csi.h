@@ -15,7 +15,7 @@
  *     canary env by platformio.ini's build_src_filter).
  *
  * The privacy invariants and the 32-byte feature layout are documented once,
- * in csi_types.h. firmware/scripts/check_csi_sync.sh fails the build if this
+ * in csi_types.h. firmware/scripts/check_csi_rules.sh fails the build if this
  * library re-declares that contract or grows a HAL body again.
  *
  * Copyright (c) 2026 ERRERlabs / Karl May

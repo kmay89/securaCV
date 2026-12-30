@@ -5,7 +5,7 @@
 // firmware uses (mbedtls on device), exercising the staged sketch copy via its
 // own path, and (b) independently recompute the construction to pin the bytes.
 // The sketch copy is a byte-identical staged copy of the canonical
-// firmware/common/identity header (enforced by check_csi_sync.sh).
+// firmware/common/identity header (enforced by sketch_copies.py).
 //
 // Build: see tests_host/Makefile (links -lcrypto).
 

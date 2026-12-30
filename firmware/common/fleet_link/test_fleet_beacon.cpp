@@ -8,7 +8,7 @@
 // This mirrors firmware/projects/canary-wap/tests_host/test_fleet_beacon.cpp,
 // but includes the canonical copy so the shared wire format is exercised from
 // its single source of truth. The canary-wap copy is kept byte-identical by
-// firmware/scripts/check_fleet_beacon_sync.sh.
+// firmware/scripts/sketch_copies.py.
 
 #include "fleet_beacon.h"
 

@@ -649,7 +649,7 @@ bool count_is(const std::string& text, const std::string& needle, std::size_t wa
  *    classifier asked about the whole blob (company id included), and its
  *    verdict passed unchanged by the one call into ble_scout_on_advert(),
  *    with no way out of onResult() before that call but a null device.
- *    check_ble_scan_sync.sh catches one copy drifting from the other; this
+ *    sketch_copies.py catches one copy drifting from the other; this
  *    catches the two drifting together. `call` is each tree's own spelling
  *    of the call (the canary names `now` for its fleet roster feed too). */
 void check_scan_callback(const std::string& path, const std::string& call) {

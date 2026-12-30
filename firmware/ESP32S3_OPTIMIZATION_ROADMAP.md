@@ -510,7 +510,7 @@ Beyond §1.5:
   (K1's fresh-unit step), not proven. The draw is now looked at before it becomes a key (sweep
   F38): all five keygens ask `key_draw_check::is_flat()`
   ([`common/identity/key_draw_check.h`](common/identity/key_draw_check.h), host-tested; the
-  WAP sketch carries a staged copy `check_csi_sync.sh` holds) inside the `bootloader_random`
+  WAP sketch carries a staged copy `sketch_copies.py` holds) inside the `bootloader_random`
   pair, and a draw whose bytes are all equal or whose popcount is outside 48..208 of 256 is
   refused: the keygen answers false and no key is stored, into each caller's existing "Keypair
   generation failed" branch, which nothing reached before (the canary (PIO) tree halts

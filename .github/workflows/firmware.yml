@@ -815,15 +815,20 @@ jobs:
         with:
           python-version-file: pyproject.toml
 
-      - name: Verify CSI library copies in canary-wap sketch dir match canonical source
-        # The Arduino IDE only sees files inside the sketch folder and globally
-        # installed libraries — so the CSI library is committed twice: once at
-        # firmware/common/csi/src/ (canonical) and once next to the sketch so
-        # GitHub zip downloads compile out of the box. This guard catches
-        # drift in either direction.
-        run: |
-          chmod +x firmware/scripts/check_csi_sync.sh
-          firmware/scripts/check_csi_sync.sh
+      - name: Verify the canary-wap sketch's staged copies match their sources
+        # The Arduino IDE sees only the sketch folder, so every shared file the
+        # sketch needs is committed beside it and a GitHub zip download compiles
+        # with no setup step. sketch_copies.py holds the one list of them, and
+        # fails on a copy that drifted, is missing, or is on no list. (The
+        # arduino-cli builds pass --libraries firmware/common, which would mask
+        # a missing copy.) It checks the OTA engine in the display's sketch too.
+        run: python3 firmware/scripts/sketch_copies.py
+
+      - name: Verify the CSI library's source rules
+        # One HAL behind a thin adapter, one builder for the event-log line,
+        # and the event egress, commit and bundle orders. Each rule's reason is
+        # in the script.
+        run: bash firmware/scripts/check_csi_rules.sh
 
       - name: Verify gzipped web assets match their source HTML
         # The dashboard/settings/companion pages ship as pre-gzipped byte
@@ -834,50 +839,6 @@ jobs:
         # that class of drift a red build instead of a silent lie.
         run: |
           python3 firmware/projects/canary-wap/arduino/canary_wap/gen_web_assets_gz.py --check
-
-      - name: Verify power-logic copy in canary-wap sketch dir matches canonical source
-        # Same committed-copy pattern: the battery decision logic lives
-        # at firmware/common/power/power_logic.h (canonical, host-tested)
-        # and is copied next to the sketch for Arduino IDE builds.
-        run: |
-          chmod +x firmware/scripts/check_power_sync.sh
-          firmware/scripts/check_power_sync.sh
-
-      - name: Verify boot banner copies in canary-wap sketch dir match canonical source
-        # Same committed-copy pattern as the CSI library: the boot banner lives
-        # at firmware/common/boot/ (canonical) and is copied next to the sketch
-        # so GitHub zip downloads compile out of the box without setup.sh. The
-        # arduino-cli CI build above passes --libraries firmware/common, which
-        # masks a missing sketch-local copy, so this guard catches the drift.
-        run: |
-          chmod +x firmware/scripts/check_boot_sync.sh
-          firmware/scripts/check_boot_sync.sh
-
-      - name: Verify fleet-link beacon header copies match the canonical wire format
-        # The fleet-link presence beacon (fleet_beacon.h) and the Chirp advert
-        # (fleet_chirp.h) are byte-exact BLE contracts shared across firmwares:
-        # canonical at firmware/common/fleet_link/ (included directly by the
-        # canary, sense, vision and display PIO builds via -I, and host-tested
-        # there) and committed byte-identical next to the canary-wap Arduino
-        # sketch. If the copies diverge, a canary-wap and the Canaries and
-        # displays that hear it silently stop understanding each other's adverts
-        # with no compile error — this guard catches the drift in either
-        # direction, and a staged fleet-link header it does not hold.
-        run: |
-          chmod +x firmware/scripts/check_fleet_beacon_sync.sh
-          firmware/scripts/check_fleet_beacon_sync.sh
-
-      - name: Verify the canary-wap sketch's staged common/network headers
-        # The firmware/common/network headers the canary-wap Arduino sketch
-        # stages (every one the script's PAIRS names), canonical under
-        # firmware/common/network/ and host-tested in firmware/tests_host, are
-        # committed byte-identical next to the sketch, which has no -I into
-        # common/. This guard catches drift in either direction, and fails on
-        # a staged header with a common/network twin that no sync script
-        # holds.
-        run: |
-          chmod +x firmware/scripts/check_improv_sync.sh
-          firmware/scripts/check_improv_sync.sh
 
       - name: Verify canary-sentinel's network/witness stack matches canary-sense's
         # canary-sentinel (F22 Phase 1a) carries canary-sense's src/net,
@@ -896,45 +857,6 @@ jobs:
         run: |
           chmod +x firmware/scripts/check_sentinel_net_sync.sh
           firmware/scripts/check_sentinel_net_sync.sh
-
-      - name: Verify fleet self-report header copies match the canonical /api/fleet wire shape
-        # fleet_selfreport.h is the ONE place the coarse /api/fleet presence JSON
-        # shape lives (the DISCOVERY.md contract the Witness Wall emulator + the
-        # Flasher's post-flash LAN discovery read). Canonical at
-        # firmware/common/fleet_selfreport/ (included directly by the PIO builds
-        # via -I, and host-tested there) and committed byte-identical next to the
-        # canary-wap Arduino sketch. If the copies diverge, boards answer
-        # /api/fleet with different shapes and the wall/Flasher misparse them,
-        # with no compile error — this guard catches the drift either direction.
-        run: |
-          chmod +x firmware/scripts/check_fleet_selfreport_sync.sh
-          firmware/scripts/check_fleet_selfreport_sync.sh
-
-      - name: Verify birth-day header copies match the canonical rules
-        # birth_day.h decides when a device may record the day its key was born
-        # and when that day may be CALLED a birth day. The rules are what make
-        # the app's birth certificate non-rottable: a tree that drifted to allow
-        # overwriting would let a device restate its own age, and one that
-        # drifted on the grace window would call a week on a shelf a birthday.
-        # Canonical at firmware/common/identity/ (included directly by the PIO
-        # builds via -I, host-tested there) and committed byte-identical next to
-        # the canary-wap Arduino sketch.
-        run: |
-          chmod +x firmware/scripts/check_birth_day_sync.sh
-          firmware/scripts/check_birth_day_sync.sh
-
-      - name: Verify OTA engine copies in the canary-wap + canary-display sketch dirs match canonical source
-        # The signed pull-OTA engine is canonical at firmware/common/ota/src/
-        # and committed byte-identical next to BOTH Arduino sketches (canary-wap
-        # and canary-display) — it is the most security-critical firmware
-        # module, so a fix must never silently miss a tree. ota_release_key.h is
-        # in the sync set on purpose: the release public key must be identical
-        # across the canary (PIO) build, the WAP + display pull-OTA engines, and
-        # the WAP's BLE OTA path — one release signature serves every update
-        # channel.
-        run: |
-          chmod +x firmware/scripts/check_ota_sync.sh
-          firmware/scripts/check_ota_sync.sh
 
       - name: Verify acoustic module copy in canary-wap sketch dir matches canonical source
         # securacv_audio is canonical at firmware/canary/lib/securacv_audio/src/
@@ -959,22 +881,6 @@ jobs:
         run: |
           chmod +x firmware/scripts/check_ble_scan_sync.sh
           firmware/scripts/check_ble_scan_sync.sh
-          chmod +x firmware/scripts/check_mesh_sync.sh
-          firmware/scripts/check_mesh_sync.sh
-
-      - name: Verify device_signature copies in canary-wap sketch dir match canonical source
-        # The Ed25519 MQTT-claim signer (+ whoami proof + enrollment card) is
-        # canonical at firmware/common/identity/ — compiled by canary-sense
-        # and canary-vision, host-tested in firmware/tests_host — and
-        # committed byte-identical next to the canary-wap sketch. It was the
-        # one staged family with NO guard, and it had forked in BOTH
-        # directions: the sketch grew the whoami proof, the canonical grew the
-        # `sense` canonical and null guards. This module is how Home
-        # Assistant tells a Canary from an impersonator with broker access;
-        # signature code drifting silently is the worst kind of drift.
-        run: |
-          chmod +x firmware/scripts/check_signature_sync.sh
-          firmware/scripts/check_signature_sync.sh
 
       - name: Verify the display's TV page header matches tv/index.html
         # tv/gen_tv_html.py bakes tv/index.html into the PROGMEM header the
@@ -993,40 +899,6 @@ jobs:
         run: |
           chmod +x firmware/scripts/check_display_arduino_sync.sh
           firmware/scripts/check_display_arduino_sync.sh
-
-      - name: Verify mqtt_transport_logic.h stays identical in common/ and the canary-wap sketch
-        # The broker-socket decision (plain / verified-CA TLS / pinned /
-        # explicit lab opt-in, fail-closed otherwise) lives once in
-        # common/network and is host-tested there; the wap sketch carries a
-        # byte-identical staged copy for its esp_mqtt bridge, like every other
-        # staged family above. Drift here means two products disagree about
-        # whether a provisioning is safe to connect with.
-        run: |
-          chmod +x firmware/scripts/check_mqtt_transport_sync.sh
-          firmware/scripts/check_mqtt_transport_sync.sh
-
-      - name: Verify ap_security_policy.h stays identical in common/ and the canary-wap sketch
-        # The SoftAP / STA security request (WPA2/WPA3 transition + PMF
-        # capable, WPA2 fallback with a named reason — F16) lives once in
-        # common/network and is host-tested there; the wap sketch carries a
-        # byte-identical staged copy. Drift here means the two products put
-        # different security on the same setup network.
-        run: |
-          chmod +x firmware/scripts/check_ap_security_sync.sh
-          firmware/scripts/check_ap_security_sync.sh
-          chmod +x firmware/scripts/check_wifi_credential_sync.sh
-
-      - name: Verify the onboarding parity family stays identical in common/ and the canary-wap sketch
-        # onboarding_fsm.h (+ its provision_core.h include), wifi_join_policy.h,
-        # wifi_store.h, node_status.h and io/reset_hold.h live once in
-        # firmware/common and are host-tested there; the wap sketch carries
-        # byte-identical staged copies. Drift here means two products name
-        # their setup network, judge a failed join, hold their AP or reset by
-        # button differently.
-        run: |
-          chmod +x firmware/scripts/check_onboarding_sync.sh
-          firmware/scripts/check_onboarding_sync.sh
-          firmware/scripts/check_wifi_credential_sync.sh
 
       - name: Verify on-glass text stays inside the display font's glyph range
         # LVGL's built-in Montserrat covers 0x20-0x7F, 0xB0 and U+2022 only, and
@@ -1853,7 +1725,7 @@ jobs:
       - name: Build + run canonical fleet-beacon builder host test
         # Round-trips the builder/parser from the CANONICAL header
         # (firmware/common/fleet_link/fleet_beacon.h) — the single source of
-        # truth the canary PIO build includes directly. check_fleet_beacon_sync.sh
+        # truth the canary PIO build includes directly. sketch_copies.py
         # keeps the canary-wap copy byte-identical, so this run covers both.
         run: |
           set -euo pipefail
@@ -1869,7 +1741,7 @@ jobs:
         # 17-byte layout the canary-wap sends and the canary Scout roster and
         # pairing filter, canary-sense, canary-vision and the display read.
         # Golden bytes (the sender's output before the header existed), the
-        # round trip, and every refusal. check_fleet_beacon_sync.sh keeps the
+        # round trip, and every refusal. sketch_copies.py keeps the
         # canary-wap copy byte-identical, so this run covers both.
         run: |
           set -euo pipefail

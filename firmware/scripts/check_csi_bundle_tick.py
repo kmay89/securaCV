@@ -56,7 +56,7 @@ check to fail on every one, the review's edits among them. A mutation whose
 anchor moved fails the run rather than passing quietly.
 
 Run locally:  python3 firmware/scripts/check_csi_bundle_tick.py   (repo root)
-CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_sync.sh
+CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_rules.sh
 """
 
 from __future__ import annotations

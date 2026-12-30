@@ -85,11 +85,13 @@ module map). Three routes compile it:
    `build_src_filter` for the `.cpp`, or a `library.json` for an
    unconditionally included library). `firmware/scripts/check_common_build_reachability.py`
    fails a shared `.cpp` that no env compiles.
-2. **The Arduino sketches carry byte-identical staged copies**, pinned by
-   sixteen `firmware/scripts/check_*_sync.sh` guards (csi, power, boot,
-   fleet_beacon, improv, sentinel_net, fleet_selfreport, birth_day, ota,
-   audio, ble_scan, mesh, signature, display_arduino, mqtt_transport,
-   ap_security). The display's sketch is regenerated whole by `setup.sh regen`
+2. **The Arduino sketches carry byte-identical staged copies.**
+   `firmware/scripts/sketch_copies.py` is the canary-wap sketch's one list: it
+   checks the copies in CI and re-stages them (`--write`). The BLE Scout and
+   the acoustic module each have a file adapted on purpose, compared by
+   `check_ble_scan_sync.sh` and `check_audio_sync.sh`.
+   `check_sentinel_net_sync.sh` pins canary-sentinel's network stack to
+   canary-sense's. The display's sketch is regenerated whole by `setup.sh regen`
    and diffed by `check_display_arduino_sync.sh`.
 3. **A host test pins the contract** in `firmware/tests_host/` (g++ `-Wall
    -Wextra -Werror`, 75+ suites) so the pure half cannot regress.

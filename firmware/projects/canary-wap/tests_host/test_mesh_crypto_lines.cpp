@@ -2,8 +2,8 @@
 //
 // The canary library's (firmware/canary/lib/securacv_mesh/src/mesh_crypto.cpp)
 // and this sketch's shim (mesh_crypto.cpp beside the sketch) are one
-// function in two copies, and neither check_mesh_sync.sh nor
-// check_ble_scan_sync.sh covers them. Both used to be void, and a caller
+// function in two copies, and sketch_copies.py lists
+// them as adapted, so nothing compares them. Both used to be void, and a caller
 // took what a failed step left for a hash: on the library's IDF 5 line and
 // in the shim, which zeroed the digest without saying so, 32 zero bytes; on
 // the IDF 4 line, whose branch checked no step, a digest that skipped the

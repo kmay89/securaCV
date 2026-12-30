@@ -6,7 +6,7 @@
 // The canary tree's main.cpp opens it from the BOOT-button handler, and the
 // network lib takes or peeks it from the receipt handler and the page
 // handlers. The canary-wap sketch stages this header byte-identical
-// (firmware/scripts/check_improv_sync.sh); its g_provisioning_gate is this
+// (firmware/scripts/sketch_copies.py); its g_provisioning_gate is this
 // State (sweep F342; it used to keep an inline copy of open and take). Each
 // tree sweeps its State every loop pass with expire() (sweep F347): the
 // WAP's loop() and the canary tree's handle_boot_button(). The contract both

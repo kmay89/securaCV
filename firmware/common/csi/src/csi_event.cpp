@@ -25,7 +25,7 @@
  * commit); nothing takes the commit lock while holding the ring lock. A
  * commit hook must not emit: a nested commit on the same task would take
  * the next id and reach the hooks before the row it interrupted.
- * firmware/scripts/check_csi_commit_order.py (run by check_csi_sync.sh)
+ * firmware/scripts/check_csi_commit_order.py (run by check_csi_rules.sh)
  * holds the source to that shape.
  *
  * The in-memory event ring (g_ring / g_ring_head), however, is also read by

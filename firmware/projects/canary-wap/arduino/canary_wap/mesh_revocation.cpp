@@ -2,7 +2,7 @@
  * SecuraCV Canary — Opera revocation deny-list — implementation
  *
  * Pure; see mesh_revocation.h. Canonical here, staged byte-identical into
- * the canary-wap sketch (check_mesh_sync.sh).
+ * the canary-wap sketch (sketch_copies.py).
  */
 
 #include "mesh_revocation.h"

@@ -44,7 +44,7 @@
 // v1-era parser simply never sees detections.
 //
 // PARITY DISCIPLINE (docs/FLEET_PARITY.md): the firmware keeps its copies
-// byte-identical with `check_fleet_beacon_sync.sh`. A Swift file can't be a
+// byte-identical with `sketch_copies.py`. A Swift file can't be a
 // byte-copy of a C header, so the guard here is the TEST: FleetBeaconTests uses
 // the same vectors as `firmware/common/fleet_link/test_fleet_beacon.cpp`. If the
 // wire format changes, that C test changes — and this one must change with it.

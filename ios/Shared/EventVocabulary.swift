@@ -136,7 +136,7 @@ enum DeviceEvent: String, CaseIterable, Codable, Sendable {
     case micMuted = "mic_muted"
     case micUnmuted = "mic_unmuted"
     // The CSI wellbeing dialect (firmware/common/csi/src/, byte-identical
-    // sketch copies CI-synced by check_csi_sync.sh): the presence FSM,
+    // sketch copies CI-synced by sketch_copies.py): the presence FSM,
     // breathing lock, learned-baseline anomalies, the daily digest, and the
     // activity ribbon's bookkeeping tick. Ring sells the anomaly-baseline
     // idea at its top tier; here it is a $10 device's own arithmetic.
