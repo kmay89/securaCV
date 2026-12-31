@@ -7,7 +7,7 @@
 // macros) and derives the housekeeping + network constants the loop and the
 // net stack consume. Mirrors the role canary-sense's include/canary/config.h
 // plays: the Phase 1a net layer is shared with it (common/node) or carried from
-// it (src/net/mqtt_mgr.cpp, src/runtime_config.cpp, pinned by
+// it (src/net/mqtt_mgr.cpp, pinned by
 // firmware/scripts/check_sentinel_net_sync.sh), and reads the SAME constant
 // names from here that it reads from canary-sense's config.h.
 //

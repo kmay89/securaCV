@@ -794,13 +794,23 @@ def has_setup_door(project: str, env: str) -> bool:
     return False
 
 
+def shared_runtime_config(project: str, name: str) -> list[Path]:
+    """The runtime config a project takes from firmware/common/node: `name`
+    there, when the project's env file compiles it, else nothing."""
+    ini = REPO / "firmware/envs/platformio" / f"{Path(project).name}.ini"
+    if ini.exists() and "+<../../../common/node/runtime_config.cpp>" in ini.read_text(encoding="utf-8"):
+        return [REPO / "firmware/common/node" / name]
+    return []
+
+
 def wifi_scheme(project: str) -> str:
     """How this firmware reads its WiFi out of NVS — derived from the
     project's own source, never guessed. sense/vision runtime_config use
     Preferences getString (NVS string entries); the wap/canary family reads
     blobs. The flasher's seed writer must match or the firmware reads ''."""
     candidates = [REPO / project / "src/runtime_config.cpp",
-                  *(REPO / project).glob("arduino/*/runtime_config.cpp")]
+                  *(REPO / project).glob("arduino/*/runtime_config.cpp"),
+                  *shared_runtime_config(project, "runtime_config.cpp")]
     for rc in candidates:
         if rc.exists():
             text = rc.read_text(encoding="utf-8")
@@ -832,7 +842,8 @@ def reads_broker(project: str) -> bool:
     tests/desktop_parity.test.js pins that reason.
     """
     candidates = [REPO / project / "include/canary/runtime_config.h",
-                  *(REPO / project).glob("arduino/*/runtime_config.h")]
+                  *(REPO / project).glob("arduino/*/runtime_config.h"),
+                  *shared_runtime_config(project, "canary/runtime_config.h")]
     for rc in candidates:
         if rc.exists():
             text = rc.read_text(encoding="utf-8")
