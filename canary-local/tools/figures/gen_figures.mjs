@@ -1017,10 +1017,9 @@ for (const r of hardwareRows) {
 }
 
 // Envs with no hardware signal at all would silently vanish from the table,
-// so name them. The canary-ota project is the OTA tool, not a product.
-const OTA_TOOL_ENVS = new Set(['dev', 'production', 'test']);
+// so name them.
 const envsWithoutHardware = envs
-  .filter((e) => !e.hardware && !OTA_TOOL_ENVS.has(e.env))
+  .filter((e) => !e.hardware)
   .map((e) => e.env);
 if (envsWithoutHardware.length) {
   throw new Error(`figures: these build envs declare neither a pins header nor a board, `

@@ -534,7 +534,7 @@ removed controller hears nothing after its removal.
 - **Default tier: FAIL.** Secure boot and flash encryption are staged for an
   opt-in secure-provisioning build that turns on neither today
   (`firmware/provisioning/sdkconfig.defaults.secure` ships them commented
-  out; so does `canary-ota/sdkconfig.production`). On a
+  out). On a
   default Canary the flash — identity key included — is readable on a bench.
   What that buys an attacker (forward forgery yes, rewriting anchored history
   no) is stated in [SECURITY_MODEL.md](SECURITY_MODEL.md#physical-extraction-and-the-flash-encryption-default).

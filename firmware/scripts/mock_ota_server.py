@@ -47,8 +47,7 @@ from datetime import datetime
 # The release signing/manifest tool is the single source of truth for the
 # manifest schema + Ed25519 signature format. The mock server reuses it so
 # local testing exercises exactly what production releases ship.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "..", "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     import ota_release  # noqa: E402
 except ImportError:  # cryptography not installed — unsigned manifests only

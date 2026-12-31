@@ -226,8 +226,8 @@ Then open `arduino/canary_wap/canary_wap.ino` in Arduino IDE.
 ### Make Targets
 
 The sensor firmware projects — `canary-wap`, `canary-vision`, and
-`canary-sense` — support these standard targets (`canary-display`,
-`canary-sentinel` and `canary-ota` have no Makefile: use `pio run` there.
+`canary-sense` — support these standard targets (`canary-display`
+and `canary-sentinel` have no Makefile: use `pio run` there.
 canary-display also builds in the Arduino IDE from its generated parity
 sketch.):
 
@@ -255,7 +255,6 @@ See [FEATURES.md](FEATURES.md) for the complete feature audit matrix and [VARIAN
 | **canary-vision** | `projects/canary-vision/` | SPECIALIZED | ESP32-C3 + Grove Vision AI + MQTT/HA |
 | **canary-sense** | `projects/canary-sense/` | SPECIALIZED | XIAO ESP32-C6 + MR60BHA2 radar + MQTT/HA |
 | **canary-display** | `projects/canary-display/` | SPECIALIZED | Fleet status glass across the display line: round watch, 4.3" dash (+ its feature envs and the 4.3B playground), 7" dash7 / nightstand7, 1.47" sticks (S3, C6, C3), Touch 1.69, AMOLED 2.41. Envs in `flavors.json`, one manifest per product in `devices/` |
-| **canary-ota** | `projects/canary-ota/` | SPECIALIZED | Standalone ESP-IDF OTA teaching harness; the engine is `common/ota/`. Built by no CI workflow |
 | **canary-sentinel** | `projects/canary-sentinel/` | SPECIALIZED | Doorway/window multi-sensor fusion. **Phase 1a: compile-gated in CI (`door`, `lite`), unreleased**; bench pending |
 | **canary-tincan** | `projects/canary-tincan/` | SPECIALIZED | Kids' wrist Canary. Phase 0: pure cores host-tested in CI, no build env (its bench bring-up sketch is not compiled by CI) |
 | **canary-companion** | `projects/canary-companion/` | SPECIALIZED | Night Watch + Pocket Canary. Phase 0: pure cores host-tested in CI, no build env |

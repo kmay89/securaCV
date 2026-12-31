@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+### `canary-ota` is removed, and the top-level `canary-vision/` is labeled reference
+
+- `firmware/projects/canary-ota`, the retired ESP-IDF harness, is gone. The
+  update engine every Canary uses is `firmware/common/ota`, unchanged. The
+  mock update server moved to `firmware/scripts/mock_ota_server.py`.
+- `canary-vision/` says it is a reference: no Canary firmware pairs with it.
+  The Canary Vision camera is `firmware/projects/canary-vision/`.
+
 ### The display builds fetch their graphics library by release tag
 
 - PlatformIO's registry dropped `GFX Library for Arduino` 1.6.6 after

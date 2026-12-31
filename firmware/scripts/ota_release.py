@@ -5,7 +5,7 @@ Single source of truth for the OTA release format shared by:
   - the pull-OTA engine (firmware/common/ota/) on Canary devices,
   - the BLE OTA path (firmware/projects/canary-wap/.../ble_ota.cpp),
   - the firmware-release GitHub Actions workflow,
-  - the local mock/LAN server (firmware/projects/canary-ota/tools/mock_ota_server.py).
+  - the local mock/LAN server (firmware/scripts/mock_ota_server.py).
 
 Image signature (the pull path's `signature`; also what the legacy BLE OTA
 v1 header carried):

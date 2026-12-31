@@ -355,7 +355,7 @@ which the device refuses without the owner's hands on the button.
 ### Hosting updates locally (air-gapped / privacy-strict)
 
 ```bash
-cd firmware/projects/canary-ota/tools
+cd firmware/scripts
 python mock_ota_server.py generate canary-2.2.0.bin 2.2.0 \
   --product securacv-canary -o manifest-canary.json
 python mock_ota_server.py serve            # https://<host>:8443
@@ -455,8 +455,7 @@ user actions through the update system that leaves a device unrecoverable.**
 > Sentinel — Wi-Fi up, broker not required. Only the flagship confirms on a
 > deliberate stop: on the other products, a restart you trigger inside the
 > window (a dashboard Reboot, a display mode switch, Forget Wi-Fi) sends the
-> board back to its previous image. `canary-ota` (no dwell) confirms
-> seconds into `app_main`.
+> board back to its previous image.
 
 - **A/B partitions:** updates are written only to the inactive slot; the
   running firmware is never touched. Power loss at any point during the
@@ -492,8 +491,7 @@ user actions through the update system that leaves a device unrecoverable.**
   before the image is confirmed — the boot probes plus the 60 s health dwell
   — reverts it to the previous version. Only the flagship counts a
   deliberate restart after its probes passed as confirmation; on the other
-  products a restart inside the dwell, deliberate or not, reverts. On
-  `canary-ota` (no dwell) the window closes seconds into boot. Nothing is
+  products a restart inside the dwell, deliberate or not, reverts. Nothing is
   lost; the update is simply offered again.
 - **Outcome bookkeeping survives every path:** the engine records the
   install target the moment the boot partition flips (not at reboot), so

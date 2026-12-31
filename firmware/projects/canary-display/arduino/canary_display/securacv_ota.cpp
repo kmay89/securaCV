@@ -2,7 +2,7 @@
  * @file securacv_ota.cpp
  * @brief SecuraCV signed pull-OTA engine implementation
  *
- * Ported from firmware/projects/canary-ota/components/securacv_ota/ and
+ * Ported from the retired canary-ota harness (removed 2026-12-31) and
  * extended with Ed25519 release-signature verification, certificate-bundle
  * TLS, URL transport policy, NVS-persisted settings, retry with backoff,
  * and install-permission / pre-reboot hooks. Compiles against both

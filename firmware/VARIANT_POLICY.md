@@ -1,6 +1,6 @@
 # Firmware Variant Policy
 
-**Last updated:** 2026-09-23 (canary-sentinel row: Phase 1a, compile-gated and unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota after the engine's promotion to `common/ota`)
+**Last updated:** 2026-12-31 (canary-ota removed). Previous: 2026-09-23 (canary-sentinel row: Phase 1a, compile-gated and unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota after the engine's promotion to `common/ota`)
 **Owner:** firmware maintainers
 **Companion docs:** [ARCHITECTURE.md](ARCHITECTURE.md), [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md), [FEATURES.md](FEATURES.md)
 
@@ -35,7 +35,6 @@ Every firmware variant is labeled with exactly one of the following statuses:
 | [`firmware/projects/canary-sentinel/`](./projects/canary-sentinel) | **SPECIALIZED** | XIAO ESP32-C6 (Standard/Heavy tiers) / XIAO ESP32-C3 (Lite) | Doorway/window multi-sensor fusion guardian (five presets on the host-tested `common/fusion` brain). **Phase 1a: fusion core host-tested in CI; the network/witness path (canary-sense's stack, pinned by `check_sentinel_net_sync.sh`, plus the signed `sentinel` canonical) compile-gated in CI — `door` + `lite` envs in `flavors.json`, marked `unreleased`; onboard-radio channels (Phase 1b) not built; hardware bench pending** | This tree (scope: sensor fusion presets) |
 | [`firmware/projects/canary-companion/`](./projects/canary-companion) | **SPECIALIZED** | Waveshare ESP32-S3-Touch-AMOLED-2.06 (`waveshare-esp32s3-amoled206`) | The Night Watch (truly-dark AMOLED bedside clock) + the Pocket Canary (virtual pet). **Phase 0: pure cores host-tested in CI, no build env or runtime yet** | This tree (scope: Night Watch + Pocket Canary UI) |
 | [`firmware/projects/canary-fence-guard/`](./projects/canary-fence-guard) | **CONCEPT** | XIAO ESP32-S3 + Wio-SX1262 (proposed) | Perimeter fence witness over Meshtastic/LoRa — research staged, firmware pending; `src/main_stub.cpp` `#error`s on purpose, nothing builds or ships | This tree (scope: fence sensing over LoRa), if requested |
-| [`firmware/projects/canary-ota/`](./projects/canary-ota) | **SPECIALIZED** | ESP32 family | Standalone ESP-IDF OTA test/demo harness. The OTA engine itself was promoted to [`firmware/common/ota/`](./common/ota), which every released firmware tree consumes (canary, canary-wap, canary-vision, canary-sense and every released canary-display flavor; canary-sentinel links it too, compile-gated and unreleased); this tree is the harness that exercises it, and is built by no CI workflow | Engine: `common/ota` (CI-covered). Harness: this tree |
 | [`firmware/common/`](./common) | shared | all | Board-agnostic module headers and implementations | ACTIVE tree changes drive this |
 | [`firmware/boards/`](./boards) | shared | all | Pin maps + capability flags per board | Added alongside new board bring-up |
 | [`firmware/configs/`](./configs) | shared | all | Product composition (feature flags, build profiles) | Updated with ACTIVE tree |
