@@ -6,6 +6,12 @@
 - `firmware/projects/canary-ota`, the retired ESP-IDF harness, is gone. The
   update engine every Canary uses is `firmware/common/ota`, unchanged. The
   mock update server moved to `firmware/scripts/mock_ota_server.py`.
+- **Security:** that server handed out every file in its folder, the
+  development signing key (`releaser-dev.pem`) included, to anyone who could
+  reach it. It now serves only `.json`, `.bin` and `.html`. If you ran it on a
+  network you do not trust, make a new key and rebuild the device with it.
+  A release key was exposed only if you passed one with `--private-key` from
+  that same folder.
 - `canary-vision/` says it is a reference: no Canary firmware pairs with it.
   The Canary Vision camera is `firmware/projects/canary-vision/`.
 

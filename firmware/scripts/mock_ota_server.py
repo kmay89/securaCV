@@ -108,9 +108,9 @@ def load_or_create_dev_key(key_path: str = "releaser-dev.pem"):
         ota_release.cmd_keygen(argparse.Namespace(private_key=key_path, force=False))
         print(f"{Colors.YELLOW}Created development signing key: {key_path}{Colors.END}")
         print(f"{Colors.YELLOW}Embed its public half in the device under test:{Colors.END}")
-        print(f"  python firmware/scripts/ota_release.py pubkey-header \\")
+        print("  python firmware/scripts/ota_release.py pubkey-header \\")
         print(f"    --private-key {key_path} --out firmware/common/ota/src/ota_release_key.h")
-        print(f"  (then re-stage the canary-wap copies and rebuild — do NOT commit a dev key header)")
+        print("  (then re-stage the canary-wap copies and rebuild — do NOT commit a dev key header)")
     return ota_release.load_private_key(Path(key_path))
 
 
@@ -233,7 +233,19 @@ def generate_self_signed_cert(cert_path: str = "cert.pem",
 class OTARequestHandler(http.server.SimpleHTTPRequestHandler):
     """
     Custom HTTP request handler with CORS and logging.
+
+    Serves only what an update needs. The signing key and the TLS key sit in
+    the same folder, so everything else is refused.
     """
+
+    SERVED_SUFFIXES = (".json", ".bin", ".html")
+
+    def send_head(self):
+        path = os.path.realpath(self.translate_path(self.path))
+        if not os.path.isdir(path) and not path.lower().endswith(self.SERVED_SUFFIXES):
+            self.send_error(404, "File not found")
+            return None
+        return super().send_head()
 
     def end_headers(self):
         # Add CORS headers
@@ -250,8 +262,10 @@ class OTARequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, format, *args):
         """Custom logging with colors."""
-        method = args[0].split()[0] if args else "?"
-        path = args[0].split()[1] if args and len(args[0].split()) > 1 else "/"
+        # log_error() comes through here too, with a status code first.
+        request = str(args[0]).split() if args else []
+        method = request[0] if request else "?"
+        path = request[1] if len(request) > 1 else "/"
         status = args[1] if len(args) > 1 else "?"
 
         # Color based on status
@@ -312,7 +326,7 @@ def run_server(port: int = DEFAULT_PORT,
     print(f"  https://0.0.0.0:{port}")
     print()
     print(f"{Colors.YELLOW}Note: Using self-signed certificate.{Colors.END}")
-    print(f"Enable SECURACV_OTA_SKIP_CN_CHECK=1 in platformio.ini for testing.")
+    print("Enable SECURACV_OTA_SKIP_CN_CHECK=1 in platformio.ini for testing.")
     print()
     print(f"{Colors.CYAN}Press Ctrl+C to stop.{Colors.END}")
     print()
@@ -424,7 +438,7 @@ Examples:
                             help='Private key output file (default: key.pem)')
 
     # init command
-    init_parser = subparsers.add_parser('init', help='Initialize server files')
+    subparsers.add_parser('init', help='Initialize server files')
 
     args = parser.parse_args()
 
@@ -448,7 +462,7 @@ Examples:
         create_sample_changelog()
         print(f"\n{Colors.GREEN}Initialization complete!{Colors.END}")
         print("Next steps:")
-        print(f"  1. Copy your firmware.bin to this directory")
+        print("  1. Copy your firmware.bin to this directory")
         print(f"  2. Run: python {sys.argv[0]} generate firmware.bin 1.1.0")
         print(f"  3. Run: python {sys.argv[0]} serve")
 

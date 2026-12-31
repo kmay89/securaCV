@@ -355,11 +355,17 @@ which the device refuses without the owner's hands on the button.
 ### Hosting updates locally (air-gapped / privacy-strict)
 
 ```bash
-cd firmware/scripts
-python mock_ota_server.py generate canary-2.2.0.bin 2.2.0 \
+# In a folder of its own, outside the repo, holding the .bin:
+MOCK=/path/to/securaCV/firmware/scripts/mock_ota_server.py
+python "$MOCK" generate canary-2.2.0.bin 2.2.0 \
   --product securacv-canary -o manifest-canary.json
-python mock_ota_server.py serve            # https://<host>:8443
+python "$MOCK" serve            # https://<host>:8443
 ```
+
+It serves that folder's `.json`, `.bin` and `.html` files and nothing else.
+Before 2026-12-31 it served every file there, the signing key included: if you
+ran an older copy on a network you do not trust, delete `releaser-dev.pem` and
+embed the new key it makes.
 
 Point the device at it: Settings → Software Update → Advanced → update
 server address (or `POST /api/ota/config {"manifest_url": "..."}`; on a
