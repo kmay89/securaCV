@@ -1,5 +1,13 @@
 # Canary Vision
 
+> **Reference only.** No Canary firmware pairs with this API or web app, and
+> nothing here ships. It is kept as a worked example of a device API and its
+> security tests, which still run in CI. The Canary Vision camera is a
+> different thing: its firmware is
+> [`firmware/projects/canary-vision/`](../firmware/projects/canary-vision/).
+> To manage real Canaries, use the iPhone app, Home Assistant or a Canary's
+> own dashboard.
+
 Privacy-preserving fleet management for SecuraCV Canary ESP32 camera devices.
 
 Canary Vision provides a device-hosted API server and companion SPA for managing ESP32-based security cameras on your local network. All processing stays local. No cloud. No tracking. No subnet scanning.
