@@ -8,7 +8,7 @@
  * Pure: no Arduino, no SD, no MQTT, no clock. The host does the I/O through
  * a Port and passes the link state and time in. Used by the canary PIO tree
  * (src/csi_event_egress.cpp over its loop-task SD adapter,
- * src/csi_event_log.cpp) and, from a staged copy (check_csi_sync.sh), by the
+ * src/csi_event_log.cpp) and, from a staged copy (sketch_copies.py), by the
  * canary-wap sketch (csi_event_egress.cpp over its csi_event_log.cpp
  * adapter, backlog F78). Host-tested by
  * firmware/tests_host/test_csi_event_backfill.cpp, which replays whole

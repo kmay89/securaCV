@@ -1,7 +1,7 @@
 // Host test for the OTA glue of the display, Sense, Sentinel and Vision that
-// no host build could reach: each product's src/net/ota_mgr.cpp needs the
-// Arduino stack. Two functions are cut verbatim out of each of the four
-// files by firmware/tests_host/cut_functions.awk (the Makefile's
+// no host build could reach: the display's src/net/ota_mgr.cpp, and the other
+// three's one firmware/common/node/ota_mgr.cpp, need the Arduino stack. Two
+// functions are cut verbatim out of each file by firmware/tests_host/cut_functions.awk (the Makefile's
 // test_ota_mgr_cut_<product>.inc) and driven over a stand-in radio, clock
 // and engine:
 //
@@ -88,21 +88,11 @@ template <int Scenario> struct Cut {
 #include OTACUT_INC_DISPLAY
 };
 }  // namespace display
-namespace sense {
+namespace node {  // the one file canary-sense, canary-sentinel and canary-vision compile
 template <int Scenario> struct Cut {
-#include OTACUT_INC_SENSE
+#include OTACUT_INC_NODE
 };
-}  // namespace sense
-namespace sentinel {
-template <int Scenario> struct Cut {
-#include OTACUT_INC_SENTINEL
-};
-}  // namespace sentinel
-namespace vision {
-template <int Scenario> struct Cut {
-#include OTACUT_INC_VISION
-};
-}  // namespace vision
+}  // namespace node
 
 // ── copy_json_safe ─────────────────────────────────────────────────────────
 
@@ -294,13 +284,9 @@ static void test_call_site(const char* product, const char* main_cpp) {
 
 int main() {
   test_summary_copy<display::Cut>("display");
-  test_summary_copy<sense::Cut>("sense");
-  test_summary_copy<sentinel::Cut>("sentinel");
-  test_summary_copy<vision::Cut>("vision");
+  test_summary_copy<node::Cut>("node");
   test_boot_probe_gate<display::Cut>("display");
-  test_boot_probe_gate<sense::Cut>("sense");
-  test_boot_probe_gate<sentinel::Cut>("sentinel");
-  test_boot_probe_gate<vision::Cut>("vision");
+  test_boot_probe_gate<node::Cut>("node");
   test_call_site("display", OTACUT_MAIN_DISPLAY);
   test_call_site("sense", OTACUT_MAIN_SENSE);
   test_call_site("sentinel", OTACUT_MAIN_SENTINEL);

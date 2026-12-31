@@ -11,8 +11,7 @@
 # scripts/check_advisory_ignores.py (in audit.yml) fails when they differ.
 #
 # An entry applies to every version of its crate in every lockfile
-# cargo-audit reads. One that is here for a single copy nothing compiles is
-# also named in that script's SCOPED table, which holds it to that copy.
+# cargo-audit reads, so it can hide a copy that is built.
 
 [advisories]
 ignore = [
@@ -36,30 +35,4 @@ ignore = [
     # non-default `c2pa-export` feature. Full analysis: SECURITY.md,
     # "Group 3".
     "RUSTSEC-2023-0071",
-
-    # RUSTSEC-2026-0724 — `zbus`: "A message with an unknown header field
-    # can cut a program off from D-Bus" (5.5 medium; patched in ^5.19.1 and
-    # >=6.9.0). Ignored for ONE copy: `zbus` 4.4.0 in
-    # desktop/src-tauri/Cargo.lock.
-    #
-    # The copies the two desktop apps compile were 5.18.0 and are 5.19.1,
-    # the patched release. 4.4.0 is the last release of the 4 line and has
-    # no fix. It is in the Flasher's lockfile because `keyring` 3's
-    # `crypto-rust` feature names its async backend through a weak
-    # dependency (`secret-service?/crypto-rust`), and cargo writes a weak
-    # dependency's tree into the lockfile whether or not anything turns it
-    # on. Nothing does: the Flasher uses keyring's synchronous backend
-    # (`dbus-secret-service`, over libdbus), and `cargo tree --locked
-    # --all-features --target all -i zbus@4.4.0` prints nothing.
-    # No fixed release is reachable: `keyring` 3 requires `zbus ^4`, and
-    # `keyring` 4 is a different crate layout whose macOS and Windows
-    # branches have no CI here (desktop/src-tauri/Cargo.toml says why that
-    # move is its own change).
-    #
-    # What keeps this entry from hiding anything else:
-    # scripts/check_advisory_ignores.py fails when any lockfile holds an
-    # unpatched `zbus` other than that copy, or when the copy is gone, and
-    # desktop-hub-core.yml runs the `cargo tree` question on every change to
-    # the Flasher's crate. Full analysis: SECURITY.md, "Group 11".
-    "RUSTSEC-2026-0724",
 ]

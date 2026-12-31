@@ -6,14 +6,12 @@ name: Infra kit
 # placeholder behind. infra/bin/check is the one script; this just runs it.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "infra/**"
       - ".github/workflows/infra.yml"
   push:
     branches: [main]
-    paths:
-      - "infra/**"
-      - ".github/workflows/infra.yml"
+    paths: *paths
 
 permissions:
   contents: read

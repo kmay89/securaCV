@@ -14,7 +14,7 @@
  * cannot honor. The portable C API (csi_is_running, csi_get_stats, ...) that
  * securacv_network and securacv_power_policy call is csi_hal.cpp's own.
  *
- * Do not add bodies here. firmware/scripts/check_csi_sync.sh fails the
+ * Do not add bodies here. firmware/scripts/check_csi_rules.sh fails the
  * build on a definition this file shares with the canonical HAL, on any
  * direct esp_wifi CSI driver call, and on a line count past its budget.
  *

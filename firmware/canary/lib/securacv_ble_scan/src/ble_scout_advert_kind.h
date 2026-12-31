@@ -56,9 +56,9 @@
  * no Arduino. fleet_chirp.h is found on the fleet_link include path in the
  * canary PlatformIO build (-I firmware/common/fleet_link, every env) and
  * beside this file in the canary-wap sketch (its staged copy, held by
- * check_fleet_beacon_sync.sh). Committed byte-identically in both trees
+ * sketch_copies.py). Committed byte-identically in both trees
  * (firmware/canary/lib/securacv_ble_scan/src/ and the canary-wap sketch
- * folder); firmware/scripts/check_ble_scan_sync.sh fails on drift.
+ * folder); firmware/scripts/sketch_copies.py fails on drift.
  */
 
 #ifndef SECURACV_BLE_SCOUT_ADVERT_KIND_H

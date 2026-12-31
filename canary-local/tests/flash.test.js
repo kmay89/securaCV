@@ -1919,7 +1919,7 @@ test("sanitizeLogTail: every other line carrying a key fingerprint, the TLS cert
   for (const fam of ["canary-sense", "canary-vision", "canary-sentinel"]) {
     const witness = fw(`firmware/projects/${fam}/src/witness.cpp`);
     lines.push(printf(fmt(witness, /"(Ed25519 ready  fp=%s  chain_len=%lu)\\n",\s*fp_hex,/, `${fam}'s witness ready line`), fp, 42));
-    const mdns = fw(`firmware/projects/${fam}/src/net/mdns_mgr.cpp`);
+    const mdns = fw("firmware/common/node/mdns_mgr.cpp");
     assert.match(mdns, /make_hostname\(canary::cfg::get\(\)\.device_id, s_host, sizeof\(s_host\)\);/,
       `${fam}'s .local name is no longer built from its device id`);
     lines.push(printf(fmt(mdns, /printf\("(Fleet advert up as %s\.local \(_%s\._%s\))\\n",\s*s_host,/, `${fam}'s advert line`),

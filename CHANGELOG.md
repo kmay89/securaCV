@@ -47,6 +47,74 @@
   setting an epoch. An older build fails its re-derivation of the policy
   and request hash, and never passes silently.
 
+### `canary-ota` is removed, and the top-level `canary-vision/` is labeled reference
+
+- `firmware/projects/canary-ota`, the retired ESP-IDF harness, is gone. The
+  update engine every Canary uses is `firmware/common/ota`, unchanged. The
+  mock update server moved to `firmware/scripts/mock_ota_server.py`.
+- **Security:** that server handed out every file in its folder, the
+  development signing key (`releaser-dev.pem`) included, to anyone who could
+  reach it. It now serves only `.json`, `.bin` and `.html`. If you ran it on a
+  network you do not trust, make a new key and rebuild the device with it.
+  A release key was exposed only if you passed one with `--private-key` from
+  that same folder.
+- `canary-vision/` says it is a reference: no Canary firmware pairs with it.
+  The Canary Vision camera is `firmware/projects/canary-vision/`.
+
+### The display builds fetch their graphics library by release tag
+
+- PlatformIO's registry dropped `GFX Library for Arduino` 1.6.6 after
+  2026-12-26, so every display build that pins it stopped at installing it.
+  `canary-display.ini` now takes the same two releases, 1.4.9 and 1.6.6, from
+  the library's GitHub release tags. The versions did not change.
+
+### Both desktop apps take the `zbus` 5.19.2 and `zvariant` 5.15.2 security fixes
+
+- RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published 2026-12-29.
+- The Flasher's lockfile no longer lists the old `zbus` 4 and `zvariant` 4,
+  which nothing compiled and which have no fix. On Linux the Flasher now
+  talks to the desktop's keyring through `dbus-secret-service` directly
+  instead of through `keyring`; the session is still encrypted and saved
+  passwords and tokens are still found. macOS and Windows are unchanged. The
+  audit exception for the old copy is dropped (`SECURITY.md`, Group 12).
+
+### Sense, Vision and Sentinel share one copy of their common network code
+
+- `firmware/common/node` holds the Wi-Fi shim, the mDNS advert, the OTA glue
+  and the heap diagnostics that each of the three products carried as its own
+  copy. The setup network's name and channel, the only things that differed,
+  are now `SETUP_PRODUCT_NAME` and `SETUP_AP_CHANNEL` in each product's
+  `canary/config.h`, with the values they had. A build-time check holds
+  Vision's channel to the fleet's fallback channel.
+- `firmware/FIRMWARE_VARIANT_AUDIT.md` is now `firmware/VARIANT_RISK_AUDIT.md`:
+  a different document in `docs/` has the old name.
+
+### The kernel's crate root holds the kernel, not its tests
+
+- The three test modules inside `src/lib.rs` are files beside it
+  (`src/tests.rs`, `src/clock_provenance_tests.rs`,
+  `src/argon2_seed_tests.rs`), so the file goes from 11,017 lines to 5,996.
+  No kernel code changed, and every test keeps its name.
+
+### Each workflow writes its path list once
+
+- A workflow whose push and pull request triggers watch the same files now
+  names one list (`paths: &paths`, then `paths: *paths`), in 23 workflows and
+  718 fewer lines. Every file parses to the triggers it had. The checks that
+  counted a path twice in the text now read the parsed triggers, and actionlint
+  moves from 1.7.7 to 1.7.12, which reads an alias.
+
+### The canary-wap sketch's staged copies have one list and one command
+
+- `firmware/scripts/sketch_copies.py` replaces thirteen `check_*_sync.sh`
+  scripts and the copy list in `setup.sh arduino`, which had drifted apart:
+  `setup.sh arduino` re-staged 60 of the 108 copies. It checks every copy in
+  CI, `--write` re-stages them, and a shared file staged on no list fails. The
+  sketch still compiles from a raw zip download.
+- `check_csi_sync.sh` is now `check_csi_rules.sh`: the rules about the CSI
+  source it also held, unchanged. `check_ble_scan_sync.sh` and
+  `check_audio_sync.sh` keep only the files adapted on purpose.
+
 ### A disclosed frame's image data is held to exactly the image, four profile rules refuse what they let through, and a frame size the envelope does not hold is refused before the token is spent
 
 - **Why (the review of #2125).** The frame code merged on 2026-12-28. A

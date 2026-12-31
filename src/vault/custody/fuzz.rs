@@ -89,15 +89,21 @@ mod tests {
         include_bytes!("../../../fuzz/seeds/custody_recipient_decode/alice_tek1.txt");
 
     /// The seeds above are compile-time inputs of this test, so the Rust
-    /// lane must run when only a seed changes: both of `rust.yml`'s path
-    /// lists (push and pull request) name them.
+    /// lane must run when only a seed changes: `rust.yml`'s one path list
+    /// names them, and both of its triggers (push and pull request) use it.
     #[test]
     fn rust_lane_watches_the_custody_seeds() {
         const RUST_YML: &str = include_str!("../../../.github/workflows/rust.yml");
+        let (_, list) = RUST_YML
+            .split_once("    paths: &paths\n")
+            .expect("rust.yml writes its path list once");
+        let (list, _) = list
+            .split_once("    paths: *paths\n")
+            .expect("rust.yml's other trigger uses the same list");
         assert_eq!(
-            RUST_YML.matches("- 'fuzz/seeds/custody_*/**'\n").count(),
-            2,
-            "rust.yml must list fuzz/seeds/custody_*/** in both path filters"
+            list.matches("- 'fuzz/seeds/custody_*/**'\n").count(),
+            1,
+            "rust.yml must list fuzz/seeds/custody_*/** in its path list"
         );
     }
 

@@ -199,7 +199,7 @@ the check is proven against the code as it stands. If a refactor moves an
 anchor a mutation needs, the run fails and says so; it does not pass quietly.
 
 Run locally:  python3 firmware/scripts/check_event_egress_order.py   (repo root)
-CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_sync.sh
+CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_rules.sh
 """
 
 from __future__ import annotations

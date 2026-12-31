@@ -15,14 +15,12 @@ name: Household Keys
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'household/**'
       - '.github/workflows/household.yml'
   pull_request:
     branches: [ main ]
-    paths:
-      - 'household/**'
-      - '.github/workflows/household.yml'
+    paths: *paths
 
 # Read-only token: this workflow only checks out and runs cargo.
 permissions:

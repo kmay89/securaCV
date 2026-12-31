@@ -363,7 +363,7 @@ clean: clean-http-body
 # tail window (a boundary-aligned window keeps its first line), refused
 # lines, owner-file cards, no card writes, the watchdog fed on the walk, no
 # read after a live row, once per boot. The staged sources are byte-identical to
-# firmware/common/csi/src (check_csi_sync.sh).
+# firmware/common/csi/src (sketch_copies.py).
 EVLOAD_BIN = test_csi_event_log_load
 EVLOAD_SRC = test_csi_event_log_load.cpp
 EVLOAD_LIB = $(SRC_DIR)/csi_event_log.cpp $(SRC_DIR)/csi_event.cpp \
@@ -1218,7 +1218,7 @@ $(CSI_TRAFFIC_BIN): $(CSI_TRAFFIC_SOURCES)
 # rules through the REAL chokepoint + bundler — clean boot silent, reset
 # precedence (watchdog > brownout > panic), one boot story, SD adoption vs
 # removal/error, recovery-not-a-tamper, pre-registration retry. Compiles the
-# sketch's staged CSI core copies (check_csi_sync.sh pins them byte-identical
+# sketch's staged CSI core copies (sketch_copies.py pins them byte-identical
 # to firmware/common/csi/src).
 TAMPER_BIN     = test_tamper_events_logic
 TAMPER_SOURCES = test_tamper_events_logic.cpp \
@@ -1334,7 +1334,7 @@ run: run-api-seal
 clean: clean-api-seal
 
 # F33 part 6: the spec §5.6 REVOCATION_GRACE_MS deny-list. mesh_revocation is
-# the PlatformIO tree's module, staged byte-identical (check_mesh_sync.sh);
+# the PlatformIO tree's module, staged byte-identical (sketch_copies.py);
 # its behavior suite runs here against the STAGED copy, and
 # test_mesh_revocation_wap pins what mesh_network.cpp does with it (records on
 # remove, refuses in the pairing handlers and add_peer, restores / expires /
@@ -1362,7 +1362,7 @@ clean: clean-revocation
 
 # v0.4 (spec §4.5 — awaiting crypto review, not bench-verified): the Opera
 # mesh wire registry. mesh_wire.h is the PlatformIO tree's header, staged
-# byte-identical (check_mesh_sync.sh); its own suite runs here against the
+# byte-identical (sketch_copies.py); its own suite runs here against the
 # STAGED copy, and test_mesh_wire_wap pins what mesh_network.{h,cpp} do with
 # it (every MessageType value an initializer from the registry, the version
 # gate before the type read, the header field order on send, the pairing
@@ -2173,7 +2173,7 @@ clean: clean-sketch-logic
 # Bluetooth bring-up, QR scan); nvs_store.h holds a recursive FreeRTOS mutex
 # from begin() to the matching end(), counting nested sessions with the
 # staged nvs_session_depth.h (canonical in firmware/common/storage/,
-# check_csi_sync.sh). test_nvs_store_lock compiles the REAL nvs_store.h over
+# sketch_copies.py). test_nvs_store_lock compiles the REAL nvs_store.h over
 # stubs/nvs_store (Serial, String, a typed Preferences that refuses a double
 # begin and counts closed-handle access) and the canary suite's fake
 # recursive mutex, and runs the canary's scenarios on the WAP's code plus the

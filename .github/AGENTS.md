@@ -5,7 +5,7 @@ Loads when you touch a file here; the root `AGENTS.md` still applies.
 ## Workflows
 
 - Every workflow follows [`CI.md`](CI.md) (`push` paths equal `pull_request`
-  paths, one Python floor from `pyproject.toml`, and the rest), and
+  paths: write the list once as `paths: &paths`, then `paths: *paths`; one Python floor from `pyproject.toml`, and the rest), and
   `scripts/ci_policy_check.py` enforces it: run it after editing YAML.
 - Release targets are declared in [`release-targets.yml`](release-targets.yml),
   never in workflow YAML; the decision engine is unit-tested in

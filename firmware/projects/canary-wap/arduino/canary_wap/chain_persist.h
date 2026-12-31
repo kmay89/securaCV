@@ -52,7 +52,7 @@
  * glue, cut out verbatim, over a fake NVS. Canonical source:
  * firmware/common/witness/chain_persist.h; consumers: the PIO canary tree
  * (securacv_witness.cpp, via -I ../common) and the canary-wap sketch (a
- * byte-identical staged copy, held by check_csi_sync.sh).
+ * byte-identical staged copy, held by sketch_copies.py).
  */
 
 #ifndef WITNESS_CHAIN_PERSIST_H

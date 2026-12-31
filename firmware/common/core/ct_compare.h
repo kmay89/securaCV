@@ -60,7 +60,7 @@
  *
  * Pure, Arduino-free, header-only. The canary (PIO) tree includes it from
  * firmware/common; the canary-wap sketch carries a byte-identical staged
- * copy, held by firmware/scripts/check_csi_sync.sh.
+ * copy, held by firmware/scripts/sketch_copies.py.
  */
 
 #ifndef SECURACV_CT_COMPARE_H

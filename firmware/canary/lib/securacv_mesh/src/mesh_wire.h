@@ -17,7 +17,7 @@
  * the envelope that canary-wap does not have. Spec §4.5 now states one
  * registry and one outer frame, and this header IS that registry: both
  * trees' enums take their values from it, and firmware/scripts/
- * check_mesh_sync.sh holds the canary-wap copy byte-identical to this file.
+ * sketch_copies.py holds the canary-wap copy byte-identical to this file.
  *
  * The outer frame (spec §4.5), identical in both trees:
  *

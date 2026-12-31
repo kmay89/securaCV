@@ -30,14 +30,12 @@ This is the **complete** Arduino IDE version of the Canary WAP firmware — the 
 
 ### 0. Staging (optional)
 
-The CSI library files (`csi_*.{h,cpp}`, `core_*.{h,cpp}`,
-`anomaly_baseline.*`, `meta_daily_summary.*`) and the header-only
-`device_pseudonym.h` are committed alongside the sketch, so a fresh clone or
-GitHub zip download compiles with no staging step: CI's `arduino-cli compile`
-builds the committed tree exactly as cloned. Their canonical copies live at
-`firmware/common/csi/src/` and `firmware/common/identity/`; a CI guard
-(`firmware/scripts/check_csi_sync.sh`) keeps the committed copies in sync with
-the canonical sources.
+The shared files the sketch needs (108 of them, from `firmware/common/` and
+`firmware/canary/lib/`) are committed beside it, so a fresh clone or GitHub
+zip download compiles with no staging step: CI's `arduino-cli compile` builds
+the committed tree exactly as cloned. `firmware/scripts/sketch_copies.py`
+holds the list (`--list` prints it), and CI runs it to keep every copy equal
+to its source. Edit the source, never the copy, then run it with `--write`.
 
 `./setup.sh arduino` refreshes those committed copies from their canonical
 sources, which matters only if you edited one:

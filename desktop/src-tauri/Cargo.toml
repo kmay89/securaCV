@@ -74,32 +74,26 @@ libc = "0.2.189"
 mdns-sd = "0.23"
 
 # The secret drawer behind setup profiles and per-device API tokens: the OS
-# credential store, one keyring feature set per platform. On Linux it is the
-# freedesktop Secret Service (GNOME Keyring, KDE Wallet's bridge) over D-Bus
-# through keyring's synchronous `dbus-secret-service` backend — libdbus-1 is
-# ALREADY linked by tao (dbus 0.9 / libdbus-sys in this lock), so this adds
-# no -sys crate and no apt package. `crypto-rust` must be KEYRING's feature:
-# keyring picks the session type from its own feature flags, and without one
-# it opens a Plain session — every secret crossing the session bus in the
-# clear. With it the session is DH + AES, in pure Rust (no OpenSSL). Cargo
-# writes the lock from the feature's weak `secret-service?/crypto-rust` half
-# too, so the lock also lists the async backend's zbus 4 tree; none of it is
-# built on any target (`cargo tree -e normal --target all -i zbus@4.4.0`
-# prints nothing). The dependency audit's one zbus exception rests on that
-# sentence (RUSTSEC-2026-0724; SECURITY.md, Group 11), so desktop-hub-core.yml
-# asks cargo the same question on every change to this crate: turning on
-# keyring's async backend fails that job. A desktop without a Secret Service
-# still gets a build that runs: secret_store.rs PROBES the bus once and
-# answers "none" when nothing serves it, and the frontend falls back to its
-# local settings, saying so out loud. Kept on keyring 3 on purpose: the
-# macOS/Windows branches have no CI, and a 4.x migration should be its own
-# PR compiled on a Mac.
+# credential store. macOS and Windows go through keyring 3, kept on 3 on
+# purpose: those branches have no CI, and a 4.x migration should be its own
+# PR compiled on a Mac. Linux talks to the freedesktop Secret Service (GNOME
+# Keyring, KDE Wallet's bridge) through `dbus-secret-service`, the crate
+# keyring 3 calls there. libdbus-1 is ALREADY linked by tao (dbus 0.9 /
+# libdbus-sys in this lock), so it adds no -sys crate and no apt package.
+# `crypto-rust` gives the encrypted session (DH + AES, pure Rust); without it
+# a secret crosses the session bus in the clear. Not through keyring on
+# Linux: its own `crypto-rust` feature also names its async backend, which
+# writes an unpatched zbus 4 / zvariant 4 tree into the lockfile
+# (SECURITY.md, Groups 11 and 12). A desktop without a Secret Service still
+# gets a build that runs: secret_store.rs PROBES the bus once and answers
+# "none" when nothing serves it, and the frontend falls back to its local
+# settings, saying so out loud.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+dbus-secret-service = { version = "4", features = ["crypto-rust"] }
 
 [features]
 # By default Tauri uses a custom protocol on Windows/Linux; nothing to gate

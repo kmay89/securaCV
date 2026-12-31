@@ -21,7 +21,7 @@
  * rule the tamper watcher applies to an SD card that was never there.
  *
  * Lives beside tamper_events_module (and is staged into the canary-wap
- * sketch with it by setup.sh, byte-gated by check_csi_sync.sh) because it
+ * sketch with it by setup.sh, byte-gated by sketch_copies.py) because it
  * is that module's contact feed: the module owns the narration, this owns
  * the electrical truth.
  */

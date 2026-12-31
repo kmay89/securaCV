@@ -6,7 +6,7 @@ name: Rust
 on:
   push:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - 'src/**'
       - 'tests/**'
       - 'examples/**'
@@ -57,55 +57,7 @@ on:
       - '.github/workflows/rust.yml'
   pull_request:
     branches: [ "main" ]
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'examples/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.cargo/**'
-      - 'config.example.toml'
-      - 'adapter_host.example.toml'
-      - 'integrations/ha_frigate_mqtt/**'
-      - 'docs/witness-kernel.html'
-      - 'tools/gen_kernel_status.py'
-      # The kernel's fleet_document test pins its /api/fleet bytes to this
-      # vector, shared with the Apple TV core (src/api tests).
-      - 'tvos/witness-core/tests/fixtures/fleet_contract_vectors.json'
-      # The attention engine's conformance vectors, replayed by the
-      # alert-relay lane's src/relay/attention.rs tests.
-      - 'spec/fixtures/attention_v1.json'
-      # The custody core's cross-implementation KATs: src/vault/custody/kat.rs
-      # compares the Rust code against the fixture the stdlib-only generator writes.
-      - 'spec/fixtures/gen_threshold_custody_v1.py'
-      - 'spec/fixtures/threshold_custody_v1.json'
-      # The SIEM projection's goldens: tests/audit_projection.rs compares the
-      # Rust projection with what the stdlib-only reference model writes.
-      - 'spec/fixtures/gen_audit_projection_v1.py'
-      - 'spec/fixtures/audit_projection_v1/**'
-      # The C2PA witness-manifest profile fixture: tests/c2pa_profile.rs and
-      # the stdlib-only generator's --check both read it.
-      - 'spec/fixtures/gen_c2pa_witness_profile_v1.py'
-      - 'spec/fixtures/c2pa_witness_profile_v1/**'
-      - 'spec/fixtures/c2pa_witness_profile_v1_time_stamp/**'
-      # The disclosed-frame fixture (profile revision 2, spec §13), and the
-      # PNG fuzz seeds src/png_chunks.rs replays under cargo test.
-      - 'spec/fixtures/c2pa_witness_profile_v1_frame/**'
-      - 'fuzz/seeds/png_chunk_walk/**'
-      - 'fuzz/seeds/frame_png_structure/**'
-      - 'spec/fhir/**'
-      # src/vault/custody/fuzz.rs include_bytes! the committed custody fuzz
-      # seeds and asserts each equals the fixture byte for byte.
-      - 'fuzz/seeds/custody_*/**'
-      # src/config.rs's tests parse the rtsp guide's witnessd example: witness_api
-      # must read the file the kernel is started with (sweep A103).
-      - 'docs/rtsp_setup.md'
-      # src/config.rs's tests read the fetch script's MODEL_SHA256, the pin
-      # witnessd holds the default tract model to (sweep A102).
-      - 'scripts/fetch_detection_model.sh'
-      # Every step that selects tests by name pipes its run through this.
-      - '.github/scripts/require_tests_ran.py'
-      - '.github/workflows/rust.yml'
+    paths: *paths
 
 env:
   CARGO_TERM_COLOR: always

@@ -34,7 +34,7 @@
  * (sweep F161): mesh_session publishes its StatusView through Value<T>.
  * This header is shared: firmware/canary/lib/securacv_mesh/src/
  * loop_snapshot.h is the canonical copy and this sketch's is held
- * byte-identical to it by firmware/scripts/check_mesh_sync.sh, so an edit
+ * byte-identical to it by firmware/scripts/sketch_copies.py, so an edit
  * goes there first and is copied here. Each tree brings its own Lock.
  *
  * Locking as in loop_command_ring.h: everything another task reads is

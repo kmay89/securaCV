@@ -20,7 +20,7 @@ name: Docker sidecar
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "docker/sidecar/**"
       - "integrations/ha_frigate_mqtt/docker-compose.yml"
       - "integrations/ha_frigate_mqtt/up.sh"
@@ -31,14 +31,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths:
-      - "docker/sidecar/**"
-      - "integrations/ha_frigate_mqtt/docker-compose.yml"
-      - "integrations/ha_frigate_mqtt/up.sh"
-      - "src/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/docker-sidecar.yml"
+    paths: *paths
 
 # contents: read for every job; packages: write only on the publish job —
 # lint and e2e run on pull requests and never push.

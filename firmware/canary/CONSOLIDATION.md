@@ -3,7 +3,7 @@
 **Status:** Phase 4 complete (Phases 1 ✅ #305, 2 ✅ #306, 4 ✅ mesh sensing v1)
 **Created:** 2026-04-17
 **Owner:** firmware maintainers
-**Companion docs:** [VARIANT_POLICY.md](../VARIANT_POLICY.md), [FEATURES.md](../FEATURES.md), [FIRMWARE_VARIANT_AUDIT.md](../FIRMWARE_VARIANT_AUDIT.md)
+**Companion docs:** [VARIANT_POLICY.md](../VARIANT_POLICY.md), [FEATURES.md](../FEATURES.md), [VARIANT_RISK_AUDIT.md](../VARIANT_RISK_AUDIT.md)
 
 This document records the decision to **consolidate the Arduino-IDE monolithic `canary-wap` sketch into the modular `firmware/canary/` PlatformIO build** (Option A from the repository audit plan) and tracks the phased work required to get there.
 
@@ -360,5 +360,5 @@ Consolidation is **complete** when:
 
 - [../VARIANT_POLICY.md](../VARIANT_POLICY.md) — variant lifecycle labels and transitions
 - [../FEATURES.md](../FEATURES.md) — feature-parity dashboard (authoritative progress tracker)
-- [../FIRMWARE_VARIANT_AUDIT.md](../FIRMWARE_VARIANT_AUDIT.md) — per-variant risk analysis
+- [../VARIANT_RISK_AUDIT.md](../VARIANT_RISK_AUDIT.md) — per-variant risk analysis
 - [../scripts/regression_check.sh](../scripts/regression_check.sh) — CI regression gate

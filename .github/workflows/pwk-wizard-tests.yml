@@ -18,18 +18,14 @@ name: PWK Wizard Tests
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - 'privacy_witness_kernel/**'
       - 'custom_components/securacv/manifest.json'
       - 'docs/blueprints/*.yaml'
       - '.github/workflows/pwk-wizard-tests.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'privacy_witness_kernel/**'
-      - 'custom_components/securacv/manifest.json'
-      - 'docs/blueprints/*.yaml'
-      - '.github/workflows/pwk-wizard-tests.yml'
+    paths: *paths
 
 # Read-only token: this workflow only checks out the repo and runs tests.
 permissions:

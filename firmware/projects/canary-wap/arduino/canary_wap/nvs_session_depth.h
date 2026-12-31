@@ -36,7 +36,7 @@
  * firmware/common/storage/ so every NvsManager takes the same rules: the
  * canary's PlatformIO tree includes it as "storage/nvs_session_depth.h", and
  * the canary-wap sketch carries a byte-identical staged copy (setup.sh
- * arduino stages it, check_csi_sync.sh holds it equal).
+ * arduino stages it, sketch_copies.py holds it equal).
  *
  * No caller nests today (every NvsManager session in either tree is a begin,
  * NVS reads or writes, and its end). The recursive lock and the count

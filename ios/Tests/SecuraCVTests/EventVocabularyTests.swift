@@ -126,7 +126,7 @@ final class EventVocabularyTests: XCTestCase {
         // unknown-event fallback. Same belt-over-the-repo pattern as the
         // dictionary mirror test above. The sketch-tree copies are pinned
         // (they are byte-identical to firmware/common/csi/src, CI-enforced
-        // by firmware/scripts/check_csi_sync.sh).
+        // by firmware/scripts/sketch_copies.py).
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // SecuraCVTests
             .deletingLastPathComponent()   // Tests

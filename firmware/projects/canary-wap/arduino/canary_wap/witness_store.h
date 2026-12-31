@@ -29,7 +29,7 @@
  *
  * Canonical source: firmware/common/witness/witness_store.h. Consumers:
  * the canary-wap sketch (byte-identical staged copy, guarded by
- * check_csi_sync.sh) and the PIO canary tree (firmware/canary, which
+ * sketch_copies.py) and the PIO canary tree (firmware/canary, which
  * includes this file directly via -I ../common).
  */
 

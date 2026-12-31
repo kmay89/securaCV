@@ -50,7 +50,7 @@ name: SBOM Generation
 on:
   push:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'canary-vision/**/package.json'
@@ -70,24 +70,7 @@ on:
       - 'desktop-lab/**/Cargo.lock'
   pull_request:
     branches: [ "main" ]
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'canary-vision/**/package.json'
-      - 'canary-vision/package-lock.json'
-      - 'sbom/**'
-      - 'scripts/gen_firmware_sbom.py'
-      - '.github/workflows/sbom.yml'
-      # The desktop apps' documents read each app's npm manifest and lockfile
-      # and its crate graph (src-tauri plus the path-linked crates).
-      - 'desktop/package.json'
-      - 'desktop/package-lock.json'
-      - 'desktop-lab/package.json'
-      - 'desktop-lab/package-lock.json'
-      - 'desktop/**/Cargo.toml'
-      - 'desktop/**/Cargo.lock'
-      - 'desktop-lab/**/Cargo.toml'
-      - 'desktop-lab/**/Cargo.lock'
+    paths: *paths
   release:
     types: [ published ]
   workflow_call:

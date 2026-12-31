@@ -526,7 +526,7 @@ static int test_the_quiet_hours_rows_keep_their_stored_names() {
 // its thresholds as "cp.mt", "cp.at" and "cp.bt", by literal key in
 // csi_integration.cpp, while core.presence reads them through the shared
 // key map. No suite compiled the handlers: renaming the POST's "cp.sens" to
-// "cp.sen" left every canary-wap host suite, check_csi_sync.sh and
+// "cp.sen" left every canary-wap host suite, sketch_copies.py and
 // regression_check.sh green (probed on #1762's head), and on a device the
 // slider would have saved a value no module read. The stores and readers
 // moved to csi_settings_nvs.cpp, by the key map, and run here against the

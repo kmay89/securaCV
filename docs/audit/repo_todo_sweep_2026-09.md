@@ -323,7 +323,7 @@ so — see D2 below.)
   canary-wap's nearby scan reads the bytes without this parser, on a wider
   rule of its own; fix it in the next change to `firmware/common/fleet_link`
   (it moves the WAP's staged copy and the display's regenerated one,
-  `check_fleet_beacon_sync.sh` and `check_display_arduino_sync.sh`). From code
+  `sketch_copies.py` and `check_display_arduino_sync.sh`). From code
   and the host suite. Found by F316 (#1961).
 
 - [ ] **F481 [code] canary-wap: the Wi-Fi sensing probe broadcasts a counter
@@ -5855,28 +5855,11 @@ host-test list. The rules these items apply are `.github/CI.md`'s.
   the time. From the job's logs (2026-12-16 and 2026-12-19) and the step's
   arithmetic. Found when four nightly hunts of eight were cut off (2026-12-19).
 
-- [ ] **CI41 [decision] The dependency audit ignores one advisory for a
-  `zbus` the Flasher's lockfile lists and nothing compiles, until the
-  Flasher moves to `keyring` 4.** RUSTSEC-2026-0724 (2026-12-26, medium)
-  has no fix on the `zbus` 4 line, and `keyring` 3 writes `zbus` 4.4.0 into
-  `desktop/src-tauri/Cargo.lock` through a weak feature reference to its
-  async backend, which the Flasher does not use. The copies the apps do
-  compile went to 5.19.1. The entry is in `.cargo/audit.toml` and
-  `deny.toml`, the analysis in `SECURITY.md` (Group 11), and two checks keep
-  it to that copy: `scripts/check_advisory_ignores.py` in `audit.yml`
-  (every other `zbus` in every lockfile is patched; the copy is still
-  there) and its `--built` question in `desktop-hub-core.yml` (cargo
-  compiles the copy on no target). To decide: move the Flasher's secret
-  store (`desktop/src-tauri/src/secret_store.rs`) to `keyring` 4, which
-  splits into `keyring-core` and one store crate per platform, or keep the
-  entry. The move changes the macOS and Windows branches, which no CI job
-  compiles, so it wants a Mac and a Windows machine; whether `keyring` 4's
-  Linux stores leave an unpatched `zbus` in the lockfile was not read.
-  When the copy goes, the first check fails until the entry is dropped
-  from both lists and from the script's `SCOPED` table. Dismissing the
-  matching Dependabot alert, if GitHub raises one, is the owner's. From the
-  crates.io index and `cargo tree` (2026-12-28). Found when the weekly
-  audit failed on main (2026-12-28).
+- [x] **CI41 [decision] The dependency audit ignored one advisory for a
+  `zbus` the Flasher's lockfile listed and nothing compiled.** Settled
+  2026-12-30 without moving to `keyring` 4: on Linux the Flasher calls
+  `dbus-secret-service` directly, so the `zbus` 4 tree left the lockfile and
+  the ignore entry went with it (`SECURITY.md`, Group 12).
 - [ ] **CI42 [code] A lockfile edge that `cargo update` re-chose reaches a
   pull request unnoticed unless its author runs the tool that puts it
   back.** When a crate accepts two releases a lockfile holds (`syn = ">=2,

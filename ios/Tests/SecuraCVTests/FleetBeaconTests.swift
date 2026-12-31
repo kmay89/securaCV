@@ -3,7 +3,7 @@
 // The app's half of the fleet-link beacon sync guard.
 //
 // The firmware keeps its copies of `fleet_beacon.h` byte-identical with
-// `firmware/scripts/check_fleet_beacon_sync.sh`. A Swift port can't be a
+// `firmware/scripts/sketch_copies.py`. A Swift port can't be a
 // byte-copy of a C header, so the discipline here is the TEST: these vectors
 // are lifted verbatim from `firmware/common/fleet_link/test_fleet_beacon.cpp`.
 // If the wire format ever changes, that C test changes — and this one must fail

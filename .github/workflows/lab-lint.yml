@@ -26,7 +26,7 @@ name: Lab assets lint
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "canary-local/assets/**"
       # unused-css reads the pages too: a class only a page names is used.
       - "canary-local/*.html"
@@ -39,17 +39,7 @@ on:
       - ".github/workflows/lab-lint.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "canary-local/assets/**"
-      # unused-css reads the pages too: a class only a page names is used.
-      - "canary-local/*.html"
-      # and the sound board's own stylesheet, page and script
-      - "canary-local/voice/**"
-      - "canary-local/tools/lint_css_selectors.mjs"
-      - "canary-vision/package.json"
-      - "canary-vision/package-lock.json"
-      - "canary-vision/device-api/package.json"
-      - ".github/workflows/lab-lint.yml"
+    paths: *paths
 
 # Read-only token: this workflow only checks out and lints.
 permissions:

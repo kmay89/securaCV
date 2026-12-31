@@ -1,4 +1,4 @@
-// src/net/mdns_mgr.cpp — _securacv._tcp fleet advert (see mdns_mgr.h).
+// mdns_mgr.cpp — _securacv._tcp fleet advert (see mdns_mgr.h).
 //
 // Advertise-only sibling of canary-display's discovery.cpp: same service,
 // same TXT vocabulary, no browsing. Uses the core's bundled ESPmDNS (no

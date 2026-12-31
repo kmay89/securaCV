@@ -10,7 +10,7 @@
 >
 > **Companion:** [`../docs/v1-roadmap.md`](../docs/v1-roadmap.md) (decisions on record) ·
 > [`../docs/V1_BENCH_TEST_RUNBOOK.md`](../docs/V1_BENCH_TEST_RUNBOOK.md) (on-device proof) ·
-> [`VARIANT_POLICY.md`](VARIANT_POLICY.md) + [`FIRMWARE_VARIANT_AUDIT.md`](FIRMWARE_VARIANT_AUDIT.md)
+> [`VARIANT_POLICY.md`](VARIANT_POLICY.md) + [`VARIANT_RISK_AUDIT.md`](VARIANT_RISK_AUDIT.md)
 > (lifecycle + de-rot plan — note its item #6 recommends *convergence*, which §2 reconciles with
 > this *parity* decision).
 >
@@ -24,7 +24,7 @@
 > (HTTPS manifest pull, Ed25519 release signature, A/B rollback, HA `update`
 > entity, local-server option). canary consumes it through
 > `build_src_filter`; canary-wap carries committed copies guarded by
-> `firmware/scripts/check_ota_sync.sh` — the same committed-copy pattern as
+> `firmware/scripts/sketch_copies.py` — the same committed-copy pattern as
 > CSI and the boot banner. The release public key header is part of the
 > sync set so one release signature serves pull-OTA on both trees AND the
 > WAP's BLE OTA. End-to-end flow: `docs/firmware_ota.md`.

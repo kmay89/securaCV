@@ -36,7 +36,7 @@ esp-csi's own examples.
 
 Since 2026-09 there is one HAL: `firmware/canary/lib/securacv_csi` is a thin
 adapter over `firmware/common/csi`, guarded by
-`firmware/scripts/check_csi_sync.sh`. The "both HALs" below is the state the
+`firmware/scripts/check_csi_rules.sh`. The "both HALs" below is the state the
 survey found.
 
 1. **The HAL did not compile on the chips the README listed.** ESP-IDF 5.1+

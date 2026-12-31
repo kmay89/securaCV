@@ -85,6 +85,11 @@ static constexpr uint32_t WIFI_RETRY_BASE_MS    = 2000;    // backoff base (doub
 static constexpr uint32_t WIFI_RETRY_MAX_MS     = 30000;   // backoff cap
 static constexpr uint32_t WIFI_OUTAGE_REBOOT_MS = 300000;  // 5 min outage -> reboot
 
+// The setup network a phone joins: the product it names, and its channel.
+static constexpr const char* SETUP_PRODUCT_NAME = "Canary Sense";
+// No ESP-NOW band on this board, so the setup network takes plain channel 1.
+static constexpr uint8_t SETUP_AP_CHANNEL = 1;
+
 // Power policy. Modem sleep saves ~20 mA at some latency cost; off by
 // default on a mains-powered witness. TX power in quarter-dBm (8..84);
 // -1 keeps the radio default.

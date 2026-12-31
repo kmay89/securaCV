@@ -181,11 +181,14 @@ def test_python_yml_runs_this_suite_on_each_firmware_file_it_reads() -> None:
     workflow = _WAP_DIR.parents[4] / ".github" / "workflows" / "python.yml"
     if not workflow.is_file():
         pytest.skip("no python.yml beside this tree")
-    lines = workflow.read_text(encoding="utf-8").splitlines()
+    import yaml
+
+    parsed = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    on = parsed.get("on", parsed.get(True))   # YAML 1.1 reads a bare `on` as true
     for source in (_WAP_MQTT, _WAP_CHIRP, _WAP_SKETCH):
         rel = source.relative_to(_WAP_DIR.parents[4]).as_posix()
-        listed = [ln for ln in lines if ln.strip() == f"- '{rel}'"]
-        assert len(listed) == 2, f"python.yml's push and pull_request paths must list {rel}"
+        for trigger in ("push", "pull_request"):
+            assert rel in on[trigger]["paths"], f"python.yml's {trigger} paths must list {rel}"
 
 
 @monorepo_only

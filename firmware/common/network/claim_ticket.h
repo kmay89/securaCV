@@ -37,7 +37,7 @@
  *
  * Consumed by the canary-wap sketch (and, in a follow-up, the flagship's
  * securacv_network); the WAP keeps a staged byte-identical copy next to its
- * Arduino sketch, held by firmware/scripts/check_improv_sync.sh.
+ * Arduino sketch, held by firmware/scripts/sketch_copies.py.
  */
 
 #pragma once

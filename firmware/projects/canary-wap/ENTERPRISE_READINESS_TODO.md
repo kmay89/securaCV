@@ -7,7 +7,7 @@ This checklist is based on a repository audit focused on:
 - Witness-kernel backbone readiness
 - Home Assistant + Frigate + MQTT integration readiness
 
-Reference baseline inventory: [`firmware/FIRMWARE_VARIANT_AUDIT.md`](../../FIRMWARE_VARIANT_AUDIT.md) (canonical-path and rot-risk analysis).
+Reference baseline inventory: [`firmware/VARIANT_RISK_AUDIT.md`](../../VARIANT_RISK_AUDIT.md) (canonical-path and rot-risk analysis).
 
 > **Status reconciliation (2026-09-23).** Every box that was still open was
 > re-checked against the tree. A box is ticked only when the claim is proven

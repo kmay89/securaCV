@@ -188,8 +188,7 @@ What landed instead of a default-build gate:
   `CONFIG_NVS_ENCRYPTION` / `CONFIG_SECURE_FLASH_ENC_ENABLED` in any `sdkconfig.defaults` are inert
   here (the 2.0.17 core's own sdkconfig leaves `CONFIG_SECURE_FLASH_ENC_ENABLED` unset, and NVS
   encryption depends on it; the 3.3.11 core's, which `env:full` and the canary-wap build on, leaves
-  `CONFIG_NVS_ENCRYPTION` unset; only the ESP-IDF project `canary-ota` builds with it set, and its
-  partition table has no `nvs_keys` partition). It needs
+  `CONFIG_NVS_ENCRYPTION` unset, so no build has it set). It needs
   the arduino-as-IDF-component migration (item 9) and is then a Tier-3 concern — and the point
   where `key_at_rest.h`'s NVS-encryption fact learns to read true.
 
@@ -510,7 +509,7 @@ Beyond §1.5:
   (K1's fresh-unit step), not proven. The draw is now looked at before it becomes a key (sweep
   F38): all five keygens ask `key_draw_check::is_flat()`
   ([`common/identity/key_draw_check.h`](common/identity/key_draw_check.h), host-tested; the
-  WAP sketch carries a staged copy `check_csi_sync.sh` holds) inside the `bootloader_random`
+  WAP sketch carries a staged copy `sketch_copies.py` holds) inside the `bootloader_random`
   pair, and a draw whose bytes are all equal or whose popcount is outside 48..208 of 256 is
   refused: the keygen answers false and no key is stored, into each caller's existing "Keypair
   generation failed" branch, which nothing reached before (the canary (PIO) tree halts

@@ -2,7 +2,7 @@
   "name": "canary-vision",
   "version": "0.1.0",
   "private": true,
-  "description": "Privacy-preserving fleet management for SecuraCV Canary devices",
+  "description": "Reference only, not shipped: privacy-preserving fleet management for SecuraCV Canary devices",
   "author": "ERRERlabs <karl@errerlabs.com>",
   "license": "MIT",
   "workspaces": [

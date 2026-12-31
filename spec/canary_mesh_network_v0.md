@@ -463,7 +463,7 @@ peer_entry = {
 > radio, U1 Track C2). The registry is
 > `firmware/canary/lib/securacv_mesh/src/mesh_wire.h`, canonical, staged
 > byte-identical into `firmware/projects/canary-wap/arduino/canary_wap/`
-> (`firmware/scripts/check_mesh_sync.sh`). Both trees' enums
+> (`firmware/scripts/sketch_copies.py`). Both trees' enums
 > (`mesh_envelope::MsgType`, `mesh_session::MsgType`, `mesh_pairing::MsgType`;
 > `mesh_network::MessageType`, `mesh_pair_frame::TYPE_*`) take their values
 > from it, and the header's own `static_assert`s hold the invariants below
@@ -1128,7 +1128,7 @@ gets the deny-list only (below).
 **The revocation deny-list (v0.3, F33 — both trees; crypto review and bench
 pass pending).** `mesh_revocation.{h,cpp}` in the PlatformIO mesh library,
 staged byte-identical into the canary-wap sketch
-(`firmware/scripts/check_mesh_sync.sh`): at most 8 fingerprints, each
+(`firmware/scripts/sketch_copies.py`): at most 8 fingerprints, each
 refused for `REVOCATION_GRACE_MS` = 7 days; a full list evicts the entry
 with the least grace left, so the removal just made always fits. Time is
 uptime, like every mesh timeout; the list is persisted as

@@ -42,7 +42,7 @@
  *
  * Pure, Arduino-free and host-tested (test_key_draw_check.cpp). The
  * canary-wap sketch carries a byte-identical staged copy, held by
- * firmware/scripts/check_csi_sync.sh; firmware/scripts/regression_check.sh
+ * firmware/scripts/sketch_copies.py; firmware/scripts/regression_check.sh
  * fails a keygen file that stops calling it.
  */
 

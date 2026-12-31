@@ -198,18 +198,9 @@ class SentinelDriftFails(SyncPin):
         self.assert_drift()
 
     def test_whole_file_copy_one_byte_fails(self) -> None:
-        path = self.root / SENT / "src/net/ota_mgr.cpp"
+        path = self.root / SENT / "src/runtime_config.cpp"
         path.write_bytes(path.read_bytes() + b" ")
         self.assert_drift()
-
-    def test_setup_network_named_like_sense_fails(self) -> None:
-        self.edit(
-            SENT,
-            "src/net/wifi_mgr.cpp",
-            '  pc.product_name = "Canary Sentinel";',
-            '  pc.product_name = "Canary Sense";',
-        )
-        self.assert_drift("must name its own setup network")
 
 
 class SenseFixMustBeCarried(SyncPin):

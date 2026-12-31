@@ -68,7 +68,7 @@
 #include "device_signature.h"
 #include "csi_event_wire.h"         /* staged copy of firmware/common/csi/src — the shared events body */
 #include "csi_event_id_floor.h"     /* staged copy — space_low(): the health's event-id warning (F82) */
-#include "mqtt_transport_logic.h"  /* staged copy of firmware/common/network/ — check_mqtt_transport_sync.sh */
+#include "mqtt_transport_logic.h"  /* staged copy of firmware/common/network/ — sketch_copies.py */
 #include "csi_module_settings_nvs.h" /* staged copy — begin_read_only(), the quiet read-only open (F150) */
 #include "wap_json_writer.h"         /* GET /api/mqtt/config's answer, escaped and measured (sweep F227) */
 #include "http_body_reader.h"        /* POST /api/mqtt/config's body, read whole or refused (sweep F266) */
@@ -1023,7 +1023,7 @@ bool connected() {
 /* Shared body builder so live publishes and backfill replays share one
  * wire shape — and, since F29, so this sketch and the canary PIO tree
  * share it too: the body is built by csi_event_wire.h (staged from
- * firmware/common/csi/src, byte-gated by check_csi_sync.sh; golden-tested
+ * firmware/common/csi/src, byte-gated by sketch_copies.py; golden-tested
  * in firmware/tests_host/test_csi_event_wire.cpp). This wrapper injects
  * device_signature as the signer. timestamp_ms is the device-monotonic
  * millisecond mark the event committed at — published as the seconds

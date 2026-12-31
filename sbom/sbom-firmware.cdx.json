@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:6dd26751-ab2f-5e53-8c29-780247a4f386",
+  "serialNumber": "urn:uuid:c1061cd9-e4f1-585a-8c44-8b70fa4d770d",
   "version": 1,
   "metadata": {
     "tools": {
@@ -1095,6 +1095,27 @@
     {
       "type": "library",
       "group": "securacv",
+      "name": "node",
+      "version": "1.0.0",
+      "properties": [
+        {
+          "name": "securacv:first_party",
+          "value": "true"
+        },
+        {
+          "name": "securacv:manifest",
+          "value": "firmware/common/node/library.json"
+        },
+        {
+          "name": "securacv:path",
+          "value": "firmware/common/node"
+        }
+      ],
+      "bom-ref": "common:node"
+    },
+    {
+      "type": "library",
+      "group": "securacv",
       "name": "securacv_ota",
       "version": "2.0.0",
       "properties": [
@@ -1429,7 +1450,7 @@
     },
     {
       "type": "library",
-      "name": "GFX Library for Arduino",
+      "name": "Arduino_GFX",
       "properties": [
         {
           "name": "securacv:envs",
@@ -1448,15 +1469,16 @@
       "version": "1.4.9",
       "externalReferences": [
         {
-          "type": "website",
-          "url": "https://registry.platformio.org/libraries/moononournation/GFX%20Library%20for%20Arduino"
+          "type": "distribution",
+          "url": "https://github.com/moononournation/Arduino_GFX/archive/refs/tags/v1.4.9.zip"
         }
       ],
-      "bom-ref": "lib:moononournation/GFX Library for Arduino@1.4.9"
+      "purl": "pkg:github/moononournation/Arduino_GFX@v1.4.9",
+      "bom-ref": "lib:moononournation/Arduino_GFX@1.4.9"
     },
     {
       "type": "library",
-      "name": "GFX Library for Arduino",
+      "name": "Arduino_GFX",
       "properties": [
         {
           "name": "securacv:envs",
@@ -1475,11 +1497,12 @@
       "version": "1.6.6",
       "externalReferences": [
         {
-          "type": "website",
-          "url": "https://registry.platformio.org/libraries/moononournation/GFX%20Library%20for%20Arduino"
+          "type": "distribution",
+          "url": "https://github.com/moononournation/Arduino_GFX/archive/refs/tags/v1.6.6.zip"
         }
       ],
-      "bom-ref": "lib:moononournation/GFX Library for Arduino@1.6.6"
+      "purl": "pkg:github/moononournation/Arduino_GFX@v1.6.6",
+      "bom-ref": "lib:moononournation/Arduino_GFX@1.6.6"
     },
     {
       "type": "library",
@@ -1996,6 +2019,10 @@
       "dependsOn": []
     },
     {
+      "ref": "common:node",
+      "dependsOn": []
+    },
+    {
       "ref": "common:ota",
       "dependsOn": []
     },
@@ -2052,11 +2079,11 @@
       "dependsOn": []
     },
     {
-      "ref": "lib:moononournation/GFX Library for Arduino@1.4.9",
+      "ref": "lib:moononournation/Arduino_GFX@1.4.9",
       "dependsOn": []
     },
     {
-      "ref": "lib:moononournation/GFX Library for Arduino@1.6.6",
+      "ref": "lib:moononournation/Arduino_GFX@1.6.6",
       "dependsOn": []
     },
     {
@@ -2109,6 +2136,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",
@@ -2134,6 +2162,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@1.4.3",
@@ -2141,8 +2170,8 @@
         "lib:knolleary/PubSubClient@2.8.0",
         "lib:lvgl/lvgl@8.4.0",
         "lib:lvgl/lvgl@9.5.0",
-        "lib:moononournation/GFX Library for Arduino@1.4.9",
-        "lib:moononournation/GFX Library for Arduino@1.6.6",
+        "lib:moononournation/Arduino_GFX@1.4.9",
+        "lib:moononournation/Arduino_GFX@1.6.6",
         "lib:rweather/Crypto@0.4.0",
         "platform:platform_core3",
         "platform:platform_s3c3",
@@ -2156,6 +2185,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",
@@ -2171,6 +2201,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:knolleary/PubSubClient@2.8.0",
@@ -2187,6 +2218,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:Seeed-Studio/Seeed_Arduino_SSCMA@1.0.3",
         "lib:bblanchon/ArduinoJson@7.4.3",
@@ -2207,6 +2239,7 @@
         "common:csi",
         "common:fleet_link",
         "common:fusion",
+        "common:node",
         "common:ota",
         "lib:bblanchon/ArduinoJson@7.4.3",
         "lib:h2zero/NimBLE-Arduino@2.5.2",

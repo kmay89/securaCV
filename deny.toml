@@ -32,10 +32,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"
 yanked = "warn"
 # The same list as .cargo/audit.toml's `[advisories] ignore`, which carries
-# each entry's reason (and SECURITY.md its analysis: "Group 3" for the
-# first, "Group 11" for the second). The two move together;
+# each entry's reason (and SECURITY.md its analysis, "Group 3"). The two
+# move together;
 # scripts/check_advisory_ignores.py, in audit.yml, fails when they differ.
-ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0724"]
+ignore = ["RUSTSEC-2023-0071"]
 
 [licenses]
 version = 2

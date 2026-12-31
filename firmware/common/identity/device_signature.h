@@ -11,7 +11,7 @@
  * The sketch copy exists so a fresh GitHub zip download of the canary-wap
  * Arduino sketch compiles without running setup.sh — the same pattern as the
  * OTA engine, the boot banner and the mesh modules. Edit the canonical file,
- * copy it into the sketch; firmware/scripts/check_signature_sync.sh fails CI
+ * copy it into the sketch; firmware/scripts/sketch_copies.py fails CI
  * on any byte of drift. Before that guard existed the two forked in BOTH
  * directions (the sketch grew the whoami proof and enrollment endpoints, the
  * canonical grew the `sense` canonical and two null-pointer guards), and

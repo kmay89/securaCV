@@ -6,18 +6,14 @@ name: HACS Validation
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - 'custom_components/**'
       - 'hacs.json'
       - 'repository.yaml'
       - '.github/workflows/validate.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'custom_components/**'
-      - 'hacs.json'
-      - 'repository.yaml'
-      - '.github/workflows/validate.yml'
+    paths: *paths
   schedule:
     - cron: "0 0 * * 1"   # Mondays 00:00 UTC
   workflow_dispatch:

@@ -192,7 +192,7 @@ And two things are deliberately **not** claimed:
   independently; the old template's numbers for them were a guess dressed as a
   record. The `esp-idf` component says so in `securacv:bundled_components`.
 - **Resolved versions of a range.** PlatformIO keeps no lockfile. A
-  `lib_deps` entry with an exact spec (`GFX Library for Arduino@1.6.6`) gets a
+  `lib_deps` entry with an exact spec (`knolleary/PubSubClient@2.8.0`) gets a
   `version`; a range (`^7.0.0`) gets only `securacv:version_spec` and
   `securacv:resolved: at build time`, and the version a given build linked is
   in that build's log, not here. Every `lib_deps` entry in

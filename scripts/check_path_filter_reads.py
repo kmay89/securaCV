@@ -278,32 +278,21 @@ def pr_filter(wf: dict) -> PathFilter | None:
 
 
 def filter_anchor_line(text: str) -> int:
-    """The line of the last `pull_request: paths:` entry (1-based), for the
-    annotation — the place a reader adds the line; 1 when it can't be found."""
-    lines = text.splitlines()
-    in_pr = in_paths = False
-    pr_indent = paths_indent = -1
-    last = 0
-    for idx, line in enumerate(lines, 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip())
-        if re.match(r"^\s*pull_request\s*:", line):
-            in_pr, pr_indent, in_paths = True, indent, False
-            continue
-        if in_pr and indent <= pr_indent:
-            break
-        if in_pr and re.match(r"^\s*paths(-ignore)?\s*:", line):
-            in_paths, paths_indent = True, indent
-            continue
-        if in_paths:
-            if indent <= paths_indent and not stripped.startswith("-"):
-                in_paths = False
-                continue
-            if stripped.startswith("-"):
-                last = idx
-    return last or 1
+    """The line of the last entry of the pull request's path list (1-based),
+    for the annotation: the place a reader adds the line; 1 when it can't be
+    found. The list may be written under another trigger and named here by an
+    alias (`paths: *paths`), so this reads the parsed node's own position."""
+    def child(node, *names):
+        for key, value in getattr(node, "value", []) if isinstance(node, yaml.MappingNode) else []:
+            if key.value in names:
+                return value
+        return None
+
+    trigger = child(child(yaml.compose(text), "on"), "pull_request")
+    entries = child(trigger, "paths", "paths-ignore")
+    if not isinstance(entries, yaml.SequenceNode) or not entries.value:
+        return 1
+    return entries.value[-1].start_mark.line + 1
 
 
 def _commands(line: str) -> list[list[str]]:

@@ -13,7 +13,7 @@ set -euo pipefail
 # ble/mesh sets were historically the ONLY canary-wap staged families with no
 # sync guard, and they had silently forked in both directions.
 #
-# Most of the family is byte-identical. Two .cpp files carry DOCUMENTED,
+# Most of the family is byte-identical (sketch_copies.py). Two .cpp files carry DOCUMENTED,
 # intentional divergences (see the header comment in each vendored file), so
 # like check_audio_sync.sh the comparison normalizes both sides first:
 #
@@ -32,8 +32,8 @@ set -euo pipefail
 # must consult ble_heap_guard::can_init() before NimBLEDevice::init(). That is
 # the boot-loop crash fix (ble_heap_guard.h) — the guard header's rule is that
 # every init call site checks free heap first, or a no-PSRAM build asserts and
-# boot-loops. ble_heap_guard.h + bt_defaults.h are themselves in the
-# byte-identical set so the threshold can never fork.
+# boot-loops. sketch_copies.py holds ble_heap_guard.h and bt_defaults.h
+# byte-identical, so the threshold can never fork.
 #
 # Can be run from any directory (the repo root is resolved from the script's
 # own location):
@@ -47,26 +47,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 CANONICAL_DIR="${REPO_ROOT}/firmware/canary/lib/securacv_ble_scan/src"
 STAGED_DIR="${REPO_ROOT}/firmware/projects/canary-wap/arduino/canary_wap"
 
-# Files that must be byte-for-byte identical across both copies.
-#   ble_heap_guard.h + bt_defaults.h are in this set on purpose: the canonical
-#   lib gained a copy when the boot-loop crash fix was ported into its Scout
-#   init site, and the OOM threshold must never fork between the two trees.
-#   ble_scout_pairing.h + ble_scout_registry_store.h (repo sweep F27) are the
-#   pairing window and the persisted-registry blob format ble_scout.cpp
-#   compiles in both trees: one window rule and one NVS contract.
-#   ble_scout_advert_kind.h (repo sweep F36) is the classifier both scan
-#   callbacks ask before an advert may reach the pairing window: one rule for
-#   which adverts are the fleet's own.
-BYTE_FILES=(
-    ble_scan.h ble_scan.cpp
-    ble_scout.h
-    ble_scout_pairing.h ble_scout_registry_store.h
-    ble_scout_advert_kind.h
-    ble_scout_key.h ble_scout_key.cpp
-    ble_scout_state.h ble_scout_state.cpp
-    ble_heap_guard.h bt_defaults.h
-)
-
 # Files with documented divergences — compared after normalization.
 NORMALIZED_FILES=(ble_scout.cpp ble_scout_nimble.cpp)
 
@@ -78,7 +58,7 @@ fi
 drift=0
 
 # ── Presence check ───────────────────────────────────────────────────────
-for name in "${BYTE_FILES[@]}" "${NORMALIZED_FILES[@]}"; do
+for name in "${NORMALIZED_FILES[@]}"; do
     for f in "$CANONICAL_DIR/$name" "$STAGED_DIR/$name"; do
         if [ ! -f "$f" ]; then
             echo "::error::BLE Scout module file missing: $f"
@@ -87,16 +67,6 @@ for name in "${BYTE_FILES[@]}" "${NORMALIZED_FILES[@]}"; do
     done
 done
 [ "$drift" -ne 0 ] && exit 1
-
-# ── Byte-identical set ───────────────────────────────────────────────────
-for name in "${BYTE_FILES[@]}"; do
-    if ! cmp -s "$CANONICAL_DIR/$name" "$STAGED_DIR/$name"; then
-        echo "::error::Drift detected: $STAGED_DIR/$name differs from canonical"
-        echo "--- diff (canonical vs staged) ---"
-        diff -u "$CANONICAL_DIR/$name" "$STAGED_DIR/$name" || true
-        drift=1
-    fi
-done
 
 # ── Normalizer ───────────────────────────────────────────────────────────
 # POSIX awk/sed only (no GNU/BSD-specific extensions) so CI (GNU) and a macOS

@@ -61,7 +61,7 @@
  *     Arduino sketch gets a flat copy from setup.sh regen
  *     (check_display_arduino_sync.sh);
  *   - the canary-wap Arduino sketch, which compiles only its own folder,
- *     carries a byte-identical copy (check_fleet_beacon_sync.sh).
+ *     carries a byte-identical copy (sketch_copies.py).
  */
 
 #ifndef FLEET_CHIRP_H

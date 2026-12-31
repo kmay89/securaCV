@@ -68,8 +68,9 @@ the feature list honest.
   `cargo test --no-default-features`. Integration tests are `tests/*.rs`; the
   fuzz targets are `fuzz/`.
 - Binaries are the `[[bin]]` entries in `Cargo.toml` (`src/bin/`): `witnessd`
-  is the daemon, `log_verify` checks a log. `src/lib.rs` (326 KB) and
-  `src/api/mod.rs` (154 KB) are read by range, never whole.
+  is the daemon, `log_verify` checks a log. The crate root's
+  tests are `src/tests.rs`. `src/lib.rs`, `src/tests.rs` and
+  `src/api/mod.rs` are read by range, never whole.
 
 ## Where things are
 

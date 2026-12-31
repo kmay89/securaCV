@@ -70,14 +70,14 @@ The engine is canonical at `firmware/common/ota/` and consumed by:
 - **canary (PIO):** `-I` + `build_src_filter` in `firmware/canary/platformio.ini`
   (gated by `FEATURE_OTA_PULL`).
 - **canary-wap (both toolchains):** committed copies next to the sketch, kept
-  identical by `firmware/scripts/check_ota_sync.sh` (CI-enforced). The
+  identical by `firmware/scripts/sketch_copies.py` (CI-enforced). The
   PlatformIO env builds the same sketch directory as arduino-cli, so one
   codebase serves both.
 - **canary-vision (PIO):** as a PlatformIO library via `lib_extra_dirs =
-  ../../common` (glue in `src/net/ota_mgr.cpp`).
+  ../../common` (glue in `firmware/common/node/ota_mgr.cpp`).
 - **canary-sense (PIO):** via `build_src_filter` (the pioarduino C6 core
   forces chain-mode LDF, so `lib_extra_dirs` alone doesn't link the
-  engine); same `src/net/ota_mgr.cpp` glue as canary-vision.
+  engine); the same `firmware/common/node/ota_mgr.cpp` glue as canary-vision.
 
 ### Unified versioning
 
@@ -355,11 +355,17 @@ which the device refuses without the owner's hands on the button.
 ### Hosting updates locally (air-gapped / privacy-strict)
 
 ```bash
-cd firmware/projects/canary-ota/tools
-python mock_ota_server.py generate canary-2.2.0.bin 2.2.0 \
+# In a folder of its own, outside the repo, holding the .bin:
+MOCK=/path/to/securaCV/firmware/scripts/mock_ota_server.py
+python "$MOCK" generate canary-2.2.0.bin 2.2.0 \
   --product securacv-canary -o manifest-canary.json
-python mock_ota_server.py serve            # https://<host>:8443
+python "$MOCK" serve            # https://<host>:8443
 ```
+
+It serves that folder's `.json`, `.bin` and `.html` files and nothing else.
+Before 2026-12-31 it served every file there, the signing key included: if you
+ran an older copy on a network you do not trust, delete `releaser-dev.pem` and
+embed the new key it makes.
 
 Point the device at it: Settings → Software Update → Advanced → update
 server address (or `POST /api/ota/config {"manifest_url": "..."}`; on a
@@ -455,8 +461,7 @@ user actions through the update system that leaves a device unrecoverable.**
 > Sentinel — Wi-Fi up, broker not required. Only the flagship confirms on a
 > deliberate stop: on the other products, a restart you trigger inside the
 > window (a dashboard Reboot, a display mode switch, Forget Wi-Fi) sends the
-> board back to its previous image. `canary-ota` (no dwell) confirms
-> seconds into `app_main`.
+> board back to its previous image.
 
 - **A/B partitions:** updates are written only to the inactive slot; the
   running firmware is never touched. Power loss at any point during the
@@ -492,8 +497,7 @@ user actions through the update system that leaves a device unrecoverable.**
   before the image is confirmed — the boot probes plus the 60 s health dwell
   — reverts it to the previous version. Only the flagship counts a
   deliberate restart after its probes passed as confirmation; on the other
-  products a restart inside the dwell, deliberate or not, reverts. On
-  `canary-ota` (no dwell) the window closes seconds into boot. Nothing is
+  products a restart inside the dwell, deliberate or not, reverts. Nothing is
   lost; the update is simply offered again.
 - **Outcome bookkeeping survives every path:** the engine records the
   install target the moment the boot partition flips (not at reboot), so
@@ -542,8 +546,8 @@ Every future firmware flavor gets the same update process with five steps:
 1. **Consume the engine** from `firmware/common/ota/`: PlatformIO projects
    add it via `lib_extra_dirs`/`build_src_filter` + the shared
    `ota_release_key.h`; Arduino-IDE-style sketches take committed copies and
-   extend `check_ota_sync.sh`'s file list.
-2. **Wire the glue** (copy `canary-vision/src/net/ota_mgr.cpp` as the
+   extend `sketch_copies.py`'s file list.
+2. **Wire the glue** (start from `firmware/common/node/ota_mgr.cpp` as the
    template): boot self-test with a required is-it-doing-its-job probe,
    `securacv_ota_init()` with a unique `product` id (`securacv-<variant>`)
    and default manifest URL
@@ -603,7 +607,7 @@ running its current image.
    ```
 
    Commit the regenerated `ota_release_key.h` (public half only; the
-   canary-wap sketch copy must be re-synced — `check_ota_sync.sh` guards
+   canary-wap sketch copy must be re-synced — `sketch_copies.py` guards
    it), and store the full `releaser.pem` in the `OTA_SIGNING_KEY_PEM`
    secret of the `firmware-release` environment (not a repository secret;
    `docs/RELEASE_PROCESS.md`, Who can sign). The release workflow refuses to publish if the
