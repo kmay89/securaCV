@@ -50,10 +50,25 @@ fn setup_test_kernel() -> Result<(Kernel, KernelConfig)> {
     Ok((kernel, cfg))
 }
 
+/// Sleep past the 10-minute bucket boundary when it is only seconds away. A
+/// break-glass token is good only in the bucket it was granted in, so a test
+/// that straddles the boundary is refused with "break-glass token expired".
+pub(crate) fn wait_for_bucket_headroom() {
+    let into_bucket = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        % 600;
+    if into_bucket > 594 {
+        std::thread::sleep(Duration::from_secs(600 - into_bucket + 1));
+    }
+}
+
 fn make_break_glass_token(
     envelope_id: &str,
     ruleset_hash: [u8; 32],
 ) -> (BreakGlassToken, VerifyingKey, [u8; 32]) {
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600).expect("time bucket");
     let request = UnlockRequest::new(envelope_id, ruleset_hash, "test-export", bucket).unwrap();
     let signing_key = SigningKey::from_bytes(&[7u8; 32]);
@@ -1860,6 +1875,7 @@ fn kernel_with_granted_token(
         }],
     )?;
     kernel.set_break_glass_policy(&policy)?;
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600)?;
     let request = UnlockRequest::new(envelope, cfg.ruleset_hash, "incident", bucket)?;
     let approval = Approval::signed(TrusteeId::new("alice"), request.request_hash(), &alice);
@@ -2080,6 +2096,7 @@ fn raw_media_boundary_exports_for_vault() -> Result<()> {
 #[test]
 fn runtime_gate_rejects_forged_granted_receipt() -> Result<()> {
     let (mut kernel, _cfg) = setup_test_kernel()?;
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600)?;
     let trustee = SigningKey::from_bytes(&[21u8; 32]);
     let policy = QuorumPolicy::new(
@@ -2159,6 +2176,7 @@ fn runtime_gate_rejects_forged_granted_receipt() -> Result<()> {
 #[test]
 fn runtime_gate_refuses_granted_receipt_without_recorded_context() -> Result<()> {
     let (mut kernel, _cfg) = setup_test_kernel()?;
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600)?;
     let trustee = SigningKey::from_bytes(&[22u8; 32]);
     let policy = QuorumPolicy::new(
@@ -2203,6 +2221,7 @@ fn runtime_gate_refuses_granted_receipt_without_recorded_context() -> Result<()>
 #[test]
 fn runtime_gate_refuses_receipt_from_rotated_policy() -> Result<()> {
     let (mut kernel, _cfg) = setup_test_kernel()?;
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600)?;
     let alice = SigningKey::from_bytes(&[21u8; 32]);
     let old_policy = QuorumPolicy::new(
@@ -2265,6 +2284,7 @@ fn runtime_gate_refuses_receipt_from_rotated_policy() -> Result<()> {
 #[test]
 fn runtime_gate_binds_receipt_to_token_envelope() -> Result<()> {
     let (mut kernel, _cfg) = setup_test_kernel()?;
+    wait_for_bucket_headroom();
     let bucket = TimeBucket::now(600)?;
     let alice = SigningKey::from_bytes(&[21u8; 32]);
     let policy = QuorumPolicy::new(
