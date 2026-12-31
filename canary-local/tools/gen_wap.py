@@ -577,7 +577,7 @@ NVS_NS = grab(SETUP_WIZARD_H, r'prefs\.begin\("([a-z]+)"', "NVS namespace")
 NVS_KEY = grab(SETUP_WIZARD_H, r'getBool\("([a-z_]+)"', "NVS setup key")
 # The AP grace is the fleet's: the .ino defines it FROM onboarding_fsm.h's
 # Timing (the staged copy beside the sketch is what it compiles;
-# firmware/scripts/check_onboarding_sync.sh holds it to firmware/common), so
+# firmware/scripts/sketch_copies.py holds it to firmware/common), so
 # the number is read from that header, never typed here.
 ONBOARDING_FSM_H = FW / "onboarding_fsm.h"
 must(INO, "AP_DROP_GRACE_MS = canary::net::onboard::Timing{}.ap_hold_after_join_ms;",

@@ -162,7 +162,7 @@ in `build_config.h`; 0 in DEV and MINIMAL) a fresh WAP opens the open
 **Improv Wi-Fi** door on the pairing channel's NimBLE server (`ble_improv.h`;
 the bytes and the rules are `improv_core.h`, a staged byte-identical copy of
 `firmware/common/network/improv_core.h` held by
-`firmware/scripts/check_improv_sync.sh`). Opera's beacon stays the primary
+`firmware/scripts/sketch_copies.py`). Opera's beacon stays the primary
 advert; while the door is open it carries `FLEET_BEACON_FLAG_SETUP_OPEN` and
 the name `WAP-AB12` (the last four hex of its key fingerprint — the same
 four as its `SCV-XXXX` name, not its setup network's suffix, which is

@@ -32,7 +32,7 @@ watch *product*.
 
 | Part | What's on it | What we do with it |
 |---|---|---|
-| MCU | ESP32-S3R8, dual LX7 @ 240 MHz, 8 MB PSRAM, 32 MB flash | plenty; the OTA A/B story from [`canary-ota`](../../firmware/projects/canary-ota) fits with room to spare |
+| MCU | ESP32-S3R8, dual LX7 @ 240 MHz, 8 MB PSRAM, 32 MB flash | plenty; the OTA A/B story from [the shared engine](../firmware_ota.md) fits with room to spare |
 | Display | 2.06" AMOLED **410 × 502**, QSPI, CO5300 driver | the whole UI. AMOLED = true black, so a mostly-black kid face costs almost nothing |
 | Touch | **FT3168** @ 0x38 — the store page says CST9220, every vendor sketch drives an FT3168 ([resolved](#hardware-notes-settled-at-registration)) | taps, holds, one-finger doodle |
 | IMU | QMI8658 6-axis | step duel, wake-on-raise, knock-by-wrist-tap |

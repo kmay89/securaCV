@@ -24,7 +24,7 @@
 #include <esp_now.h>
 #endif
 #include "log_level.h"
-#include "mesh_wire.h"          // spec §4.5 wire registry: version + type bytes (staged; check_mesh_sync.sh)
+#include "mesh_wire.h"          // spec §4.5 wire registry: version + type bytes (staged; sketch_copies.py)
 #include "mesh_beacon.h"        // BEACON_EVENT wire format (PR canary-wap parity)
 #include "mesh_channel_hop.h"   // CHANNEL_LOCK wire format + HopTracker (PR 4b)
 #include "mesh_hub_election.h"  // HUB_ELECTION wire format + HubMonitor (PR 4c)

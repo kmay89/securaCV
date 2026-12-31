@@ -168,7 +168,7 @@ to the sketch's other files) in memory and requires the check to fail on
 every one. A mutation whose anchor moved fails the run.
 
 Run locally:  python3 firmware/scripts/check_wap_event_egress.py   (repo root)
-CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_sync.sh
+CI:           firmware.yml "CSI Sketch Copy Sync", via check_csi_rules.sh
 """
 
 from __future__ import annotations

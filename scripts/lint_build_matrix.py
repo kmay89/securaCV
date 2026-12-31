@@ -94,9 +94,9 @@ EVIDENCE = {
                             "Serial1.begin(GPS_BAUD"),
     # The OTA engine's boot self-test: one required wifi probe, then confirm
     # or roll back the image (ota_boot_validate).
-    ("canary-vision", "selftest"): ("firmware/projects/canary-vision/src/net/ota_mgr.cpp",
+    ("canary-vision", "selftest"): ("firmware/common/node/ota_mgr.cpp",
                                     "securacv_ota_boot_self_test();"),
-    ("canary-sense", "selftest"): ("firmware/projects/canary-sense/src/net/ota_mgr.cpp",
+    ("canary-sense", "selftest"): ("firmware/common/node/ota_mgr.cpp",
                                    "securacv_ota_boot_self_test();"),
     # The canary-display-watch lane builds src/ (src_dir = src).
     ("canary-display", "selftest"): ("firmware/projects/canary-display/src/net/ota_mgr.cpp",

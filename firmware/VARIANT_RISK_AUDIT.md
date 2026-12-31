@@ -1,6 +1,6 @@
-# Firmware Variant Audit (Canary Family)
+# Variant risk audit (Canary family)
 
-**Last updated:** 2026-09-23 (canary-sentinel row: Phase 1a network/witness path compile-gated in CI, unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota to reflect the 2026-06 engine promotion to `firmware/common/ota/`). Previous: 2026-08-20 (refreshed canary-vision + canary-sense onboarding readiness: both now raise the shared setup portal from `firmware/common/network/setup_portal` when unprovisioned or recovery-stuck, alongside flasher NVS credential seeding)
+**Last updated:** 2026-12-31 (canary-ota removed). Previous: 2026-09-23 (canary-sentinel row: Phase 1a network/witness path compile-gated in CI, unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota to reflect the 2026-06 engine promotion to `firmware/common/ota/`). Previous: 2026-08-20 (refreshed canary-vision + canary-sense onboarding readiness: both now raise the shared setup portal from `firmware/common/network/setup_portal` when unprovisioned or recovery-stuck, alongside flasher NVS credential seeding)
 **Original audit date:** 2026-03-07
 **Scope:** per-variant risk analysis. For lifecycle labels see [VARIANT_POLICY.md](VARIANT_POLICY.md). For per-feature parity see [FEATURES.md](FEATURES.md).
 
@@ -17,7 +17,6 @@ Purpose: identify which firmware path is currently most active and most user-fri
 - **SPECIALIZED tracks (not primary WAP UX path):**
   - [`firmware/projects/canary-vision`](./projects/canary-vision) (ESP32-C3 + Vision AI, MQTT-focused)
   - [`firmware/projects/canary-sense`](./projects/canary-sense) (XIAO ESP32-C6 + MR60BHA2 radar, MQTT-focused)
-  - [`firmware/projects/canary-ota`](./projects/canary-ota) (OTA A/B subsystem)
 
 ---
 
@@ -30,7 +29,6 @@ Purpose: identify which firmware path is currently most active and most user-fri
 | `firmware/projects/_archive/canary-wap-snapshot` _(removed 2026-05-29)_ | REMOVED | Frozen reference of WAP sketch | Archived 2026-02-20, deleted 2026-05-29 | n/a | n/a | **Removed** (history in git) |
 | `firmware/projects/canary-vision` | SPECIALIZED | Vision events + MQTT/HA integration | 2026-07: S3-tree robustness parity (supervised WiFi STA, heap degradation, HA diagnostics) + mDNS fleet advert + HA identify button | Low (no primary local onboarding UI focus) | Medium/High (flasher NVS seeding + the shared setup portal — `SecuraCV-XXXX` SoftAP + captive join wizard when unprovisioned or a saved join keeps failing fixably; no full local dashboard) | Low/Medium (actively tracked to the S3 tree) |
 | `firmware/projects/canary-sense` | SPECIALIZED | 60GHz mmWave radar presence witness (MR60BHA2 / XIAO ESP32-C6): signed witness chain + MQTT/HA integration | New 2026-07 (Phase 2: full net/witness/OTA stack + mDNS fleet advert; compile/CI-verified, bench validation pending) | Low (no local onboarding UI by design) | Medium/High (HA discovery + identify button; flasher NVS seeding + the shared setup portal for the no-credentials and recovery cases — sensing continues under it) | Medium until bench-validated |
-| `firmware/projects/canary-ota` | SPECIALIZED | Standalone ESP-IDF OTA test/demo harness (the engine it pioneered was promoted to `firmware/common/ota/` in 2026-06, which the ACTIVE variants consume) | Engine promotion 2026-06; harness built by no CI workflow since | N/A (not a WAP UX product) | N/A | Medium (outside CI; engine successor is CI-covered) |
 | `firmware/projects/canary-display` | SPECIALIZED | Fleet status displays (watch puck + 4.3" dash): MQTT subscribe, TOFU + Ed25519 chain verify, glance UI | Active — 2.4.x releases through 2026-08 (watch, dash, nightstand, touch169, AMOLED flavors; CI-verified, AMOLED first light bench-verified 2026-08-23) | **High** (the product IS an on-device UI) | Medium/High (SoftAP + captive-portal first boot, join QR on the glass — `src/net/provision.cpp`; compiled secrets remain an option for kiosk builds) | Medium until every flavor is bench-validated |
 | `firmware/projects/canary-sentinel` | SPECIALIZED (Phase 1a) | Doorway/window multi-sensor fusion guardian: five presets composing the host-tested `common/fusion` brain | Fusion core host-tested in CI; Phase 1a network/witness path compile-gated in CI (`door` + `lite` in `flavors.json`, `unreleased`); onboard-radio channels (Phase 1b) not built; hardware bench pending | Low (headless: USB console + HA entities from MQTT discovery) | Medium (canary-sense's shared setup portal + NVS provisioning — not yet run on hardware) | Low (compile-gated in CI; its net stack is pinned to canary-sense's by `check_sentinel_net_sync.sh`) — Medium until the bench checklist is green |
 | `firmware/projects/canary-companion` | SPECIALIZED (Phase 0) | Night Watch (truly-dark AMOLED bedside clock) + Pocket Canary (virtual pet) on the AMOLED-2.06 wrist board | Pure cores host-tested in CI; no PlatformIO env or runtime yet | N/A (no runtime yet) | N/A | Low (honestly labeled Phase 0) |
@@ -78,11 +76,10 @@ Why:
 Conclusion:
 - **Removed; history in git.** No further maintenance applies. The WAP UX it captured lives on in the COMPATIBILITY tree (`firmware/projects/canary-wap/`).
 
-### 4) `canary-vision` and `canary-ota` remain SPECIALIZED
+### 4) `canary-vision` remains SPECIALIZED
 
 Why:
 - `canary-vision` is optimized for external inference/event flows and MQTT/HA usage, not local AP onboarding UX. (Since 2026-08 it does carry the shared setup portal for provisioning and recovery — that is a safety net, not a product UI.)
-- `canary-ota` is an OTA subsystem project and should not be conflated with WAP product UX ownership.
 
 Conclusion:
 - Keep as specialized tracks with explicit scope boundaries.
@@ -107,6 +104,7 @@ Conclusion:
 - **Primary product track:** `firmware/canary` (ACTIVE)
 - **Secondary/compatibility track:** `firmware/projects/canary-wap` (COMPATIBILITY)
 - **Removed:** `firmware/projects/_archive/canary-wap-snapshot` (archived 2026-02-20, deleted 2026-05-29 — history in git)
-- **Specialized companion tracks:** `firmware/projects/canary-vision`, `firmware/projects/canary-ota` (SPECIALIZED)
+- **Specialized companion tracks:** `firmware/projects/canary-vision` (SPECIALIZED)
+- **Removed:** `firmware/projects/canary-ota` (deleted 2026-12-31 — history in git)
 
 This structure minimizes rot while keeping Arduino-first accessibility and preserving specialized integration projects. Lifecycle transitions are now governed by [VARIANT_POLICY.md](VARIANT_POLICY.md); feature parity is tracked in [FEATURES.md](FEATURES.md).

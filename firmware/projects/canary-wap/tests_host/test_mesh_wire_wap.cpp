@@ -2,7 +2,7 @@
 // (mesh_wire.h, spec §4.5 — v0.4, awaiting crypto review, not bench-verified).
 //
 // The registry is the PlatformIO tree's header, staged byte-identical into
-// the sketch (firmware/scripts/check_mesh_sync.sh); its own suite
+// the sketch (firmware/scripts/sketch_copies.py); its own suite
 // (firmware/canary/lib/securacv_mesh/test_mesh_wire.cpp) runs here against
 // the staged copy (the Makefile's test_mesh_wire_staged). This file pins what
 // the sketch does with it, by reading the real mesh_network.h and

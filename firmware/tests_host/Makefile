@@ -113,7 +113,7 @@ CHAINST_BIN = $(BUILD_DIR)/test_chain_state
 # Canonical witness-store pure logic (common/witness/witness_store.h):
 # the /WITNESS/records.jsonl byte-exact line format + SD-wins boot
 # reconciliation, consumed by the PIO canary tree directly and by the
-# canary-wap sketch via a byte-identical staged copy (check_csi_sync.sh).
+# canary-wap sketch via a byte-identical staged copy (sketch_copies.py).
 # Reuses the canary-wap host suite, compiled here against the CANONICAL
 # header so the suite exercises the copy the PIO canary actually builds.
 WITSTORE_HDR  = ../common/witness/witness_store.h
@@ -219,7 +219,7 @@ WIFIJOIN_BIN = $(BUILD_DIR)/test_wifi_join_policy
 # passed in): handle_boot_button(), called from loop() every pass, sweeps
 # g_prov_gate as its first statement.
 # Consumed by the canary tree's securacv_network + main.cpp; the canary-wap
-# sketch stages the header byte-identical (check_improv_sync.sh) and its
+# sketch stages the header byte-identical (sketch_copies.py) and its
 # gate is this header's State.
 PROVGATE_HDR = ../common/network/provisioning_gate.h
 PROVGATE_MAIN = ../canary/src/main.cpp
@@ -298,7 +298,7 @@ CLAIM_BIN = $(BUILD_DIR)/test_claim_ticket
 # it), the 49.7-day wrap of millis(), a count that saturates instead of
 # wrapping, a window read with nobody asking first, the overflow's bound, and
 # grant()'s order (no credential records nothing, a held source is never
-# compared). The canary-wap sketch stages the header (check_improv_sync.sh).
+# compared). The canary-wap sketch stages the header (sketch_copies.py).
 AUTHBACKOFF_HDR = ../common/network/auth_backoff.h
 AUTHBACKOFF_BIN = $(BUILD_DIR)/test_auth_backoff
 
@@ -333,7 +333,7 @@ TLSPOL_BIN = $(BUILD_DIR)/test_tls_policy
 # 8+ character passphrase; PMF capable in every row and required in none; a
 # driver refusal reported as WPA2; the scan/auth label table. Consumed by the
 # canary tree's securacv_network and, as a byte-identical staged copy
-# (check_ap_security_sync.sh), by the canary-wap sketch.
+# (sketch_copies.py), by the canary-wap sketch.
 APSEC_HDR = ../common/network/ap_security_policy.h
 APSEC_BIN = $(BUILD_DIR)/test_ap_security_policy
 
@@ -1284,7 +1284,7 @@ STORY_BIN  = $(BUILD_DIR)/test_story
 # canary/include/health_log.h bridge answers csi_hal.cpp's __has_include
 # probe, v[25] (dropped-frame estimate) is filled, and the silence watchdog
 # fires on the csi::process() path. Host-only — the device build is
-# firmware.yml's PlatformIO leg; check_csi_sync.sh is the shape gate.
+# firmware.yml's PlatformIO leg; check_csi_rules.sh is the shape gate.
 CSIHAL_DIR  = ../common/csi/src
 CSIHAL_ADP  = ../canary/lib/securacv_csi/src
 CSIHAL_SRC  = $(CSIHAL_ADP)/securacv_csi.cpp \

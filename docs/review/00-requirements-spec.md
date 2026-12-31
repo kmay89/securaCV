@@ -316,8 +316,8 @@ Source of truth: `spec/invariants.md`. A re-implementation that violates any inv
   hex), web UI + companion PWA, airtime governor, anomaly baseline, power policy, QR provisioning,
   Ed25519-signed witness records. The Arduino sketch (`canary_wap.ino`, ~7.8K lines) is the single
   source of truth; the former `src/` HAL scaffold is archived (did not link).
-- **REQ-FW-012 (Implemented):** **canary-ota** (`firmware/projects/canary-ota/`): A/B OTA update
-  path with factory recovery slot.
+- **REQ-FW-012 (Implemented):** signed A/B OTA updates, in the shared engine
+  `firmware/common/ota/`. (The `canary-ota` harness first cited here was removed 2026-12-31.)
 
 #### E.3 Firmware crypto/contract parity
 - **REQ-FW-020 (Implemented):** Firmware emits the **same** coarse, non-identifying event/tamper

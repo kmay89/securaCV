@@ -299,12 +299,10 @@ Mirroring the honesty of the vault RFC's §5.5
   `max(running, nvs_floor)`, host-tested in `test_ota_logic.cpp`). The **A/B
   rollback engine** (`securacv_ota_boot_self_test` →
   `esp_ota_mark_app_invalid_rollback_and_reboot`, with the `verifyRollbackLater`
-  override keeping images `PENDING_VERIFY` until confirmed) is written and active
-  in the `canary-ota` ESP-IDF project — but its `verifyRollbackLater` override is
-  `#if`-guarded on `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, which today is set only
-  in `canary-ota`'s `sdkconfig`; in the shipping Arduino/Canary builds the core
-  auto-confirms the image, so **enabling that config in the shipping builds is
-  itself Phase 1 work.** The third piece — a **crash-loop → safe-mode** net for a
+  override keeping images `PENDING_VERIFY` until confirmed) is written and
+  compiled into the shipping builds: both pinned cores' precompiled bootloaders
+  set `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` (the 2026-09-29 re-check below).
+  What is left is the bench pass. The third piece — a **crash-loop → safe-mode** net for a
   *confirmed* image that can no longer come up (no A/B image to revert to) —
   starts with the pure decision layer `firmware/common/health/boot_policy.h`
   (host-tested in `tests_host/test_boot_policy.cpp`), mirroring the
@@ -385,7 +383,7 @@ choosing the alternative knowingly, per §5.1–5.2.
 **Build order that follows from these decisions** (§7): **Phase 1** — Tier 1
 (anti-rollback + boot safe-mode, pure software, no eFuse) — is underway; the
 anti-rollback floor ships and the A/B rollback engine is written (live in
-`canary-ota`, and in the shipping builds too: both pinned cores' precompiled
+the shipping builds: both pinned cores' precompiled
 bootloaders set `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, the §7 re-check of
 2026-09-29), and the crash-loop/safe-mode decision layer (`boot_policy.h`) is
 host-tested and wired into the PlatformIO `canary` — leaving the bench pass of

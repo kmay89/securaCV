@@ -5,7 +5,7 @@ name: Detect Eval
 on:
   push:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - 'src/**'
       - 'tests/**'
       - 'eval/**'
@@ -16,15 +16,7 @@ on:
       - '.github/workflows/detect-eval.yml'
   pull_request:
     branches: [ "main" ]
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'eval/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.cargo/**'
-      - '.github/scripts/require_tests_ran.py'
-      - '.github/workflows/detect-eval.yml'
+    paths: *paths
 
 env:
   CARGO_TERM_COLOR: always

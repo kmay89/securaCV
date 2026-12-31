@@ -8,9 +8,9 @@ it needs one (`projects/canary-wap/`, `projects/canary-display/`).
 
 - `canary/` (PlatformIO) and `common/` are canonical. The canary-wap Arduino
   sketch carries byte-identical staged copies of `common/` code so a zip
-  download compiles; `scripts/check_*_sync.sh` (eighteen of them) fail CI when
-  a copy drifts. Edit the source under `common/`, then re-stage the copy the
-  check names. Never edit a copy alone.
+  download compiles. `scripts/sketch_copies.py` is the one list of them: edit the
+  source, run it with `--write`, and never edit a copy alone. It names the few
+  adapted files, which `check_ble_scan_sync.sh` and `check_audio_sync.sh` hold.
 - The canary-display Arduino sketch (`projects/canary-display/arduino/`) is
   generated from its PlatformIO tree by that project's `setup.sh regen`;
   never edit it. The canary-wap sketch is the opposite: it **is** the source

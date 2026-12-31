@@ -7,14 +7,12 @@ name: Backoffice image
 # On a PR the image is built (the Dockerfile is validated) and not pushed.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "backoffice/**"
       - ".github/workflows/backoffice-image.yml"
   push:
     branches: [main]
-    paths:
-      - "backoffice/**"
-      - ".github/workflows/backoffice-image.yml"
+    paths: *paths
 
 # contents: read at the top; packages: write on the one job, which pushes
 # only off a pull request (`push:` below).

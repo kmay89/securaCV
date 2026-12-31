@@ -28,7 +28,6 @@ every copy; now it is structural.
 |---|---|---|---|
 | `platform_s3c3` | `espressif32@6.9.0` | `common_esp32s3` / `common_esp32c3` in `common.ini`, so every env that extends them: canary-vision (all envs), canary-display's core-2 SPI panels (`watch`, `watch-modes`, `watch-debug`, `nightstand-s3`, `touch169`, `amoled241`) and `nightlight-c3`, `canary-sentinel-lite`; `firmware/canary` `[env]` default: `dev`, `release`, `dev_ha`, `release_ha`, `minimal`, `usb-onboard`, `esp32cam`, `esp32-wroom`, `freenove-s3`; `provisioning/platformio_secure.ini` (`secure`, `secure_ha`), which `firmware/canary/platformio.ini` includes through `extra_configs` | Official platform, **exact** pin: arduino-esp32 core 2.0.17 / ESP-IDF 4.4.7, the bench-validated release path that `projects/canary-display/arduino/PARITY.md` and the two `core_compat.h` name by number. End of life upstream, and its WebServer users link a patched copy ([below](#the-core-2-line-is-end-of-life)). The canary tree and the secure envs joined on 2026-09-22 (the decision below); until then they floated on `^7.0.0` (the same 2.0.17 core) and `^6.5.0` (the newest 6.x at build time: `6.9.0` or later, never recorded). |
 | `platform_core3` | pioarduino release `55.03.311` (`platform-espressif32.zip`) | every ESP32-C6 env (canary-sense, canary-sentinel `door`/`window`/`hallway`/`demo-head`, canary-display `nightstand-c6`); canary-wap (all envs); canary-display's dash family incl. `dash7` / `nightstand7`; canary `[env:full]` | The only PlatformIO platform that packages arduino-esp32 3.x (3.3.11 / ESP-IDF 5.5.5). The official platform has no C6 support for `framework = arduino`; canary-wap calls IDF5-only APIs unconditionally; canary-wap and `[env:full]` link NimBLE-Arduino 2.x, which needs core 3; the dash family needs GFX 1.6.x's RGB bounce buffers, which need core 3. Moved from `55.03.38-1` (3.3.8 / ESP-IDF 5.5.4) on 2026-11-16 for GHSA-g764-gwc3-75m5 (an out-of-bounds read in ESP-IDF 5.5.4's lwIP DHCP-server option parser, reached by every core-3 product that runs a SoftAP; fixed in ESP-IDF 5.5.5). Not `55.03.312` (3.3.12): its platform.json requires PlatformIO Core >= 6.2.0, and this tree pins 6.1.19 (`check_route_security.py`'s reader with it), so moving to it is a PlatformIO bump first. Nothing built on the new pin has been on a bench yet. |
-| `platform_ota_idf` | `espressif32@6.5.0` | `projects/canary-ota` (`dev`, `production`, `test`) | `framework = espidf`, not arduino: this pin selects an ESP-IDF release, and the project's `sdkconfig` is written against it. Exact pin, left where it was on 2026-09-22 (below). |
 
 The env lists are what `pio project config --json-output` reports per project
 on the tree this file was written against; `flavors.json` is the truth for
@@ -130,14 +129,9 @@ given — and it is what the tree says now:
   and no workflow builds these envs (below).
   `[platform_canary]` and `[platform_secure]` are gone: the lint refuses a
   dead section and a duplicate literal, so merging pins means deleting
-  sections. Three remain, and the SBOM no longer carries a floating
+  sections. Two remain, and the SBOM no longer carries a floating
   `platform` component (`scripts/gen_firmware_sbom.py` dropped the `^7.0.0`
   fact with it).
-- **`platform_ota_idf` stays at `6.5.0` exact.** `framework = espidf` makes
-  that pin an ESP-IDF release, and the project's `sdkconfig` was written
-  against it; bumping it is its own bench pass, not this decision. Whether
-  6.5.0 is still the intended IDF release is a separate call, recorded here
-  when someone makes it.
 
 What moves and what does not: the canary tree's Arduino core is unchanged
 (2.0.17); the tool packages `6.9.0` bundles differ from the ones a 7.x

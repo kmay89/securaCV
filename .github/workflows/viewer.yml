@@ -6,7 +6,7 @@ name: Evidence Viewer
 on:
   push:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - 'viewer/**'
       - 'canary-vision/**'
       - 'custom_components/securacv/www/**'
@@ -44,42 +44,7 @@ on:
       - '.github/workflows/viewer.yml'
   pull_request:
     branches: [ "main" ]
-    paths:
-      - 'viewer/**'
-      - 'canary-vision/**'
-      - 'custom_components/securacv/www/**'
-      - 'firmware/projects/canary-wap/arduino/canary_wap/**'
-      # build.mjs bakes these fixtures into the committed single-file viewer,
-      # so a fixture-only edit must also trip the drift gate.
-      - 'tests/fixtures/envelope/**'
-      - 'tests/fixtures/export_bundle/**'
-      # The timeline parity fixture is asserted by the JS tests here and by
-      # the Swift tests on the Apple runners — an edit to it alone must still
-      # be checked, or the two implementations can drift through the fixture.
-      - 'viewer/fixtures/timeline/**'
-      # recovery_kit.test.js holds the iPhone's "No recovery kit?" advice
-      # (PairView) to the WAP's dashboard, and its "Open its page" link to
-      # the address DeviceAPI builds, so an edit to either alone runs it.
-      - 'ios/Sources/SecuraCV/Views/PairView.swift'
-      - 'ios/Sources/SecuraCV/Transport/DeviceAPI.swift'
-      # the viewer job's suites read the witness dictionary (timeline_core,
-      # the HA timeline card and gen_timeline_parity.mjs) and run the
-      # break-glass console's test against its page, so an edit to any of
-      # them alone runs the job (the recorded-reads gate below found them)
-      - 'spec/witness_dictionary.json'
-      - 'src/break_glass/breakglass.html'
-      - 'src/break_glass/breakglass.test.js'
-      # the HA timeline card's test holds its SUMMARY_METADATA to sensor.py's
-      # _SUMMARY_TYPES and to the Last event states strings.json names (and
-      # translations/en.json, its copy), so an edit to any of them alone runs it
-      - 'custom_components/securacv/sensor.py'
-      - 'custom_components/securacv/strings.json'
-      - 'custom_components/securacv/translations/en.json'
-      # the recorded-reads gate on viewer and selftest-ui: its recorder and
-      # its checker
-      - 'scripts/path_filter_reads/**'
-      - 'scripts/check_path_filter_reads.py'
-      - '.github/workflows/viewer.yml'
+    paths: *paths
 
 permissions:
   contents: read

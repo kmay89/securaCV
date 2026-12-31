@@ -1,8 +1,8 @@
 # Firmware Variant Policy
 
-**Last updated:** 2026-09-23 (canary-sentinel row: Phase 1a, compile-gated and unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota after the engine's promotion to `common/ota`)
+**Last updated:** 2026-12-31 (canary-ota removed). Previous: 2026-09-23 (canary-sentinel row: Phase 1a, compile-gated and unreleased). 2026-08-21 (added canary-sentinel / canary-companion / canary-fence-guard rows; reworded canary-ota after the engine's promotion to `common/ota`)
 **Owner:** firmware maintainers
-**Companion docs:** [ARCHITECTURE.md](ARCHITECTURE.md), [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md), [FEATURES.md](FEATURES.md)
+**Companion docs:** [ARCHITECTURE.md](ARCHITECTURE.md), [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md), [FEATURES.md](FEATURES.md)
 
 This document defines the **lifecycle**, **ownership**, and **maintenance cadence** for each firmware variant under `firmware/`. It exists so contributors and reviewers know, at a glance, which tree is the source of truth for a given change.
 
@@ -35,7 +35,6 @@ Every firmware variant is labeled with exactly one of the following statuses:
 | [`firmware/projects/canary-sentinel/`](./projects/canary-sentinel) | **SPECIALIZED** | XIAO ESP32-C6 (Standard/Heavy tiers) / XIAO ESP32-C3 (Lite) | Doorway/window multi-sensor fusion guardian (five presets on the host-tested `common/fusion` brain). **Phase 1a: fusion core host-tested in CI; the network/witness path (canary-sense's stack, pinned by `check_sentinel_net_sync.sh`, plus the signed `sentinel` canonical) compile-gated in CI — `door` + `lite` envs in `flavors.json`, marked `unreleased`; onboard-radio channels (Phase 1b) not built; hardware bench pending** | This tree (scope: sensor fusion presets) |
 | [`firmware/projects/canary-companion/`](./projects/canary-companion) | **SPECIALIZED** | Waveshare ESP32-S3-Touch-AMOLED-2.06 (`waveshare-esp32s3-amoled206`) | The Night Watch (truly-dark AMOLED bedside clock) + the Pocket Canary (virtual pet). **Phase 0: pure cores host-tested in CI, no build env or runtime yet** | This tree (scope: Night Watch + Pocket Canary UI) |
 | [`firmware/projects/canary-fence-guard/`](./projects/canary-fence-guard) | **CONCEPT** | XIAO ESP32-S3 + Wio-SX1262 (proposed) | Perimeter fence witness over Meshtastic/LoRa — research staged, firmware pending; `src/main_stub.cpp` `#error`s on purpose, nothing builds or ships | This tree (scope: fence sensing over LoRa), if requested |
-| [`firmware/projects/canary-ota/`](./projects/canary-ota) | **SPECIALIZED** | ESP32 family | Standalone ESP-IDF OTA test/demo harness. The OTA engine itself was promoted to [`firmware/common/ota/`](./common/ota), which every released firmware tree consumes (canary, canary-wap, canary-vision, canary-sense and every released canary-display flavor; canary-sentinel links it too, compile-gated and unreleased); this tree is the harness that exercises it, and is built by no CI workflow | Engine: `common/ota` (CI-covered). Harness: this tree |
 | [`firmware/common/`](./common) | shared | all | Board-agnostic module headers and implementations | ACTIVE tree changes drive this |
 | [`firmware/boards/`](./boards) | shared | all | Pin maps + capability flags per board | Added alongside new board bring-up |
 | [`firmware/configs/`](./configs) | shared | all | Product composition (feature flags, build profiles) | Updated with ACTIVE tree |
@@ -89,7 +88,7 @@ Variants move between labels via explicit, reviewed transitions. No label change
 1. **Promoting to ACTIVE** requires retiring or re-labeling the current ACTIVE tree in the same change.
 2. **Demoting ACTIVE → COMPATIBILITY** requires:
    - A replacement ACTIVE tree already present and passing CI
-   - An explicit row update in this file and in [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md)
+   - An explicit row update in this file and in [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md)
 3. **Demoting to ARCHIVED** requires:
    - Moving the tree under `firmware/projects/_archive/`
    - Adding a build-time `#error` guarded by a `SECURACV_ALLOW_ARCHIVED_BUILD` override macro
@@ -122,7 +121,7 @@ When reviewing a firmware PR, confirm:
 - [ ] The PR touches the ACTIVE tree for new features (or a SPECIALIZED tree within scope).
 - [ ] Any COMPATIBILITY-tree change is either a security fix or an explicitly scoped backport.
 - [ ] No files under `firmware/projects/_archive/**` are touched unless the PR is labeled `[archive-edit]` and the change is a forward-graduation.
-- [ ] [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md) and [FEATURES.md](FEATURES.md) are updated if feature parity shifts.
+- [ ] [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md) and [FEATURES.md](FEATURES.md) are updated if feature parity shifts.
 - [ ] Label changes (ACTIVE/COMPATIBILITY/SPECIALIZED/ARCHIVED) are reflected in this file in the same PR.
 
 ---
@@ -132,7 +131,7 @@ When reviewing a firmware PR, confirm:
 - [ARCHITECTURE.md](ARCHITECTURE.md) — module composition rules (the "what can import what" contract)
 - [HARDWARE.md](HARDWARE.md) — board support tiers (verified/community/compile-tested) — the *hardware* axis, orthogonal to the variant (code-lane) axis here
 - [PORTING.md](PORTING.md) — new-board bring-up guide and submission checklist
-- [FIRMWARE_VARIANT_AUDIT.md](FIRMWARE_VARIANT_AUDIT.md) — per-variant risk analysis
+- [VARIANT_RISK_AUDIT.md](VARIANT_RISK_AUDIT.md) — per-variant risk analysis
 - [FEATURES.md](FEATURES.md) — feature-parity matrix across variants
 - [canary/CONSOLIDATION.md](canary/CONSOLIDATION.md) — roadmap for collapsing the Arduino COMPATIBILITY tree into the ACTIVE canary PIO tree
 - [scripts/regression_check.sh](./scripts/regression_check.sh) — automated regression gate

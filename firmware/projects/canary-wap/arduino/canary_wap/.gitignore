@@ -5,14 +5,10 @@
 #                       no longer copies them (the sketch includes none of
 #                       them). Still ignored so a leftover copy stays out of git.
 #
-# The CSI library files (csi_*, core_*, anomaly_baseline.*, meta_daily_summary.*)
-# are NOT gitignored — they are committed copies of firmware/common/csi/src/
-# so a fresh GitHub zip download builds without running setup.sh. The
-# scripts/check_csi_sync.sh CI guard keeps the two copies identical.
-#
-# The boot banner files (boot_banner.h, boot_banner.cpp) follow the same
-# pattern: committed copies of firmware/common/boot/ kept in sync by the
-# scripts/check_boot_sync.sh CI guard. Not gitignored.
+# The shared files copied from firmware/common/ and firmware/canary/lib/ are
+# NOT gitignored: they are committed, so a fresh GitHub zip download builds
+# without running setup.sh. firmware/scripts/sketch_copies.py lists them,
+# checks them in CI and re-stages them (--write).
 pins.h
 camera.h
 config.h

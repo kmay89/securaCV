@@ -610,7 +610,11 @@ upstream fix lets the ignore go.
   `ecdsa` 0.17.0 was under `p256`, which the advisory does not name.
 - **No ignore entry.** A fixed release was reachable in every lockfile.
 
-### Group 11 — `zbus` (RUSTSEC-2026-0724, Medium) — FIXED by a bump where it is built; the Flasher's unbuilt 4.4.0 NOT COMPILED, IGNORED for that copy only
+### Group 11 — `zbus` (RUSTSEC-2026-0724, Medium) — FIXED; the ignore entry for the Flasher's unbuilt 4.4.0 was dropped with that copy (Group 12)
+
+> Updated 2026-12-30: the Flasher's lockfile no longer holds `zbus` 4.4.0, so
+> the ignore entry and the two checks described below are gone. The rest is
+> the record of what was decided on 2026-12-28.
 
 - **What the audit said.** RUSTSEC-2026-0724, dated 2026-12-26, against
   `zbus`: "A message with an unknown header field can cut a program off from
@@ -670,6 +674,29 @@ upstream fix lets the ignore go.
 - **The released apps are not fixed by this.** A lockfile bump reaches
   people only in a build. The newest Flasher and Lab releases (0.12.8 and
   0.4.4) are from 2026-11-17, before the advisory and its fix.
+
+### Group 12 — `zbus` and `zvariant` (RUSTSEC-2026-0740, RUSTSEC-2026-0741, Medium) — FIXED in both desktop apps
+
+- **What the audit said.** Two advisories dated 2026-12-29, both 5.5
+  (medium): `zbus`, "One message can cut a program off from D-Bus or use up
+  its memory" (patched in `^5.19.2` and `>=6.10.0`), and `zvariant`,
+  "Untrusted data can use up memory or cause a panic" (patched in
+  `>=5.15.2`).
+- **Fix: `zbus` and `zbus_macros` 5.19.2, `zvariant` 5.15.2,
+  `zvariant_utils` 4.2.1**, in both desktop apps' lockfiles. Only those four
+  entries and the edges that name them changed, and each lockfile passes
+  `cargo metadata --locked`. Released apps carry it from their next release.
+- **The Flasher's unbuilt `zbus` 4.4.0 and `zvariant` 4.2.0 are gone.** No
+  target compiled them and neither has a fixed 4.x release. They were in
+  the lockfile because `keyring` 3's `crypto-rust` feature names its async
+  backend. On Linux the Flasher now calls `dbus-secret-service`, the crate
+  `keyring` 3 itself uses there, with its own `crypto-rust` feature, so the
+  session that carries a secret over the bus is still encrypted. macOS and
+  Windows still use `keyring`. Entries keep the attributes `keyring` 3 gave
+  them, so saved passwords and tokens are found (checked in both directions
+  against `keyring` 3.6.3 and a real GNOME Keyring, 2026-12-30), and
+  `desktop-hub-core.yml` runs a save, replace, read and delete against one.
+- **No ignore entry.** The one Group 11 added is dropped too.
 
 ## Non-goals
 

@@ -33,7 +33,7 @@
 
 #include "auth_logic.h"
 #include "auth_backoff.h"   // the per-address lockout table (staged from
-                            // firmware/common/network; check_improv_sync.sh)
+                            // firmware/common/network; sketch_copies.py)
 
 // Optional bridge supplied by csi_integration.cpp. A valid HttpOnly
 // cv_session cookie is an API credential for browser UI calls, so users

@@ -97,8 +97,8 @@ Who advertises what:
 | variant | advertises | browses | HTTP API |
 |---------|-----------|---------|----------|
 | canary-wap | full schema (3 announce sites) | yes — relays the fleet via `/api/fleet/scan` and `/api/v1/peers`, now including `dt`/`role` | yes |
-| canary-vision | full schema (`src/net/mdns_mgr.cpp`) | no | no |
-| canary-sense | full schema (`src/net/mdns_mgr.cpp`) | no | no |
+| canary-vision | full schema (`common/node/mdns_mgr.cpp`) | no | no |
+| canary-sense | full schema (`common/node/mdns_mgr.cpp`) | no | no |
 | canary-display | full schema (was `role`/`dt` only) | broker referral only | no |
 
 The WAP-as-relay matters: the companion app is HTTP-only, but any paired

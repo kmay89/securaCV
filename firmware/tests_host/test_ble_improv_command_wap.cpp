@@ -7,7 +7,7 @@
 // cut_functions.awk (the Makefile writes BLEIMPW_INC), so the file's NimBLE
 // half never compiles here. It runs over the sketch's staged improv_core.h
 // (byte-identical to firmware/common/network/improv_core.h,
-// check_improv_sync.sh) and its health_log.h, whose log_health()
+// sketch_copies.py) and its health_log.h, whose log_health()
 // declaration the stand-in below must match to link. The rest are
 // stand-ins: the mailbox the host-task write callback fills, publish_error()
 // / publish_state() (which record the byte each would notify),

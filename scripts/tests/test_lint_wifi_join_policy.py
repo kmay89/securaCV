@@ -384,8 +384,12 @@ class ShimsAndTheSharedCore(unittest.TestCase):
         self.assertTrue(any("no evidence it is gated" in p for p in found), found)
 
     def test_every_headless_board_is_a_shim_today(self):
+        shim = "firmware/common/node/wifi_mgr.cpp"
+        self.assertEqual(lint.SUPERVISOR_SHIMS, [shim])
         for proj in ("canary-sense", "canary-sentinel", "canary-vision"):
-            self.assertIn(f"firmware/projects/{proj}/src/net/wifi_mgr.cpp", lint.SUPERVISOR_SHIMS)
+            ini = (REPO / f"firmware/envs/platformio/{proj}.ini").read_text(encoding="utf-8")
+            self.assertIn("+<../../../common/node/wifi_mgr.cpp>", ini, proj)
+            self.assertFalse((REPO / f"firmware/projects/{proj}/src/net/wifi_mgr.cpp").exists(), proj)
         self.assertIn("firmware/common/network/wifi_supervisor.cpp", lint.SHARED_SUPERVISORS)
 
 

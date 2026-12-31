@@ -42,7 +42,7 @@
  *
  * This is the canonical engine at firmware/common/ota/. The canary-wap
  * Arduino sketch carries a committed copy (kept in sync by
- * firmware/scripts/check_ota_sync.sh) so GitHub zip downloads compile
+ * firmware/scripts/sketch_copies.py) so GitHub zip downloads compile
  * out of the box.
  *
  * @copyright MIT License

@@ -5,7 +5,7 @@
  *        the HTTP enrollment card.
  *
  * One module, two byte-identical committed copies — see the header for the
- * sync relationship and firmware/scripts/check_signature_sync.sh for the
+ * sync relationship and firmware/scripts/sketch_copies.py for the
  * guard. Edit firmware/common/identity/ (canonical) and copy into the
  * canary-wap sketch.
  *

@@ -18,13 +18,13 @@
 
 // NvsManager's per-task session count (pure, host-tested): a staged copy of
 // firmware/common/storage/nvs_session_depth.h, held byte-identical by
-// firmware/scripts/check_csi_sync.sh (setup.sh arduino re-stages it).
+// firmware/scripts/sketch_copies.py (setup.sh arduino re-stages it).
 #include "nvs_session_depth.h"
 
 // begin_read_only(): IDF's nvs_open() asked before Preferences::begin(), so a
 // namespace never created opens nothing and logs nothing (sweeps F125, F150,
 // F201; NvsSession's read-only open below, F220). A staged copy of
-// firmware/common/csi/src/csi_module_settings_nvs.h, held by check_csi_sync.sh.
+// firmware/common/csi/src/csi_module_settings_nvs.h, held by sketch_copies.py.
 #include "csi_module_settings_nvs.h"
 
 // ════════════════════════════════════════════════════════════════════════════

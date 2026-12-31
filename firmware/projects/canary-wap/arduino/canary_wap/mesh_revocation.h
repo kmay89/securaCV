@@ -13,7 +13,7 @@
  * This module is the list and nothing else — pure, no I/O, no globals —
  * shared by BOTH mesh trees: this file is canonical, and
  * firmware/projects/canary-wap/arduino/canary_wap/ carries byte-identical
- * copies (firmware/scripts/check_mesh_sync.sh fails on drift). Each tree
+ * copies (firmware/scripts/sketch_copies.py fails on drift). Each tree
  * decides where it records and where it refuses:
  *   • PlatformIO (mesh_session): records the peer this device removes AND
  *     the removed_fp of every verified REKEY_OFFER it hears — even one it

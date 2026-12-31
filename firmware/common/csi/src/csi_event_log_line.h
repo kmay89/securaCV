@@ -7,7 +7,7 @@
  *
  * Header-only and pure: snprintf into a caller buffer, a hand-rolled field
  * scanner, no allocation, no Arduino, no SD. Staged into the canary-wap
- * sketch by setup.sh with the rest of this directory; check_csi_sync.sh
+ * sketch by setup.sh with the rest of this directory; sketch_copies.py
  * byte-gates the copy. Host-tested by
  * firmware/tests_host/test_csi_event_log_line.cpp (byte-exact goldens).
  *

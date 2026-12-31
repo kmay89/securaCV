@@ -14,7 +14,7 @@
  * same scan cache the wizard's picker reads), and one tap hands over the
  * home Wi-Fi. The bytes and the rules are in improv_core.h (a staged copy
  * of firmware/common/network/improv_core.h, held byte-identical by
- * firmware/scripts/check_improv_sync.sh); this module is the sketch's glue.
+ * firmware/scripts/sketch_copies.py); this module is the sketch's glue.
  *
  * THE WINDOW SURVIVES A REBOOT, NOT A POWER CYCLE. A never-provisioned WAP
  * restarts itself every 15 minutes (setup_wizard's abandonment timer), and

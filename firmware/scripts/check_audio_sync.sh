@@ -19,7 +19,7 @@ set -euo pipefail
 #   4. The sketch's SCV_LOG_* / SCV_CAT_* log-enum vocabulary is rewritten
 #      to the canonical LOG_LEVEL_* / LOG_CAT_* names.
 #
-# The .h files carry no divergences and must match byte-for-byte.
+# securacv_audio.h carries no divergences: sketch_copies.py holds it.
 #
 # Can be run from any directory (the repo root is resolved from the script's
 # own location):
@@ -35,7 +35,7 @@ STAGED_DIR="${REPO_ROOT}/firmware/projects/canary-wap/arduino/canary_wap"
 
 drift=0
 
-for name in securacv_audio.h securacv_audio.cpp; do
+for name in securacv_audio.cpp; do
     for f in "$CANONICAL_DIR/$name" "$STAGED_DIR/$name"; do
         if [ ! -f "$f" ]; then
             echo "::error::Audio module file missing: $f"
@@ -44,14 +44,6 @@ for name in securacv_audio.h securacv_audio.cpp; do
     done
 done
 [ "$drift" -ne 0 ] && exit 1
-
-# Header: byte-for-byte.
-if ! cmp -s "$CANONICAL_DIR/securacv_audio.h" "$STAGED_DIR/securacv_audio.h"; then
-    echo "::error::Drift detected: $STAGED_DIR/securacv_audio.h differs from canonical"
-    echo "--- diff (canonical vs staged) ---"
-    diff -u "$CANONICAL_DIR/securacv_audio.h" "$STAGED_DIR/securacv_audio.h" || true
-    drift=1
-fi
 
 # Implementation: normalized comparison. POSIX sed/awk only — no GNU
 # extensions (\b, \s) — so the script behaves the same under BSD sed on

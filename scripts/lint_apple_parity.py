@@ -41,6 +41,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parent.parent
 SHARED = REPO / "ios" / "Shared"
 MARKER = "SecuraCV-Parity"
@@ -85,6 +87,14 @@ def wall_test_fixtures() -> list[str]:
             if not rel.startswith("tvos/") and (REPO / rel).is_file():
                 found.add(rel)
     return sorted(found)
+
+
+def path_filters(workflow: Path) -> dict[str, list[str]]:
+    """The push and pull_request path lists of a workflow, parsed: the two
+    triggers share one list, so a text count sees each entry once."""
+    doc = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    on = doc.get("on", doc.get(True))  # YAML 1.1 reads a bare `on` as true
+    return {t: list((on.get(t) or {}).get("paths") or []) for t in ("push", "pull_request")}
 
 
 def watches(filters: list[str], rel: str) -> int:
@@ -148,34 +158,30 @@ def main() -> int:
             print(f"::error::{rel} is missing but is expected to watch {glob}.")
             failed = True
             continue
-        text = workflow.read_text(encoding="utf-8")
-        # Both the push and pull_request filters need it; count rather than
-        # search, since watching only one half still leaves a blind side.
-        hits = len(re.findall(rf'^\s*-\s*"{re.escape(glob)}"\s*$', text, re.MULTILINE))
-        if hits < 2:
+        # Both the push and pull_request filters need it: watching only one
+        # half still leaves a blind side. Parsed, since the two share one list.
+        blind = [t for t, paths in path_filters(workflow).items() if glob not in paths]
+        if blind:
             failed = True
-            print(f"::error::{rel} compiles files from {glob} but only {hits} of its "
-                  "2 path filters (push and pull_request) watch that directory. A "
+            print(f"::error::{rel} compiles files from {glob} but its "
+                  f"{' and '.join(blind)} path filter does not watch that directory. A "
                   "change to a shared file would then run no job for this target, "
                   "and the break would surface weeks later.")
-            print(f'         Add `- "{glob}"` under BOTH `on.push.paths` and '
-                  "`on.pull_request.paths`.")
+            print(f'         Add `- "{glob}"` to the list both triggers use.')
         else:
             print(f"{rel}: rebuilds when {glob} changes ✅")
 
     fixtures = wall_test_fixtures()
-    filters = re.findall(r'^\s*-\s*"([^"]+)"\s*$',
-                         WALL_WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
+    filters = path_filters(WALL_WORKFLOW)
     wall_rel = WALL_WORKFLOW.relative_to(REPO)
     for rel in fixtures:
-        hits = watches(filters, rel)
-        if hits < 2:
+        blind = [t for t, paths in filters.items() if not watches(paths, rel)]
+        if blind:
             failed = True
-            print(f"::error::the Witness Wall's tests read {rel}, but only {hits} of "
-                  f"{wall_rel}'s 2 path filters (push and pull_request) watch it. A "
+            print(f"::error::the Witness Wall's tests read {rel}, but "
+                  f"{wall_rel}'s {' and '.join(blind)} path filter does not watch it. A "
                   "change to that fixture would then run none of the Wall's tests.")
-            print(f'         Add `- "{rel}"` under BOTH `on.push.paths` and '
-                  "`on.pull_request.paths`.")
+            print(f'         Add `- "{rel}"` to the list both triggers use.')
     if fixtures and not failed:
         print(f"{wall_rel}: reruns when any of the {len(fixtures)} fixture(s) "
               "the Wall's tests read changes ✅")

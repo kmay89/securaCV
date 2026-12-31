@@ -24,7 +24,7 @@ name: tvOS CI
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "tvos/**"
       # The Wall COMPILES these — they are tvOS build inputs, not just the
       # iPhone's. Without them here, editing a shared file could break the TV
@@ -49,29 +49,7 @@ on:
       - ".github/workflows/tvos.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "tvos/**"
-      # The Wall COMPILES these — they are tvOS build inputs, not just the
-      # iPhone's. Without them here, editing a shared file could break the TV
-      # and nothing would run to say so until someone opened this app weeks
-      # later. (WakePayload and CloudContainer were shared this way from the
-      # start and were never listed; the device vocabulary made the gap worse
-      # by sharing five more.) scripts/lint_apple_parity.py asserts this list
-      # stays in step with what the target actually compiles.
-      - "ios/Shared/**"
-      - "ios/Sources/SecuraCV/Cloud/CloudContainer.swift"
-      - "ios/Sources/SecuraCV/Model/CanaryMoodKeeper.swift"
-      - "tests/fixtures/envelope/domain_separation_vectors.json"
-      # The kernel's sealed-log document: witness-core's vectors test walks
-      # it, and the Wall's WallModelTests/WallTimelineTests read it through
-      # #filePath. scripts/lint_apple_parity.py derives every fixture the
-      # Wall's tests read and fails when one is missing from either list.
-      - "tests/fixtures/envelope/sealed_log_document_vector.json"
-      # witness-core's fleet_contract test reads the born-day window (the
-      # firmware's clock floor) out of this header, so a change to it must
-      # rerun that test.
-      - "firmware/common/identity/birth_day.h"
-      - ".github/workflows/tvos.yml"
+    paths: *paths
 
 permissions:
   contents: read

@@ -39,7 +39,7 @@
  *   ios/Sources/SecuraCV/Model/SetupPortal.swift credentialProblem / passwordHint
  *
  *   The canary-wap Arduino sketch carries a byte-identical staged copy of this
- *   file (firmware/scripts/check_wifi_credential_sync.sh); the canary-display
+ *   file (firmware/scripts/sketch_copies.py); the canary-display
  *   sketch stages it through setup.sh regen.
  */
 

@@ -30,7 +30,7 @@ name: Add-on image
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "privacy_witness_kernel/**"
       - "custom_components/securacv/**"
       - "docs/blueprints/*.yaml"
@@ -42,15 +42,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths:
-      - "privacy_witness_kernel/**"
-      - "custom_components/securacv/**"
-      - "docs/blueprints/*.yaml"
-      - "src/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".dockerignore"
-      - ".github/workflows/addon-image.yml"
+    paths: *paths
 
 # contents: read for every job; packages: write only on the job that pushes
 # (and read on the probe). A pull_request run never pushes, and a fork's

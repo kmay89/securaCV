@@ -5129,7 +5129,7 @@ MUST_PASS_IN = [
     ('firmware/scripts/regression_check.sh',
      "# NVS is plaintext on every tier; the kit's sdkconfig.defaults.secure names"),
     ('firmware/ESP32S3_OPTIMIZATION_ROADMAP.md',
-     '  `CONFIG_NVS_ENCRYPTION` unset; only the ESP-IDF project `canary-ota` builds with it set, and its'),
+     '  `CONFIG_NVS_ENCRYPTION` unset, so no build has it set). It needs'),
     ('ios/Sources/SecuraCV/Transport/DeviceAPI.swift',
      '    /// expires in 24 h, the WAP reboots, or newer sessions push it out of'),
     ('ios/Sources/SecuraCV/Views/Components/SensingNowSection.swift',
@@ -8552,19 +8552,12 @@ class TheClaimsHoldToTheCode(unittest.TestCase):
                 m = re.match(r"\s*framework\s*=\s*(\S+)", line)
                 if m:
                     frameworks[str(ini.relative_to(REPO))] = m.group(1)
-        # canary-ota is the teaching sample (its README says so), not a
-        # released tree.
-        self.assertEqual(frameworks.pop("firmware/projects/canary-ota/platformio.ini"), "espidf")
         self.assertIn("firmware/envs/platformio/common.ini", frameworks)
         self.assertIn("firmware/canary/platformio.ini", frameworks)
         self.assertEqual(set(frameworks.values()), {"arduino"}, frameworks)
-        ota = (REPO / "firmware/projects/canary-ota/README.md").read_text(encoding="utf-8")
-        self.assertIn("**This is a teaching sample, not the production OTA path.**", ota)
-        # Which files ask for NVS encryption: the canary-ota sample's two
-        # sdkconfigs (ESP-IDF, but with no nvs_keys partition in its table)
-        # and the kit's sdkconfig.defaults.secure. PARTITIONS.md and
-        # regression_check.sh name exactly these two sources (the harness
-        # and the kit); a new file that asks for it fails here until they
+        # Which files ask for NVS encryption: only the kit's
+        # sdkconfig.defaults.secure. PARTITIONS.md and regression_check.sh
+        # name exactly that one; a new file that asks for it fails here until they
         # follow. (The plain `sdkconfig` an IDF build writes, and anything
         # under a build or .pio directory, are build output, not inputs.)
         asks = sorted(
@@ -8572,11 +8565,7 @@ class TheClaimsHoldToTheCode(unittest.TestCase):
             if f.is_file() and f.name != "sdkconfig" and f.suffix != ".old"
             and not {".pio", "build", "managed_components"} & set(f.parts)
             and re.search(r"^CONFIG_NVS_ENCRYPTION=y\s*$", f.read_text(encoding="utf-8"), re.M))
-        self.assertEqual(asks, ["firmware/projects/canary-ota/sdkconfig.defaults",
-                                "firmware/projects/canary-ota/sdkconfig.production",
-                                "firmware/provisioning/sdkconfig.defaults.secure"], asks)
-        ota_table = (REPO / "firmware/projects/canary-ota/partitions.csv").read_text(encoding="utf-8")
-        self.assertNotIn("nvs_keys", ota_table)
+        self.assertEqual(asks, ["firmware/provisioning/sdkconfig.defaults.secure"], asks)
         # The secure env's sdkconfig, the one Canary build file that names
         # NVS encryption, is marked inert under that framework ...
         secure = (REPO / "firmware/provisioning/platformio_secure.ini").read_text(encoding="utf-8")
@@ -8721,7 +8710,7 @@ class TheClaimsHoldToTheCode(unittest.TestCase):
         self.assertIn('pub fn write_bin_args(port: &str, path: &str, baud: u32) -> Vec<String> {\n'
                       '    vec![\n        "write-bin".into(),\n        "0x0".into(),', rescue)
         tables = sorted((REPO / "firmware").rglob("partitions*.csv"))
-        self.assertGreaterEqual(len(tables), 4)
+        self.assertGreaterEqual(len(tables), 3)
         for table in tables:
             rows = [[c.strip() for c in ln.split(",")] for ln in table.read_text(encoding="utf-8").splitlines()
                     if ln.strip() and not ln.lstrip().startswith("#")]

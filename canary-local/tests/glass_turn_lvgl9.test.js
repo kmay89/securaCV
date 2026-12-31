@@ -90,6 +90,16 @@ function jobSteps(wf, job) {
   return body.split(/\n(?= {6}- )/).slice(1).map((st) => `${st.replace(/\n+$/, "")}\n`);
 }
 
+// The text of the pull request filter. The two triggers share one list: it is
+// written under the first (`paths: &paths`) and named by the other (`*paths`).
+const pullRequestPaths = (wf) => {
+  const pr = wf.slice(wf.indexOf("\n  pull_request:"), wf.indexOf("\njobs:"));
+  if (!/\n {4}paths: \*paths\n/.test(pr)) return pr;
+  const list = /\n {4}paths: &paths\n((?: {6}.*\n|\n)+)/.exec(wf);
+  assert.ok(list, "the pull request's `*paths` names a list written in this file");
+  return list[1];
+};
+
 test("CI (F225): the LVGL 9.5 turned glass closes the wasm job after its own cache, run whether the steps before passed or failed", () => {
   const wf = read(join(REPO, ".github/workflows/canary-local.yml"));
   const steps = jobSteps(wf, "wasm-build-and-boot");
@@ -130,7 +140,7 @@ test("CI (F225): the LVGL 9.5 turned glass closes the wasm job after its own cac
     "a path and key of its own, not inside build.sh's cached third_party");
   // The workflow runs on a change to any input: the port, the pin, the env,
   // the fake, the script.
-  const prPaths = wf.slice(wf.indexOf("\n  pull_request:"), wf.indexOf("\njobs:"));
+  const prPaths = pullRequestPaths(wf);
   for (const glob of ["firmware/projects/canary-display/**", "canary-local/**", "firmware/envs/**",
     "firmware/configs/**", "firmware/boards/waveshare-esp32s3-lcd43/**"]) {
     assert.ok(prPaths.includes(`- "${glob}"`), `pull_request paths include ${glob}`);
@@ -261,7 +271,7 @@ test("nightstand-c6 (F248): the script builds the same test in the lean C6 confi
     "every suite runs, and a failed one fails the script at its end");
   // The C6 board's pins reach the workflow's path filter.
   const wf = read(join(REPO, ".github/workflows/canary-local.yml"));
-  const prPaths = wf.slice(wf.indexOf("\n  pull_request:"), wf.indexOf("\njobs:"));
+  const prPaths = pullRequestPaths(wf);
   assert.ok(prPaths.includes('- "firmware/boards/*/pins/pins.h"'), "a C6 pin map edit runs the workflow");
 });
 

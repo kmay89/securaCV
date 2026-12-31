@@ -28,7 +28,7 @@
 //
 // Pure: no Arduino, no NVS. Host test: firmware/tests_host/test_tz_rule.cpp
 // (glibc honors the same POSIX rules via setenv/tzset/localtime_r). Staged
-// flat into the canary-wap sketch (check_csi_sync.sh) and the display sketch
+// flat into the canary-wap sketch (sketch_copies.py) and the display sketch
 // (setup.sh regen).
 #pragma once
 

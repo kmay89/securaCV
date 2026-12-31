@@ -74,17 +74,15 @@ SHARED_SUPERVISORS = [
     "firmware/common/network/wifi_supervisor.cpp",
 ]
 
-# Each headless board's thin shim over that core: it includes the board's
+# The headless boards' thin shim over that core, one file for canary-sense,
+# canary-vision and canary-sentinel: it includes the board's
 # config.h and the policy header, builds the WifiRetryPolicy from the board's
 # tunables BY NAME (the same `p.base_ms = WIFI_RETRY_BASE_MS;` spelling every
 # full supervisor uses), and hands it to the core (`pc.retry = p;` +
 # `wifi_sup::begin(`). It decides nothing itself: no WifiRetry, no schedule,
-# no restart. canary-sentinel's is canary-sense's byte-for-byte but for the
-# product-name line (firmware/scripts/check_sentinel_net_sync.sh).
+# no restart.
 SUPERVISOR_SHIMS = [
-    "firmware/projects/canary-sense/src/net/wifi_mgr.cpp",
-    "firmware/projects/canary-sentinel/src/net/wifi_mgr.cpp",
-    "firmware/projects/canary-vision/src/net/wifi_mgr.cpp",
+    "firmware/common/node/wifi_mgr.cpp",
 ]
 
 # The generated Arduino sketch is a flattened copy of the display tree, so it

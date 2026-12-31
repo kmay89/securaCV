@@ -8,7 +8,7 @@ name: Enclosure CAD
 on:
   push:
     branches: [ "main" ]
-    paths:
+    paths: &paths
       - "docs/hardware/enclosure/**"
       # the Lab's preview meshes are gated here (gen_enclosures.py
       # --check-previews), so replacing one by hand must run the gate
@@ -42,17 +42,7 @@ on:
       - "canary-local/devices/revisions.json"
   pull_request:
     branches: [ "main" ]
-    paths:
-      - "docs/hardware/enclosure/**"
-      - "canary-local/enclosures/preview/**"
-      - "docs/hardware/bom_*.csv"
-      - ".github/workflows/enclosure.yml"
-      - "scripts/lint_design_lang.py"
-      - "canary-local/devices/assembly.json"
-      - "canary-local/boards/**"
-      - "canary-local/tools/**"
-      - "devices/*/device.json"
-      - "canary-local/devices/revisions.json"
+    paths: *paths
 
 permissions:
   contents: read

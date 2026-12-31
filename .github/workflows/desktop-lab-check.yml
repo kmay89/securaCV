@@ -22,7 +22,7 @@ name: Lab crate check
 on:
   push:
     branches: [ main ]
-    paths:
+    paths: &paths
       - 'desktop-lab/**'
       - 'canary-local/**'
       - 'docs/hardware/enclosure/**'
@@ -34,16 +34,7 @@ on:
       - '.github/scripts/touch-own-crates.sh'
   pull_request:
     branches: [ main ]
-    paths:
-      - 'desktop-lab/**'
-      - 'canary-local/**'
-      - 'docs/hardware/enclosure/**'
-      # The native flash path compiles the shared engine (and the hub-core
-      # helper it uses) into this crate — an edit there is an edit here.
-      - 'desktop/flash-engine/**'
-      - 'desktop/hub-core/**'
-      - '.github/workflows/desktop-lab-check.yml'
-      - '.github/scripts/touch-own-crates.sh'
+    paths: *paths
 
 # Read-only token: this workflow only checks out and runs cargo — it needs
 # nothing else.

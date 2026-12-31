@@ -114,7 +114,7 @@ wizard's `POST /join` — `setup_portal_submit_join()` — so persist-only-on-
 success, the linger and the teardown are not reimplemented, and
 `setup_portal_join_state()` / `setup_portal_note_acked()` report back. The
 WAP, which keeps its own portal, carries `ble_improv` on its pairing server
-with a staged copy of the core (`check_improv_sync.sh`). The display keeps
+with a staged copy of the core (`sketch_copies.py`). The display keeps
 its glass QR: a screen beats a radio. The canonical design, threat model,
 byte layouts and bench checklist are
 [magic pairing (design)](magic_pairing.md).

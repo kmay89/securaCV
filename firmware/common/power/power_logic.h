@@ -18,7 +18,7 @@
  *     (ACTIVE, includes via -I firmware/common as "power/power_logic.h")
  *   - firmware/projects/canary-wap/arduino/canary_wap/power_monitor.h
  *     (COMPATIBILITY, committed sketch-local copy; CI's
- *     check_power_sync.sh guards against drift)
+ *     sketch_copies.py guards against drift)
  *
  * Copyright (c) 2026 ERRERlabs / Karl May
  * License: Apache-2.0

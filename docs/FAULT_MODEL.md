@@ -458,11 +458,11 @@ has no jitter (`securacv_mqtt.cpp`; strategy doc 12, F4).
 
 | Claim | Test or gate |
 |---|---|
-| Two writers cannot fork the hub chain | `concurrent_writers_cannot_fork_the_chain` (`src/lib.rs`) |
-| Seal-then-verify round-trips any event sequence | proptest in `src/lib.rs` |
-| Unclean stop is sealed on reopen, including after retention pruned the `start` record | `src/lib.rs` lifecycle tests (`unclean_shutdown_detected_after_retention_pruned_the_start_row`) |
+| Two writers cannot fork the hub chain | `concurrent_writers_cannot_fork_the_chain` (`src/tests.rs`) |
+| Seal-then-verify round-trips any event sequence | proptest in `src/tests.rs` |
+| Unclean stop is sealed on reopen, including after retention pruned the `start` record | `src/tests.rs` lifecycle tests (`unclean_shutdown_detected_after_retention_pruned_the_start_row`) |
 | Tail truncation / rollback fail closed with the mark | `src/verify_runner.rs` high-water-mark tests |
-| Retention prunes a prefix; a step cannot expire fresh rows | `retention_prunes_a_prefix_so_a_clock_regression_cannot_take_live_rows` (`src/lib.rs`), `storage::age_floor_tests` (`src/storage.rs`) |
+| Retention prunes a prefix; a step cannot expire fresh rows | `retention_prunes_a_prefix_so_a_clock_regression_cannot_take_live_rows` (`src/tests.rs`), `storage::age_floor_tests` (`src/storage.rs`) |
 | One `ClockSkew` per excursion | `clock_monitor_seals_one_record_per_bucket_regression` (`witnessd.rs`) |
 | Device chain pair cannot tear; refused persists are retried | `test_chain_state.cpp`, `test_chain_persist.cpp` |
 | Torn tail is skipped on recovery | `test_witness_store_logic.cpp` (`tail_parse`) |
