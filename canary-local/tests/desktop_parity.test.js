@@ -2297,7 +2297,10 @@ test("every firmware whose runtime_config reads a broker is tagged broker_nvs", 
       assert.equal(p.broker_nvs, false, `${p.id}: the flagship cannot read the flashers' broker seed, so broker_nvs must be false`);
       continue;
     }
-    const rc = join(ROOT, proj, "include/canary/runtime_config.h");
+    // Sense and Vision take theirs from firmware/common/node.
+    const rc = ["sense", "vision"].includes(p.family)
+      ? join(ROOT, "firmware/common/node/canary/runtime_config.h")
+      : join(ROOT, proj, "include/canary/runtime_config.h");
     let reads = false;
     try {
       const text = read(rc);
@@ -2891,8 +2894,7 @@ test("pre-configured Wi-Fi is honored: present-but-empty keys, and identity neve
   const loaders = [
     "firmware/projects/canary-display/src/runtime_config.cpp",
     "firmware/projects/canary-display/arduino/canary_display/runtime_config.cpp",
-    "firmware/projects/canary-vision/src/runtime_config.cpp",
-    "firmware/projects/canary-sense/src/runtime_config.cpp",
+    "firmware/common/node/runtime_config.cpp",
   ];
   for (const path of loaders) {
     const src = read(join(ROOT, path));

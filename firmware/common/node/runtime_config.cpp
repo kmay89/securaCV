@@ -165,6 +165,11 @@ bool forget_wifi_credentials() {
   return true;
 }
 
+bool mqtt_credentials_configured() {
+  const RuntimeConfig& cfg = get();
+  return !is_placeholder(cfg.mqtt_host) && cfg.mqtt_port != 0;
+}
+
 bool set_wifi_credentials(const char* ssid, const char* pass) {
   if (ssid == nullptr || ssid[0] == '\0') return false;
   get();  // ensure the cache exists before we patch it
@@ -233,11 +238,6 @@ bool set_mqtt_credentials(const char* host, uint16_t port,
     log_line("CFG", "NVS would not hold the broker - this boot only.");
   }
   return durable;
-}
-
-bool mqtt_credentials_configured() {
-  const RuntimeConfig& cfg = get();
-  return !is_placeholder(cfg.mqtt_host) && cfg.mqtt_port != 0;
 }
 
 } // namespace canary::cfg

@@ -529,7 +529,8 @@ def string_constants(product: str, name: str) -> set[str]:
 
 
 def longest_device_id(product: str) -> str:
-    rc = (FIRMWARE / "projects" / product / "include/canary/runtime_config.h").read_text(encoding="utf-8")
+    own = FIRMWARE / "projects" / product / "include/canary/runtime_config.h"
+    rc = (own if own.exists() else FIRMWARE / "common/node/canary/runtime_config.h").read_text(encoding="utf-8")
     size = int(re.search(r"char device_id\[(\d+)\];", rc).group(1))
     return "d" * (size - 1)
 
