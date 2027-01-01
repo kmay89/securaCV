@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased]
+### Sense, Vision and Sentinel share one runtime config
+
+- `runtime_config`, which stores a unit's identity and its Wi-Fi and broker
+  credentials, was three copies of the same code. It is now one file in
+  `firmware/common/node`. The stored settings and their keys do not change.
+
 ### `canary-ota` is removed, and the top-level `canary-vision/` is labeled reference
 
 - `firmware/projects/canary-ota`, the retired ESP-IDF harness, is gone. The

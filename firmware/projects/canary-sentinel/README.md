@@ -187,7 +187,7 @@ projects/canary-sentinel/
     sentinel_requirements.h      # R1–R10 as code
     types.h / topics.h           # the coarse claim + snapshot; the MQTT topic set
     witness.h                    # Ed25519 identity + chain over the `sentinel` canonical
-    net/{wifi,mdns,ota}_mgr.h ha/ log.h version.h runtime_config.h diagnostics.h
+    net/{wifi,mdns,ota}_mgr.h ha/ log.h version.h
                                  # canary-sense's, byte-identical (pinned)
     net/mqtt_mgr.h               # the sentinel's publishers over canary-sense's transport
   src/main.cpp                   # reads sensors -> Vote -> fusion engine -> emit_claim()
@@ -198,9 +198,9 @@ projects/canary-sentinel/
                                  #   file but the payloads) + the sentinel's state and
                                  #   heartbeat payloads
   src/ha/ha_discovery.cpp        # the sentinel's HA entity set
-  src/runtime_config.cpp         # canary-sense's, byte for byte
   secrets/secrets.example.h      # USB-provisioning template (secrets.h is git-ignored)
-common/node/                     # the Wi-Fi shim, mDNS advert, OTA glue and heap diagnostics,
+common/node/                     # the Wi-Fi shim, mDNS advert, OTA glue, heap diagnostics
+                                 #   and runtime config,
                                  #   one copy with canary-sense and canary-vision
 common/fusion/                   # the board-agnostic, host-tested fusion brain
 configs/canary-sentinel/<preset> # door / window / hallway / mailbox-lite / perimeter-demo
@@ -239,12 +239,11 @@ per-preset OTA channels follow the bench checklist, not this list.
 
 ## Keeping the copied stack honest
 
-`src/net/mqtt_mgr.cpp`, `src/runtime_config.cpp` and the witness key/chain
-plumbing are canary-sense's, carried here. The rest of that stack is one copy
-in `firmware/common/node`, compiled into both products and canary-vision.
+`src/net/mqtt_mgr.cpp` and the witness key/chain plumbing are canary-sense's,
+carried here. The rest of that stack is one copy in `firmware/common/node`, compiled into both products and canary-vision.
 `firmware/scripts/check_sentinel_net_sync.sh` runs in `firmware.yml` and fails
 on any drift outside a short, named list of product regions: the shared files
-byte-identical, `wifi_mgr.cpp` but for its setup-network product name, and
+byte-identical, and
 `mqtt_mgr.cpp` / `witness.cpp` as whole files but for the heartbeat/state
 payloads, the event canonical's call sites (`sense` vs `sentinel`) and — in
 canary-sense's copy only — its radar-dial and identify-button features, which

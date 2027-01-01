@@ -6,8 +6,8 @@ set -euo pipefail
 #
 # canary-sentinel's Phase 1a network path is canary-sense's. The parts that are
 # the same code are one copy, firmware/common/node (the Wi-Fi shim, the mDNS
-# advert, the OTA glue, heap diagnostics). What is left here is still COPIED
-# into firmware/projects/canary-sentinel: the NVS-backed runtime config, and
+# advert, the OTA glue, heap diagnostics, the NVS-backed runtime config). What
+# is left here is still COPIED into firmware/projects/canary-sentinel:
 # MQTT and the witness key/chain plumbing, which each carry the product's own
 # payloads. A copy is only safe if it cannot drift silently: a fix to
 # canary-sense's TLS gate or key handling must reach the sentinel, or the two
@@ -83,11 +83,9 @@ SENT="$ROOT/firmware/projects/canary-sentinel"
 IDENTICAL=(
   include/canary/log.h
   include/canary/version.h
-  include/canary/runtime_config.h
   include/canary/ha/ha_discovery.h
   include/secrets.ci.h
   secrets/secrets.example.h
-  src/runtime_config.cpp
 )
 
 MQTT=src/net/mqtt_mgr.cpp

@@ -120,8 +120,11 @@ jobs:
       - name: Install OpenSCAD + admesh
         timeout-minutes: 15
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq openscad admesh
+          # A stalled mirror is dropped after 30 s and retried, not waited on
+          # for the whole step (setup-libseccomp's options).
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_opts[@]}" update -qq
+          sudo apt-get "${apt_opts[@]}" install -y -qq openscad admesh
 
       # The font the 7-inch case cuts its brand words in, installed rather
       # than trusted to be there. The openscad package depends on no
@@ -581,8 +584,11 @@ jobs:
       - name: Install OpenSCAD
         timeout-minutes: 15
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq openscad
+          # A stalled mirror is dropped after 30 s and retried, not waited on
+          # for the whole step (setup-libseccomp's options).
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_opts[@]}" update -qq
+          sudo apt-get "${apt_opts[@]}" install -y -qq openscad
 
       - name: 7in dashboard parts must actually assemble
         timeout-minutes: ${{ matrix.minutes }}

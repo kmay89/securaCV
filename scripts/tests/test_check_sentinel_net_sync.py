@@ -198,7 +198,7 @@ class SentinelDriftFails(SyncPin):
         self.assert_drift()
 
     def test_whole_file_copy_one_byte_fails(self) -> None:
-        path = self.root / SENT / "src/runtime_config.cpp"
+        path = self.root / SENT / "include/canary/ha/ha_discovery.h"
         path.write_bytes(path.read_bytes() + b" ")
         self.assert_drift()
 

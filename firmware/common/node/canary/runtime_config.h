@@ -44,8 +44,12 @@ const RuntimeConfig& get();
 
 // True only when NVS/compiled values are real, not the generic release's
 // placeholders. Used to boot into an honest offline/provisioning state instead
-// of spending every boot in a Wi-Fi timeout/reboot loop.
+// of joining a network no router has ever announced ("ci-placeholder").
 bool wifi_credentials_configured();
+
+// True when a REAL broker is configured (not the CI / generic placeholder):
+// what the status surfaces call "a hub is configured" and what the clock
+// sync uses as its third SNTP server.
 bool mqtt_credentials_configured();
 
 // Persist credentials the setup portal tested successfully (and patch the
