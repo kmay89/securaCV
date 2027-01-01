@@ -122,6 +122,9 @@ fn main() -> Result<()> {
                 if report.break_glass_unsealed > 0 {
                     out["break_glass_unsealed"] = report.break_glass_unsealed.into();
                 }
+                if report.break_glass_vetoed > 0 {
+                    out["break_glass_vetoed"] = report.break_glass_vetoed.into();
+                }
                 if report.export_receipts_authorized > 0 {
                     out["export_receipts_authorized"] = report.export_receipts_authorized.into();
                 }

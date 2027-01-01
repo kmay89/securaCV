@@ -103,6 +103,7 @@ a name nobody controls rather than a locator. Their definitions are FHIR
 | break-glass `Denied` | `break-glass-denied` | 110113 | — | 4 |
 | `TokenRedeemed` | `break-glass-token-redeemed` | 110113 | 110127 Emergency Override Started | 0 |
 | `Unsealed` | `break-glass-unsealed` | 110106 Export | 110132 Use of Restricted Function | 0 |
+| `Vetoed` (custody epoch) | `break-glass-vetoed` | 110113 | — | 0 |
 | export (self, api, paired, break-glass, unlabeled) | `export-self`, `export-api`, `export-paired`, `export-break-glass`, `export-unlabeled` | 110106 | — | 0 |
 | policy bootstrap, policy change | `policy-bootstrap`, `policy-change` | 110113 | 110129 Security Configuration | 0 |
 | clock provenance | `clock-provenance` | 110100 Application Activity | — | 0 |

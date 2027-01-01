@@ -363,7 +363,7 @@ fn main() -> Result<()> {
 
     println!("=== Break-Glass Receipts ===");
     println!(
-        "verified {} receipt entries ({} granted, {} denied, {} redeemed{})",
+        "verified {} receipt entries ({} granted, {} denied, {} redeemed{}{})",
         report.break_glass_receipts_verified,
         report.break_glass_granted,
         report.break_glass_denied,
@@ -371,6 +371,10 @@ fn main() -> Result<()> {
         report
             .break_glass_unsealed
             .map(|u| format!(", {} unsealed", u))
+            .unwrap_or_default(),
+        report
+            .break_glass_vetoed
+            .map(|v| format!(", {} vetoed", v))
             .unwrap_or_default()
     );
     println!();

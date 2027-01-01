@@ -166,9 +166,10 @@ flow.)
 request whose 10-minute window has rolled over is denied at authorization
 with a full receipt (no trustees recorded as used) — approvals collected in
 bucket T cannot be banked and spent later, and a served session cannot hold
-a request open across windows. Any future cooling-off delay layers ON TOP
-of this rule as explicit receipted state; the redemption window itself is
-never widened.
+a request open across windows. The custody epoch's cooling-off (below)
+layers ON TOP of this rule as explicit receipted state: approvals still
+expire with the request bucket, and the token's single redemption bucket
+moves to the not-before; the redemption window itself is never widened.
 
 ## Trustee approvals — sign what you see
 
@@ -359,8 +360,9 @@ token redemptions, and fails (`FailureKind::TokenRedemption`) when:
   nonces (a grant mints exactly one token);
 - a `TokenRedeemed` row names a receipt hash that is not an earlier
   `Granted` receipt, restates that grant's envelope, ruleset or request hash
-  wrongly, is stamped outside the grant's bucket, or carries approvals or
-  named trustees;
+  wrongly, is stamped outside the grant's redemption bucket (the grant's
+  bucket, or under a custody-epoch delay the not-before bucket), or carries
+  approvals or named trustees;
 - on a live database, a nonce is burned in `consumed_break_glass_tokens`
   with no signed redemption row behind it — a token the ledger shows was
   spent by a build that wrote no redemption rows, or whose row was removed
@@ -369,7 +371,21 @@ token redemptions, and fails (`FailureKind::TokenRedemption`) when:
 - an `Unsealed` row names no earlier redemption (U1), is the second for one
   redemption (U2), completes the redemption of an `export:events` token
   (U3), does not restate its redemption's envelope, ruleset, request hash or
-  bucket (U4), or carries approvals or named trustees (U5).
+  bucket (U4), or carries approvals or named trustees (U5);
+- a `Vetoed` row names no earlier `Granted` receipt (V1), is the second veto
+  of one grant (V2), does not restate the grant's envelope, ruleset, request
+  hash or policy commitment (V3), carries approvals or named trustees (V4),
+  or misstates whether the grant was already redeemed (V5); or a grant is
+  redeemed after its veto (V6).
+
+The policy-aware walks (`break_glass receipts`, `log_verify`, boot
+verification) also check, as `FailureKind::PolicyViolation`, that a veto's
+signature verifies against the vetoing trustee's key in the grant's policy
+era (V7), and that a scheduled receipt's custody terms are the ones that
+era's custody epoch implies (the not-before, the emergency threshold met,
+every trustee listed to notify). The evidence-envelope verifier and the
+browser viewer carry no policy, so, as for the quorum, they check V1–V6
+only.
 
 Export receipts that name the Granted receipt whose token authorized them
 (`authorizing_receipt`) are checked against this chain by every walk that
@@ -395,3 +411,76 @@ renders as the same record on every tool. A redemption row renders as
 `UNSEALED`, naming its redemption, with the recipient commitment labeled
 "declared by the operator, not verified". The receipts list labels it
 `UNSEALED` and the total counts the unseal records.
+A veto row renders as `VETOED` (or, recorded after the token was spent,
+with "changes nothing"); a delayed grant as `GRANTED-DELAYED` and an
+emergency grant as `GRANTED-EMERGENCY` in the list.
+
+## Custody epoch — cooling-off, veto, emergency profile
+
+Design and rationale: `docs/design/custody_epoch.md`
+(`spec/quorum_unseal_v2.md` §3.5). Opt-in per policy; a policy without it
+behaves, hashes and commits exactly as before.
+
+**Policy.** `break_glass policy propose|set ... --cooling-off <24h|90m|2d|
+default|off> [--emergency-threshold N|none]` writes
+`custody_epoch {version: 1, delay_s, emergency_threshold?}`: `delay_s` a
+positive whole number of 10-minute buckets, at most 30 days (`default` is
+24 h); the emergency threshold, if any, with `n < threshold ≤ m`. It is a
+policy term, so changing it is a quorum-gated policy change, and it is
+committed into the policy commitment every receipt records.
+
+**Request.** Under an epoch, `break_glass request` reads the policy (it
+needs `--db` and the device key) and binds one schedule into the request
+hash: `delayed {not_before_s}` (suffix `0x02 ‖ le64`) or, with
+`--emergency`, `emergency {threshold}` (suffix `0x03 ‖ u8`). The file is
+`securacv-unlock-request:v3`. The trustee's `approve` shows the not-before
+or the emergency label before signing.
+
+**Bucket rule.** `not_before_s = request_bucket.start + 600 + delay_s`, a
+bucket boundary. The gate admits a delayed grant when
+`floor(now / 600) · 600 >= not_before_s`, which is exact because both sides
+are boundaries. Coarsening can lengthen the delay by up to one bucket and
+never shortens it. The token is minted at authorization with its single
+redemption bucket `[not_before_s, not_before_s + 600)`; missing that bucket
+means re-authorizing.
+
+**Authorization** denies, with a recorded receipt, a request under an epoch
+with no schedule, a schedule under a policy with none, a not-before or
+threshold the policy does not imply, and an emergency request below its
+threshold (`insufficient approvals: x/y (emergency profile)`). A scheduled
+receipt records `custody_terms {version: 1, schedule, notify_trustees}`; the list
+is every trustee on the roster.
+
+**Gate.** Every token-honoring path (unseal, export, frame sealing,
+redemption) refuses a vetoed grant for good and a delayed grant before its
+not-before, against the kernel clock.
+
+**Veto.** Any one trustee, signer or not: `break_glass veto --grant <hex>
+--trustee <id> --signing-key <id>.tkey --output <id>.veto` (TKG1 or a
+plaintext seed; the passphrase from the terminal or `--passphrase-fd`,
+never argv or the environment) signs Ed25519 under
+`securacv:pwk:break-glass-veto:v1` over the grant's entry hash, into a
+`securacv-break-glass-veto:v1` file. `break_glass record-veto --veto
+<file>` verifies it against the trustee's pinned key in the grant's policy
+era and appends a device-signed `Vetoed {receipt_entry_hash, trustee,
+signature, after_redemption}` row. A non-trustee, a bad signature, an
+unknown or non-granted receipt, and a second veto are refused with nothing
+recorded. **A veto after redemption is recorded with `after_redemption:
+true` and changes nothing**: the cleartext was already released.
+
+**Notification and anchoring.** `break_glass pending` lists grants in their
+cooling-off or redemption window, each with its not-before, the trustees to
+notify, and whether it is vetoed. The device sends no notification;
+delivering it over each trustee's precommitted channel is the operator's
+duty. `authorize` prints the `log_anchor ... --subject
+break_glass_receipt_head` command that fixes the pending grant in time; it
+makes no network call and nothing checks that the anchor was taken.
+
+**Console.** The in-browser console unseals in one sitting and answers
+`409 custody_epoch_cli_only` under an epoch policy.
+
+**Upgrade order.** Upgrade `witnessd`, `break_glass`, `log_verify`,
+`envelope_verify`, `court_export` and every observer host before setting a
+custody epoch. An older build ignores the new fields, so its policy and
+request-hash re-derivation fails (a reported failure, or safe mode), never
+a silent pass.

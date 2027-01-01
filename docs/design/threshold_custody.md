@@ -525,7 +525,8 @@ check; custody on a 1-of-m quorum.
 - The veto locks only where it reaches.
 - Redemption first means a failed collection spends the grant.
 - The emergency release deadline (`grant bucket + window_s`) awaits item 4's
-  owners.
+  owners: the custody epoch (`custody_epoch.md`) gives an emergency grant
+  its authorization bucket and sets no release deadline.
 - Process memory during collection; `PR_SET_DUMPABLE` covers ptrace and core
   dumps only.
 - The issuing hub is the dealer, which already holds the master key.
@@ -565,7 +566,9 @@ to be recorded before evidence depends on the release path (V); the
 PSK-mode hybrid security, which the draft itself calls not proven; dalek's
 constant-time behavior (documentation, not measurement); the coverage of
 `PR_SET_DUMPABLE` and of a zero-overwrite; CTAP2 offering no ECDH over a
-signing credential; item 3/4 shapes not yet merged (item 5 adopts whatever
-spelling they land with); the emergency release deadline; every older-build
+signing credential; item 3 shapes not yet merged (item 4 landed as the
+custody epoch, `custody_epoch.md`: the not-before, the `Vetoed` row and the
+receipt's `custody_terms` field, which leaves the name `custody` free for
+§9's redemption field; item 5 adopts those spellings); the emergency release deadline; every older-build
 refusal string (checked by reading, pinned by T and X); and the Argon2id
 pins, which come from one implementation only.

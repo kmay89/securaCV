@@ -2147,6 +2147,7 @@ fn runtime_gate_rejects_forged_granted_receipt() -> Result<()> {
         purpose: Some(request.purpose.clone()),
         context: None,
         request_bucket: Some(bucket),
+        custody_terms: None,
     };
     let forged_hash = kernel.append_break_glass_receipt(&forged, &[])?;
     let dev = kernel.device_verifying_key();

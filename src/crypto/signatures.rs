@@ -46,6 +46,12 @@ pub const DOMAIN_TRUSTEE_APPROVAL: &str = "securacv:pwk:trustee-approval:v2";
 // trustee roster, and vice versa — the two consents authorize different
 // powers (see spec/quorum_unseal_v2.md §3.1).
 pub const DOMAIN_POLICY_CHANGE_APPROVAL: &str = "securacv:pwk:policy-change-approval:v1";
+// One trustee's VETO of a granted break-glass receipt (the custody epoch,
+// spec/quorum_unseal_v2.md §3.5): Ed25519 over the Granted receipt's 32-byte
+// chain entry hash. Disjoint from DOMAIN_TRUSTEE_APPROVAL, so a veto can never
+// count as consent and an approval can never stop an unseal; n to open, 1 to
+// stop (docs/design/custody_epoch.md).
+pub const DOMAIN_BREAK_GLASS_VETO: &str = "securacv:pwk:break-glass-veto:v1";
 // The device's signature over an appended policy-change history record (the
 // chained ledger row itself, not a trustee's consent).
 pub const DOMAIN_POLICY_CHANGE_RECORD: &str = "securacv:pwk:policy-change-record:v1";

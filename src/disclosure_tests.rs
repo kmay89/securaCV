@@ -173,6 +173,7 @@ fn unsealed_payload_bytes_pinned() -> Result<()> {
         purpose: None,
         context: None,
         request_bucket: None,
+        custody_terms: None,
     };
     let approvals = bytes_lit_from(&crate::approvals_commitment(&[]));
     let prefix = format!(

@@ -81,6 +81,26 @@ enum Command {
         /// bare hash someone read to them.
         #[arg(long, value_name = "PATH")]
         output_request: Option<String>,
+        /// Ask for the policy's emergency profile: no cooling-off, under the
+        /// policy's higher emergency threshold and a distinctly labeled
+        /// receipt. Needs the database key (to read the policy).
+        #[arg(long)]
+        emergency: bool,
+        /// Device key seed — used only to derive the database key, so this
+        /// command can read the stored policy: under a policy with a custody
+        /// epoch the request binds its not-before time (or the emergency
+        /// profile) into the hash the trustees sign.
+        #[arg(long, env = "DEVICE_KEY_SEED", hide_env_values = true)]
+        device_key_seed: Option<String>,
+        /// Explicit SQLCipher key (hex), overriding the seed derivation.
+        #[arg(
+            long,
+            env = "SECURACV_DB_KEY",
+            hide_env_values = true,
+            conflicts_with = "device_key_seed",
+            value_name = "HEX"
+        )]
+        db_key: Option<String>,
     },
 
     /// Create an approval file for an unlock request (Ed25519 signature).
@@ -134,6 +154,10 @@ enum Command {
         case_ref: Option<String>,
         #[arg(long, value_name = "HEX", conflicts_with = "request")]
         requester_key: Option<String>,
+        /// Field path only: the request was opened with `--emergency` (the
+        /// policy's emergency profile). With --request the file says so.
+        #[arg(long, conflicts_with = "request")]
+        emergency: bool,
         #[arg(long)]
         approvals: String,
         #[arg(long, default_value = "witness.db")]
@@ -221,6 +245,67 @@ enum Command {
         #[cfg(feature = "c2pa-media")]
         #[arg(long, requires = "c2pa_png", value_name = "PIXELS")]
         frame_height: Option<u32>,
+    },
+
+    /// Run by a TRUSTEE: sign a veto of a granted unseal (custody epoch).
+    /// One trustee suffices to stop a grant, signer or not; the operator
+    /// records the file with `record-veto`, after which the grant's token is
+    /// refused at the unseal gate for good. A veto of a grant already
+    /// redeemed is recorded and changes nothing.
+    Veto {
+        /// Entry hash of the Granted receipt to stop (hex), as `pending`
+        /// prints it
+        #[arg(long, value_name = "HEX")]
+        grant: String,
+        #[arg(long)]
+        trustee: String,
+        /// Trustee key file: a wrapped key (`trustee keygen`) or a plaintext
+        /// 64-hex seed, which still works with a warning
+        #[arg(long)]
+        signing_key: String,
+        /// Read a wrapped key's passphrase from this file descriptor (one
+        /// line) instead of the terminal. Never from argv or the environment.
+        #[arg(long, value_name = "N")]
+        passphrase_fd: Option<i32>,
+        #[arg(long)]
+        output: String,
+    },
+
+    /// Record a trustee's veto file in the receipt chain: the kernel verifies
+    /// the signature against that trustee's pinned key and appends a
+    /// device-signed veto row
+    RecordVeto {
+        /// Veto file written by `break_glass veto`
+        #[arg(long, value_name = "PATH")]
+        veto: String,
+        #[arg(long, default_value = "witness.db")]
+        db: String,
+        #[arg(long, default_value = "ruleset:v0.3.0")]
+        ruleset_id: String,
+        /// Device key seed (must match witnessd): the veto row is device-signed
+        #[arg(long, env = "DEVICE_KEY_SEED", hide_env_values = true)]
+        device_key_seed: String,
+    },
+
+    /// List grants in their cooling-off or redemption window (custody epoch):
+    /// each one's not-before, the trustees to notify, and whether it is
+    /// vetoed. Read-only. The device sends no notification; this list is the
+    /// operator's duty to deliver.
+    Pending {
+        #[arg(long, default_value = "witness.db")]
+        db: String,
+        /// Device key seed — used only to derive the database encryption key.
+        #[arg(long, env = "DEVICE_KEY_SEED", hide_env_values = true)]
+        device_key_seed: Option<String>,
+        /// Explicit SQLCipher key (hex), overriding the seed derivation.
+        #[arg(
+            long,
+            env = "SECURACV_DB_KEY",
+            hide_env_values = true,
+            conflicts_with = "device_key_seed",
+            value_name = "HEX"
+        )]
+        db_key: Option<String>,
     },
 
     /// Manage break-glass quorum policy stored in the kernel database
@@ -504,6 +589,19 @@ enum PolicyCommand {
         /// can never silently downgrade the vault crypto.
         #[arg(long, value_name = "MODE")]
         crypto_mode: Option<String>,
+        /// Custody epoch cooling-off between authorization and unseal:
+        /// `default` (24h), a duration in whole 10-minute steps (`90m`,
+        /// `24h`, `2d`), or `off` to remove the epoch. Omitted: the stored
+        /// policy's terms are kept, so a roster change never silently drops
+        /// the delay.
+        #[arg(long, value_name = "DURATION")]
+        cooling_off: Option<String>,
+        /// Emergency profile threshold (needs a cooling-off): distinct
+        /// approvals that skip the delay, greater than --threshold and at
+        /// most the trustee count. `none` removes the profile. Omitted: the
+        /// stored policy's value is kept.
+        #[arg(long, value_name = "N|none")]
+        emergency_threshold: Option<String>,
         /// Comma-separated policy-change approval files from CURRENT trustees
         /// (required when replacing an existing policy)
         #[arg(long, value_name = "FILES")]
@@ -531,6 +629,19 @@ enum PolicyCommand {
         /// stored policy's mode
         #[arg(long, value_name = "MODE")]
         crypto_mode: Option<String>,
+        /// Custody epoch cooling-off between authorization and unseal:
+        /// `default` (24h), a duration in whole 10-minute steps (`90m`,
+        /// `24h`, `2d`), or `off` to remove the epoch. Omitted: the stored
+        /// policy's terms are kept, so a roster change never silently drops
+        /// the delay.
+        #[arg(long, value_name = "DURATION")]
+        cooling_off: Option<String>,
+        /// Emergency profile threshold (needs a cooling-off): distinct
+        /// approvals that skip the delay, greater than --threshold and at
+        /// most the trustee count. `none` removes the profile. Omitted: the
+        /// stored policy's value is kept.
+        #[arg(long, value_name = "N|none")]
+        emergency_threshold: Option<String>,
         /// Where to write the proposal file
         #[arg(long, value_name = "PATH")]
         output: String,
@@ -613,13 +724,14 @@ enum PolicyCommand {
 }
 
 /// The `--ui` mode a command's stage runs in. `approve` and `policy
-/// approve` may ask for a trustee-key passphrase on the terminal; a spinner
-/// redrawing its line every 120 ms would erase that prompt, so those two
-/// always run their stage plain, whatever `--ui` says.
+/// approve` (and `veto`) may ask for a trustee-key passphrase on the
+/// terminal; a spinner redrawing its line every 120 ms would erase that
+/// prompt, so those always run their stage plain, whatever `--ui` says.
 fn stage_ui_flag<'a>(command: &Command, ui: &'a str) -> &'a str {
     if matches!(
         command,
         Command::Approve { .. }
+            | Command::Veto { .. }
             | Command::Policy {
                 command: PolicyCommand::Approve { .. }
             }
@@ -661,9 +773,12 @@ pub fn run() -> Result<()> {
             reason,
             case_ref,
             requester_key,
-            db: _,
+            db,
             ruleset_id,
             output_request,
+            emergency,
+            device_key_seed,
+            db_key,
         } => {
             let stage = ui.stage("Create unlock request");
             let context = crate::break_glass::OperatorContext::new(
@@ -672,12 +787,18 @@ pub fn run() -> Result<()> {
                 case_ref.as_deref(),
                 requester_key.as_deref(),
             )?;
+            let policy = RequestPolicy {
+                db_path: db,
+                key_source: DbKeySource::from_args(device_key_seed.as_deref(), db_key.as_deref()),
+                emergency,
+            };
             stage.end(cmd_request(
                 &envelope,
                 &purpose,
                 context,
                 &ruleset_id,
                 output_request.as_deref(),
+                &policy,
             ))
         }
         Command::Approve {
@@ -706,6 +827,7 @@ pub fn run() -> Result<()> {
             reason,
             case_ref,
             requester_key,
+            emergency,
             approvals,
             db,
             ruleset_id,
@@ -723,6 +845,7 @@ pub fn run() -> Result<()> {
                     reason,
                     case_ref,
                     requester_key,
+                    emergency,
                 },
             };
             stage.end(cmd_authorize(
@@ -798,11 +921,49 @@ pub fn run() -> Result<()> {
             let _ = frame_job;
             Ok(())
         }
+        Command::Veto {
+            grant,
+            trustee,
+            signing_key,
+            passphrase_fd,
+            output,
+        } => {
+            let stage = ui.stage("Sign veto");
+            stage.end(cmd_veto(
+                &grant,
+                &trustee,
+                &signing_key,
+                passphrase_fd,
+                &output,
+            ))
+        }
+        Command::RecordVeto {
+            veto,
+            db,
+            ruleset_id,
+            device_key_seed,
+        } => {
+            let stage = ui.stage("Record veto");
+            stage.end(cmd_record_veto(&veto, &db, &ruleset_id, &device_key_seed))
+        }
+        Command::Pending {
+            db,
+            device_key_seed,
+            db_key,
+        } => {
+            let stage = ui.stage("Pending unseals");
+            stage.end(cmd_pending(
+                &db,
+                DbKeySource::from_args(device_key_seed.as_deref(), db_key.as_deref()),
+            ))
+        }
         Command::Policy { command } => match command {
             PolicyCommand::Set {
                 threshold,
                 trustees,
                 crypto_mode,
+                cooling_off,
+                emergency_threshold,
                 approvals,
                 db,
                 ruleset_id,
@@ -812,7 +973,11 @@ pub fn run() -> Result<()> {
                 stage.end(cmd_policy_set(
                     threshold,
                     &trustees,
-                    crypto_mode.as_deref(),
+                    PolicyTerms {
+                        crypto_mode: crypto_mode.as_deref(),
+                        cooling_off: cooling_off.as_deref(),
+                        emergency_threshold: emergency_threshold.as_deref(),
+                    },
                     approvals.as_deref(),
                     &db,
                     &ruleset_id,
@@ -823,6 +988,8 @@ pub fn run() -> Result<()> {
                 threshold,
                 trustees,
                 crypto_mode,
+                cooling_off,
+                emergency_threshold,
                 output,
                 db,
                 ruleset_id,
@@ -832,7 +999,11 @@ pub fn run() -> Result<()> {
                 stage.end(cmd_policy_propose(
                     threshold,
                     &trustees,
-                    crypto_mode.as_deref(),
+                    PolicyTerms {
+                        crypto_mode: crypto_mode.as_deref(),
+                        cooling_off: cooling_off.as_deref(),
+                        emergency_threshold: emergency_threshold.as_deref(),
+                    },
                     &output,
                     &db,
                     &ruleset_id,
@@ -1016,11 +1187,38 @@ struct UnlockRequestFile {
     ruleset_id: String,
     ruleset_hash: String,
     time_bucket: TimeBucket,
+    /// v3 only: the custody-epoch schedule the hash binds — exactly one of
+    /// `not_before_s` (the delayed profile) or `emergency_threshold`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    not_before_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emergency_threshold: Option<u8>,
     request_hash: String,
 }
 
 const UNLOCK_REQUEST_FILE_FORMAT_V1: &str = "securacv-unlock-request:v1";
 const UNLOCK_REQUEST_FILE_FORMAT: &str = "securacv-unlock-request:v2";
+/// A v2 file plus the custody-epoch schedule (spec/quorum_unseal_v2.md §3.5).
+/// Written only for a request that carries one, so every request under a
+/// policy without a custody epoch keeps the v2 shape byte for byte. A tool
+/// that predates v3 refuses the file as an unknown format — fail-closed:
+/// it cannot show (or hash) the schedule.
+const UNLOCK_REQUEST_FILE_FORMAT_V3: &str = "securacv-unlock-request:v3";
+
+impl UnlockRequestFile {
+    /// The schedule the file's fields name (shape checked by the loader).
+    fn schedule(&self) -> Option<crate::break_glass::UnsealSchedule> {
+        match (self.not_before_s, self.emergency_threshold) {
+            (Some(not_before_s), None) => {
+                Some(crate::break_glass::UnsealSchedule::Delayed { not_before_s })
+            }
+            (None, Some(threshold)) => {
+                Some(crate::break_glass::UnsealSchedule::Emergency { threshold })
+            }
+            _ => None,
+        }
+    }
+}
 
 /// Load a request-context file and rebuild the request STRICTLY from its
 /// fields: ruleset hash re-derived from the ruleset id, operator context
@@ -1047,12 +1245,36 @@ fn load_unlock_request_file(path: &str) -> Result<(UnlockRequestFile, UnlockRequ
         .map_err(|e| anyhow!("failed to read request file {}: {}", path, e))?;
     let file: UnlockRequestFile =
         serde_json::from_str(&json).map_err(|e| anyhow!("invalid request file {}: {}", path, e))?;
+    let schedule_fields = file.not_before_s.is_some() || file.emergency_threshold.is_some();
     match file.format.as_str() {
+        f if f == UNLOCK_REQUEST_FILE_FORMAT_V3 => {
+            if file.requested_by.is_none() || file.reason.is_none() {
+                return Err(anyhow!(
+                    "request file {} is v3 but is missing the operator-context fields \
+                     (requested_by, reason) — refusing",
+                    path
+                ));
+            }
+            if file.schedule().is_none() {
+                return Err(anyhow!(
+                    "request file {} is v3 but does not carry exactly one schedule \
+                     (not_before_s or emergency_threshold) — refusing",
+                    path
+                ));
+            }
+        }
         f if f == UNLOCK_REQUEST_FILE_FORMAT => {
             if file.requested_by.is_none() || file.reason.is_none() {
                 return Err(anyhow!(
                     "request file {} is v2 but is missing the operator-context fields \
                      (requested_by, reason) — refusing",
+                    path
+                ));
+            }
+            if schedule_fields {
+                return Err(anyhow!(
+                    "request file {} claims format v2 but carries a custody-epoch schedule — \
+                     refusing (only v3 binds one)",
                     path
                 ));
             }
@@ -1062,6 +1284,7 @@ fn load_unlock_request_file(path: &str) -> Result<(UnlockRequestFile, UnlockRequ
                 || file.reason.is_some()
                 || file.case_ref.is_some()
                 || file.requester_key.is_some()
+                || schedule_fields
             {
                 return Err(anyhow!(
                     "request file {} claims format v1 but carries v2 operator-context \
@@ -1078,8 +1301,9 @@ fn load_unlock_request_file(path: &str) -> Result<(UnlockRequestFile, UnlockRequ
         }
         other => {
             return Err(anyhow!(
-                "unrecognized request file format '{}' (expected {} or {})",
+                "unrecognized request file format '{}' (expected {}, {} or {})",
                 other,
+                UNLOCK_REQUEST_FILE_FORMAT_V3,
                 UNLOCK_REQUEST_FILE_FORMAT,
                 UNLOCK_REQUEST_FILE_FORMAT_V1
             ));
@@ -1107,6 +1331,9 @@ fn load_unlock_request_file(path: &str) -> Result<(UnlockRequestFile, UnlockRequ
             file.requester_key.as_deref(),
         )?;
         request = request.with_context(context)?;
+    }
+    if let Some(schedule) = file.schedule() {
+        request = request.with_schedule(schedule);
     }
     let recomputed = request.request_hash();
     let claimed = parse_hex32(&file.request_hash)?;
@@ -1146,10 +1373,41 @@ fn print_request_fields(file: &UnlockRequestFile, recomputed_hash: &[u8; 32]) {
     }
     println!("Ruleset:      {}", file.ruleset_id);
     println!("Valid window: {}", bucket_window(&file.time_bucket));
+    if let Some(schedule) = file.schedule() {
+        for line in schedule_lines(&schedule, file.time_bucket.size_s) {
+            println!("{line}");
+        }
+    }
     println!(
         "Request hash: {} (recomputed locally)",
         hex32(recomputed_hash)
     );
+}
+
+/// The custody-epoch lines every review screen prints for a schedule
+/// (request, approve, authorize): what the trustee is consenting to about
+/// WHEN, in words. Display only.
+fn schedule_lines(schedule: &crate::break_glass::UnsealSchedule, size_s: u32) -> Vec<String> {
+    match schedule {
+        crate::break_glass::UnsealSchedule::Delayed { not_before_s } => vec![
+            format!(
+                "Not before:   {} — custody-epoch cooling-off; the unseal is possible only in \
+                 the window {}",
+                utc_string(*not_before_s),
+                bucket_window(&TimeBucket {
+                    start_epoch_s: *not_before_s,
+                    size_s,
+                })
+            ),
+            "              Any one trustee may veto it until then (`break_glass veto`)."
+                .to_string(),
+        ],
+        crate::break_glass::UnsealSchedule::Emergency { threshold } => vec![format!(
+            "Profile:      EMERGENCY — no cooling-off; needs {} distinct trustee approvals (the \
+             policy's emergency threshold) and is labeled as such on the receipt",
+            threshold
+        )],
+    }
 }
 
 /// The portable policy-change proposal file `policy propose` writes and
@@ -1186,17 +1444,75 @@ fn bucket_window(bucket: &TimeBucket) -> String {
     )
 }
 
+/// Where `request` reads the stored policy from, to bind a custody-epoch
+/// schedule, and whether the emergency profile was asked for.
+struct RequestPolicy {
+    db_path: String,
+    key_source: DbKeySource,
+    emergency: bool,
+}
+
+impl RequestPolicy {
+    /// No database key: the request binds no schedule (tests, and the
+    /// pre-epoch call shape).
+    #[cfg(test)]
+    fn none() -> Self {
+        Self {
+            db_path: String::new(),
+            key_source: DbKeySource::None,
+            emergency: false,
+        }
+    }
+
+    /// The schedule a request opened in `bucket` binds: read from the stored
+    /// policy when a database key was given and the database exists. With no
+    /// key the request carries none — right for a policy without a custody
+    /// epoch, and denied (receipted) at authorize for one with it.
+    fn schedule(&self, bucket: TimeBucket) -> Result<Option<crate::break_glass::UnsealSchedule>> {
+        let readable = !matches!(self.key_source, DbKeySource::None)
+            && std::path::Path::new(&self.db_path).exists();
+        if !readable {
+            if self.emergency {
+                return Err(anyhow!(
+                    "--emergency needs the database key (DEVICE_KEY_SEED or --db-key) and an \
+                     existing --db, so the tool can read the policy's emergency threshold"
+                ));
+            }
+            return Ok(None);
+        }
+        let conn = open_kernel_db(&self.db_path, &self.key_source, OpenMode::ReadOnly)?;
+        let policy = load_break_glass_policy(&conn)?;
+        match policy.as_ref().and_then(|p| p.custody_epoch.as_ref()) {
+            Some(epoch) => Ok(Some(crate::break_glass::UnsealSchedule::for_request(
+                epoch,
+                bucket,
+                self.emergency,
+            )?)),
+            None if self.emergency => Err(anyhow!(
+                "--emergency: the stored policy has no custody epoch, so there is no delay to \
+                 skip and no emergency profile"
+            )),
+            None => Ok(None),
+        }
+    }
+}
+
 fn cmd_request(
     envelope: &str,
     purpose: &str,
     context: crate::break_glass::OperatorContext,
     ruleset_id: &str,
     output_request: Option<&str>,
+    policy: &RequestPolicy,
 ) -> Result<()> {
     let bucket = TimeBucket::now_10min()?;
     let ruleset_hash = KernelConfig::ruleset_hash_from_id(ruleset_id);
-    let request =
+    let mut request =
         UnlockRequest::new(envelope, ruleset_hash, purpose, bucket)?.with_context(context)?;
+    let schedule = policy.schedule(bucket)?;
+    if let Some(schedule) = schedule {
+        request = request.with_schedule(schedule);
+    }
     let context = request
         .context
         .clone()
@@ -1219,11 +1535,30 @@ fn cmd_request(
     }
     println!("Ruleset:      {}", ruleset_id);
     println!("Valid window: {}", bucket_window(&bucket));
+    if let Some(schedule) = &schedule {
+        for line in schedule_lines(schedule, bucket.size_s) {
+            println!("{line}");
+        }
+    }
     println!("Request hash: {}", hex32(&request_hash));
     println!();
     if let Some(path) = output_request {
+        let (not_before_s, emergency_threshold) = match schedule {
+            Some(crate::break_glass::UnsealSchedule::Delayed { not_before_s }) => {
+                (Some(not_before_s), None)
+            }
+            Some(crate::break_glass::UnsealSchedule::Emergency { threshold }) => {
+                (None, Some(threshold))
+            }
+            None => (None, None),
+        };
         let file = UnlockRequestFile {
-            format: UNLOCK_REQUEST_FILE_FORMAT.to_string(),
+            format: if schedule.is_some() {
+                UNLOCK_REQUEST_FILE_FORMAT_V3
+            } else {
+                UNLOCK_REQUEST_FILE_FORMAT
+            }
+            .to_string(),
             envelope: request.vault_envelope_id.clone(),
             purpose: request.purpose.clone(),
             requested_by: Some(context.requester_name.clone()),
@@ -1233,6 +1568,8 @@ fn cmd_request(
             ruleset_id: ruleset_id.to_string(),
             ruleset_hash: hex32(&ruleset_hash),
             time_bucket: bucket,
+            not_before_s,
+            emergency_threshold,
             request_hash: hex32(&request_hash),
         };
         std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(&file)?))?;
@@ -1338,6 +1675,7 @@ enum AuthorizeRequestSource {
         reason: Option<String>,
         case_ref: Option<String>,
         requester_key: Option<String>,
+        emergency: bool,
     },
 }
 
@@ -1413,8 +1751,28 @@ fn cmd_authorize_with_bucket(args: AuthorizeArgs<'_>) -> Result<()> {
             reason,
             case_ref,
             requester_key,
+            emergency,
         } => {
-            let request = UnlockRequest::new(envelope, cfg.ruleset_hash, purpose, args.bucket)?;
+            let mut request = UnlockRequest::new(envelope, cfg.ruleset_hash, purpose, args.bucket)?;
+            // The schedule is a pure function of the policy and the bucket,
+            // so the field path re-derives what `request` bound.
+            match &policy.custody_epoch {
+                Some(epoch) => {
+                    request =
+                        request.with_schedule(crate::break_glass::UnsealSchedule::for_request(
+                            epoch,
+                            args.bucket,
+                            *emergency,
+                        )?);
+                }
+                None if *emergency => {
+                    return Err(anyhow!(
+                        "--emergency: the stored policy has no custody epoch, so it has no \
+                         emergency profile"
+                    ))
+                }
+                None => {}
+            }
             match (requested_by, reason) {
                 (Some(requested_by), Some(reason)) => {
                     let context = crate::break_glass::OperatorContext::new(
@@ -1488,6 +1846,9 @@ fn cmd_authorize_with_bucket(args: AuthorizeArgs<'_>) -> Result<()> {
             for line in granted_lines(&receipt, &token) {
                 println!("{line}");
             }
+            for line in custody_followup_lines(&receipt, &receipt_entry_hash, args.db_path) {
+                println!("{line}");
+            }
             if let Some(path) = args.output_token {
                 write_token_to_file(path, &token)?;
                 eprintln!(
@@ -1521,14 +1882,73 @@ fn read_approval_files(arg: &str) -> Result<Vec<Approval>> {
     Ok(approvals)
 }
 
+/// The non-roster terms `policy set` / `policy propose` take: vault crypto
+/// mode and the custody epoch (`--cooling-off`, `--emergency-threshold`).
+/// `None` keeps the stored policy's value.
+struct PolicyTerms<'a> {
+    crypto_mode: Option<&'a str>,
+    cooling_off: Option<&'a str>,
+    emergency_threshold: Option<&'a str>,
+}
+
+impl<'a> From<Option<&'a str>> for PolicyTerms<'a> {
+    /// Only a crypto mode; the stored custody epoch is kept.
+    fn from(crypto_mode: Option<&'a str>) -> Self {
+        Self {
+            crypto_mode,
+            cooling_off: None,
+            emergency_threshold: None,
+        }
+    }
+}
+
+/// Parse a `--cooling-off` value: `default` (24h), `off` (no custody epoch),
+/// or a duration — bare seconds or a number with `s`, `m`, `h` or `d`. The
+/// whole-bucket rule is the policy's (`QuorumPolicy::validate`).
+fn parse_cooling_off(value: &str) -> Result<Option<u64>> {
+    let v = value.trim().to_ascii_lowercase();
+    match v.as_str() {
+        "default" => return Ok(Some(crate::break_glass::DEFAULT_COOLING_OFF_S)),
+        "off" | "none" => return Ok(None),
+        _ => {}
+    }
+    let (digits, unit) = match v.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
+        Some((i, _)) => v.split_at(i),
+        None => (v.as_str(), "s"),
+    };
+    let n: u64 = digits.parse().map_err(|_| {
+        anyhow!(
+            "invalid --cooling-off '{}': expected default, off, or e.g. 24h",
+            value
+        )
+    })?;
+    let scale = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
+        _ => {
+            return Err(anyhow!(
+                "invalid --cooling-off unit in '{}': use s, m, h or d",
+                value
+            ))
+        }
+    };
+    n.checked_mul(scale)
+        .map(Some)
+        .ok_or_else(|| anyhow!("--cooling-off '{}' is out of range", value))
+}
+
 /// Build the proposed policy for `policy set` / `policy propose`: parse the
 /// roster, then resolve the vault crypto mode — explicit flag wins, else the
 /// STORED policy's mode is preserved (a roster change must never silently
-/// downgrade the vault crypto), else the default.
+/// downgrade the vault crypto), else the default. The custody epoch follows
+/// the same rule: flags win, else the stored terms are kept, so a roster
+/// change never silently drops the cooling-off.
 fn build_proposed_policy(
     threshold: u8,
     trustees: &[String],
-    crypto_mode: Option<&str>,
+    terms: &PolicyTerms<'_>,
     current: Option<&crate::break_glass::QuorumPolicy>,
 ) -> Result<crate::break_glass::QuorumPolicy> {
     let entries = trustees
@@ -1536,14 +1956,70 @@ fn build_proposed_policy(
         .map(|entry| parse_trustee_entry(entry))
         .collect::<Result<Vec<_>>>()?;
     let mut policy = crate::break_glass::QuorumPolicy::new(threshold, entries)?;
-    policy.vault.crypto_mode = match crypto_mode {
+    policy.vault.crypto_mode = match terms.crypto_mode {
         Some(mode) => mode.parse()?,
         None => match current {
             Some(cur) => cur.vault.crypto_mode,
             None => Default::default(),
         },
     };
+    let stored = current.and_then(|c| c.custody_epoch.clone());
+    let delay_s = match terms.cooling_off {
+        Some(value) => parse_cooling_off(value)?,
+        None => stored.as_ref().map(|e| e.delay_s),
+    };
+    let emergency_threshold =
+        match terms.emergency_threshold {
+            Some(v) if matches!(v.trim().to_ascii_lowercase().as_str(), "none" | "off") => None,
+            Some(v) => Some(v.trim().parse::<u8>().map_err(|_| {
+                anyhow!("invalid --emergency-threshold '{}': a number, or none", v)
+            })?),
+            None => stored.as_ref().and_then(|e| e.emergency_threshold),
+        };
+    policy.custody_epoch = match delay_s {
+        Some(delay_s) => Some(crate::break_glass::CustodyEpoch::new(
+            delay_s,
+            emergency_threshold,
+        )),
+        None if terms.emergency_threshold.is_some() && emergency_threshold.is_some() => {
+            return Err(anyhow!(
+                "--emergency-threshold needs a custody epoch: pass --cooling-off too (the \
+                 emergency profile exists only to skip a delay)"
+            ))
+        }
+        None => None,
+    };
+    policy.validate()?;
     Ok(policy)
+}
+
+/// One line describing a policy's custody epoch, for review screens.
+fn custody_epoch_line(policy: &crate::break_glass::QuorumPolicy) -> String {
+    match &policy.custody_epoch {
+        None => "custody epoch: none (no cooling-off, no veto window)".to_string(),
+        Some(epoch) => format!(
+            "custody epoch v{}: cooling-off {} after the request window; single-trustee veto; {}",
+            epoch.version,
+            duration_label(epoch.delay_s),
+            match epoch.emergency_threshold {
+                Some(e) => format!("emergency profile at {e}-of-{} (skips the delay)", policy.m),
+                None => "no emergency profile".to_string(),
+            }
+        ),
+    }
+}
+
+/// A delay in the largest whole unit that names it exactly.
+fn duration_label(seconds: u64) -> String {
+    if seconds.is_multiple_of(86_400) {
+        format!("{}d", seconds / 86_400)
+    } else if seconds.is_multiple_of(3600) {
+        format!("{}h", seconds / 3600)
+    } else if seconds.is_multiple_of(60) {
+        format!("{}m", seconds / 60)
+    } else {
+        format!("{}s", seconds)
+    }
 }
 
 fn print_policy_roster(label: &str, policy: &crate::break_glass::QuorumPolicy) {
@@ -1558,12 +2034,15 @@ fn print_policy_roster(label: &str, policy: &crate::break_glass::QuorumPolicy) {
             hex_vec(&trustee.public_key)
         );
     }
+    if policy.custody_epoch.is_some() {
+        println!("  {}", custody_epoch_line(policy));
+    }
 }
 
-fn cmd_policy_set(
+fn cmd_policy_set<'t>(
     threshold: u8,
     trustees: &[String],
-    crypto_mode: Option<&str>,
+    terms: impl Into<PolicyTerms<'t>>,
     approvals_arg: Option<&str>,
     db_path: &str,
     ruleset_id: &str,
@@ -1572,7 +2051,7 @@ fn cmd_policy_set(
     let cfg = kernel_config(db_path, ruleset_id, device_key_seed);
     let mut kernel = Kernel::open(&cfg)?;
     let current = kernel.break_glass_policy_checked()?.cloned();
-    let policy = build_proposed_policy(threshold, trustees, crypto_mode, current.as_ref())?;
+    let policy = build_proposed_policy(threshold, trustees, &terms.into(), current.as_ref())?;
 
     let approvals = match approvals_arg {
         Some(arg) => read_approval_files(arg)?,
@@ -1599,10 +2078,10 @@ fn cmd_policy_set(
     Ok(())
 }
 
-fn cmd_policy_propose(
+fn cmd_policy_propose<'t>(
     threshold: u8,
     trustees: &[String],
-    crypto_mode: Option<&str>,
+    terms: impl Into<PolicyTerms<'t>>,
     output: &str,
     db_path: &str,
     ruleset_id: &str,
@@ -1616,7 +2095,7 @@ fn cmd_policy_propose(
              run `break_glass policy set` directly"
         ));
     };
-    let new_policy = build_proposed_policy(threshold, trustees, crypto_mode, Some(&current))?;
+    let new_policy = build_proposed_policy(threshold, trustees, &terms.into(), Some(&current))?;
     if current.full_commitment() == new_policy.full_commitment() {
         return Err(anyhow!(
             "the proposed policy is identical to the stored policy — nothing to change"
@@ -1744,6 +2223,13 @@ fn cmd_policy_change_approve(
         println!(
             "Changes vault crypto mode: {} -> {}",
             prev_policy.vault.crypto_mode, file.new_policy.vault.crypto_mode
+        );
+    }
+    if prev_policy.custody_epoch != file.new_policy.custody_epoch {
+        println!(
+            "Changes the custody epoch: {} -> {}",
+            custody_epoch_line(prev_policy),
+            custody_epoch_line(&file.new_policy)
         );
     }
     println!("Valid window: {}", bucket_window(&file.time_bucket));
@@ -3465,10 +3951,17 @@ fn cmd_receipts(
         let signature = signature_set.ed25519_signature_array()?;
         let receipt: crate::BreakGlassReceipt = serde_json::from_str(&payload)?;
         let outcome = match &receipt.outcome {
+            BreakGlassOutcome::Granted if receipt.is_emergency() => "GRANTED-EMERGENCY",
+            BreakGlassOutcome::Granted if receipt.not_before_s().is_some() => "GRANTED-DELAYED",
             BreakGlassOutcome::Granted => "GRANTED",
             BreakGlassOutcome::Denied { .. } => "DENIED",
             BreakGlassOutcome::TokenRedeemed { .. } => "REDEEMED",
             BreakGlassOutcome::Unsealed { .. } => "UNSEALED",
+            BreakGlassOutcome::Vetoed {
+                after_redemption: true,
+                ..
+            } => "VETOED-AFTER-REDEMPTION",
+            BreakGlassOutcome::Vetoed { .. } => "VETOED",
         };
 
         let mut status = "VALID";
@@ -3633,8 +4126,12 @@ fn cmd_receipts(
 
 fn granted_lines(receipt: &crate::BreakGlassReceipt, token: &BreakGlassToken) -> Vec<String> {
     let expires_bucket = token.expires_bucket();
-    vec![
-        "GRANTED".to_string(),
+    let mut lines = vec![
+        if receipt.is_emergency() {
+            "GRANTED (EMERGENCY PROFILE — no cooling-off)".to_string()
+        } else {
+            "GRANTED".to_string()
+        },
         format!("Expires:     bucket {}", expires_bucket.start_epoch_s),
         format!(
             "Trustees:    {:?}",
@@ -3644,7 +4141,207 @@ fn granted_lines(receipt: &crate::BreakGlassReceipt, token: &BreakGlassToken) ->
                 .map(|t| t.0.clone())
                 .collect::<Vec<_>>()
         ),
-    ]
+    ];
+    if let Some(not_before_s) = receipt.not_before_s() {
+        lines.push(format!(
+            "Not before:  {} — the token redeems only in {}",
+            utc_string(not_before_s),
+            bucket_window(&expires_bucket)
+        ));
+    }
+    if let Some(terms) = &receipt.custody_terms {
+        if !terms.notify_trustees.is_empty() {
+            lines.push(format!(
+                "Notify:      {:?} — every trustee, signer or not. This device sends nothing: \
+                 tell each one over their precommitted channel, with the grant hash below.",
+                terms
+                    .notify_trustees
+                    .iter()
+                    .map(|t| crate::break_glass::display_safe(&t.0))
+                    .collect::<Vec<_>>()
+            ));
+        }
+    }
+    lines
+}
+
+/// The lines `authorize` prints after a custody-epoch grant: the grant hash a
+/// trustee vetoes by, and the anchoring step the design asks for (procedural:
+/// this command makes no network call).
+fn custody_followup_lines(
+    receipt: &crate::BreakGlassReceipt,
+    receipt_entry_hash: &[u8; 32],
+    db_path: &str,
+) -> Vec<String> {
+    if receipt.custody_terms.is_none() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!("Grant hash:  {}", hex32(receipt_entry_hash))];
+    if receipt.not_before_s().is_some() {
+        lines.push(format!(
+            "Veto:        any one trustee may stop it: break_glass veto --grant {} --trustee \
+             <name> --signing-key <name>.tkey --output <name>.veto, then the operator runs \
+             break_glass record-veto --veto <name>.veto --db {}",
+            hex32(receipt_entry_hash),
+            db_path
+        ));
+    }
+    lines.push(format!(
+        "Anchor now:  log_anchor --db {} request --policy <anchor-policy.json> --subject \
+         break_glass_receipt_head (fixes the pending grant in time externally; not done by this \
+         command)",
+        db_path
+    ));
+    lines
+}
+
+fn cmd_veto(
+    grant_hex: &str,
+    trustee: &str,
+    signing_key_path: &str,
+    passphrase_fd: Option<i32>,
+    output: &str,
+) -> Result<()> {
+    let mut passphrase = passphrase_input(passphrase_fd)?;
+    let grant = parse_hex32(grant_hex)?;
+    let trustee = TrusteeId::new(trustee);
+    crate::break_glass::check_text_field("trustee id", &trustee.0)?;
+    if std::path::Path::new(output).exists() {
+        return Err(anyhow!("{} already exists; refusing to overwrite", output));
+    }
+    println!("=== Veto — review before signing ===");
+    println!("Grant:   {} (Granted receipt entry hash)", hex32(&grant));
+    println!("Trustee: {}", crate::break_glass::display_safe(&trustee.0));
+    println!(
+        "Effect:  once recorded, the grant's token is refused at the unseal gate for good. A \
+         veto of a grant already redeemed is recorded and changes nothing."
+    );
+    println!();
+    let signer = load_trustee_signer(signing_key_path, &mut passphrase)?;
+    let signature = signer.sign(crate::crypto::signatures::DOMAIN_BREAK_GLASS_VETO, &grant)?;
+    let signature: [u8; 64] = signature
+        .as_slice()
+        .try_into()
+        .map_err(|_| anyhow!("veto signature is not 64 bytes"))?;
+    let veto = crate::break_glass::Veto {
+        grant_entry_hash: grant,
+        trustee,
+        signature,
+    };
+    std::fs::write(
+        output,
+        format!("{}\n", serde_json::to_string_pretty(&veto.to_file())?),
+    )?;
+    println!("Veto written to: {}", output);
+    println!("Trustee public key: {}", hex32(&signer.public_key()));
+    println!(
+        "Give the file to the operator: break_glass record-veto --veto {}",
+        output
+    );
+    Ok(())
+}
+
+fn cmd_record_veto(
+    veto_path: &str,
+    db_path: &str,
+    ruleset_id: &str,
+    device_key_seed: &str,
+) -> Result<()> {
+    let json = std::fs::read_to_string(veto_path)
+        .map_err(|e| anyhow!("failed to read veto file {}: {}", veto_path, e))?;
+    if json.len() > MAX_REQUEST_FILE_BYTES as usize {
+        return Err(anyhow!("veto file {} is too large; refusing", veto_path));
+    }
+    let file: crate::break_glass::VetoFile = serde_json::from_str(&json)
+        .map_err(|e| anyhow!("invalid veto file {}: {}", veto_path, e))?;
+    let veto = file.into_veto()?;
+    let cfg = kernel_config(db_path, ruleset_id, device_key_seed);
+    let mut kernel = Kernel::open(&cfg)?;
+    let (entry_hash, after_redemption) = kernel.record_veto(&veto)?;
+    println!(
+        "VETO RECORDED: grant {} stopped by trustee {} (veto record {})",
+        hex32(&veto.grant_entry_hash),
+        crate::break_glass::display_safe(&veto.trustee.0),
+        hex32(&entry_hash)
+    );
+    if after_redemption {
+        println!(
+            "NOTE: the grant's token was already redeemed before this veto. The veto is on the \
+             record and changes nothing: the cleartext was already released."
+        );
+    } else {
+        println!("The grant's token is now refused at the unseal gate for good.");
+    }
+    Ok(())
+}
+
+fn cmd_pending(db_path: &str, key_source: DbKeySource) -> Result<()> {
+    let conn = open_kernel_db(db_path, &key_source, OpenMode::ReadOnly)?;
+    let now = TimeBucket::now_10min()?;
+    let mut stmt =
+        conn.prepare("SELECT payload_json, entry_hash FROM break_glass_receipts ORDER BY id ASC")?;
+    let mut rows = stmt.query([])?;
+    let mut grants: Vec<([u8; 32], crate::BreakGlassReceipt)> = Vec::new();
+    let mut redeemed = std::collections::HashSet::new();
+    let mut vetoes: std::collections::HashMap<[u8; 32], String> = Default::default();
+    while let Some(row) = rows.next()? {
+        let payload: String = row.get(0)?;
+        let entry_hash = blob32_vec(row.get(1)?, "break_glass_receipts.entry_hash")?;
+        let receipt: crate::BreakGlassReceipt = serde_json::from_str(&payload)?;
+        if let Some((_, grant)) = receipt.redeemed_token() {
+            redeemed.insert(grant);
+        }
+        if let Some((grant, trustee, _, _)) = receipt.veto_record() {
+            vetoes.insert(grant, trustee.0.clone());
+        }
+        if matches!(receipt.outcome, BreakGlassOutcome::Granted) && receipt.not_before_s().is_some()
+        {
+            grants.push((entry_hash, receipt));
+        }
+    }
+    println!("=== Pending unseals (custody epoch) ===");
+    println!("Listing only: run `break_glass receipts` to verify the chain these rows come from.");
+    let mut shown = 0usize;
+    for (hash, grant) in &grants {
+        let window = grant.redemption_bucket();
+        let window_end = window.start_epoch_s + window.size_s as u64;
+        if redeemed.contains(hash) || now.start_epoch_s >= window_end {
+            continue;
+        }
+        shown += 1;
+        let state = match vetoes.get(hash) {
+            Some(trustee) => format!(
+                "VETOED by {} — the token is refused for good",
+                crate::break_glass::display_safe(trustee)
+            ),
+            None if now.start_epoch_s < window.start_epoch_s => {
+                "cooling off — any one trustee may veto".to_string()
+            }
+            None => "redemption window OPEN now — any one trustee may still veto".to_string(),
+        };
+        println!(
+            "grant {} envelope={}",
+            hex32(hash),
+            crate::break_glass::display_safe(&grant.vault_envelope_id)
+        );
+        println!("  state:      {}", state);
+        println!("  not before: {}", utc_string(window.start_epoch_s));
+        println!("  window:     {}", bucket_window(&window));
+        if let Some(terms) = &grant.custody_terms {
+            println!(
+                "  notify:     {} (all trustees; the device sends nothing — deliver over each \
+                 one's precommitted channel)",
+                terms
+                    .notify_trustees
+                    .iter()
+                    .map(|t| crate::break_glass::display_safe(&t.0))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    println!("Pending: {}", shown);
+    Ok(())
 }
 
 fn write_token_to_file(path: &str, token: &BreakGlassToken) -> Result<()> {
@@ -4176,6 +4873,7 @@ mod tests {
             purpose: None,
             context: None,
             request_bucket: None,
+            custody_terms: None,
         };
         let token = BreakGlassToken::test_token_with(
             [1u8; 32],
@@ -4260,6 +4958,7 @@ mod tests {
                 reason: None,
                 case_ref: None,
                 requester_key: None,
+                emergency: false,
             },
             approvals_arg: approval_arg.as_ref(),
             db_path: cfg.db_path.as_str(),
@@ -4332,6 +5031,7 @@ mod tests {
                 reason: None,
                 case_ref: None,
                 requester_key: None,
+                emergency: false,
             },
             approvals_arg: approval_arg.as_ref(),
             db_path: cfg.db_path.as_str(),
@@ -4921,6 +5621,7 @@ mod tests {
             )?,
             "ruleset:test",
             Some(&req_path),
+            &RequestPolicy::none(),
         )?;
 
         let alice = SigningKey::from_bytes(&[41u8; 32]);
@@ -4960,6 +5661,7 @@ mod tests {
             )?,
             "ruleset:test",
             Some(&req_path),
+            &RequestPolicy::none(),
         )?;
         let alice = SigningKey::from_bytes(&[42u8; 32]);
         std::fs::write(&key_path, format!("{}\n", hex_vec(&alice.to_bytes())))?;
@@ -4995,6 +5697,7 @@ mod tests {
             )?,
             "ruleset:test",
             Some(&req_path),
+            &RequestPolicy::none(),
         );
         fresh?;
         let mut file: UnlockRequestFile =
@@ -5043,6 +5746,7 @@ mod tests {
             )?,
             ruleset_id,
             Some(&req_path),
+            &RequestPolicy::none(),
         )?;
         // Trustee: approve from the file (WYSIWYS).
         let key_path = temp.join("alice.key").to_string_lossy().to_string();
@@ -5165,6 +5869,7 @@ mod tests {
                 reason: None,
                 case_ref: Some("case-9".to_string()),
                 requester_key: None,
+                emergency: false,
             },
             approvals_arg: &approval_path,
             db_path: &db_path.to_string_lossy(),
@@ -5254,6 +5959,8 @@ mod tests {
             ruleset_id: "ruleset:test".to_string(),
             ruleset_hash: hex32(&ruleset_hash),
             time_bucket: bucket,
+            not_before_s: None,
+            emergency_threshold: None,
             request_hash: hex32(&request.request_hash()),
         };
         std::fs::write(&req_path, serde_json::to_string_pretty(&file)?)?;
@@ -5760,6 +6467,208 @@ mod tests {
             TRUSTEE_PASSPHRASE_NOTE,
             "  (a wrapped key's passphrase is read from the terminal, or from --passphrase-fd N)"
         );
+    }
+
+    // ─── Custody epoch (spec/quorum_unseal_v2.md §3.5) ────────────────────
+
+    #[test]
+    fn cooling_off_values_parse_to_whole_seconds() -> Result<()> {
+        assert_eq!(
+            parse_cooling_off("default")?,
+            Some(crate::break_glass::DEFAULT_COOLING_OFF_S)
+        );
+        assert_eq!(parse_cooling_off("off")?, None);
+        assert_eq!(parse_cooling_off("90m")?, Some(5400));
+        assert_eq!(parse_cooling_off("24h")?, Some(86_400));
+        assert_eq!(parse_cooling_off("2d")?, Some(172_800));
+        assert_eq!(parse_cooling_off("600")?, Some(600));
+        assert!(parse_cooling_off("1w").is_err());
+        assert!(parse_cooling_off("h").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn policy_terms_keep_the_stored_epoch_unless_a_flag_changes_it() -> Result<()> {
+        let roster = vec![trustee_entry("alice", 51), trustee_entry("bob", 52)];
+        let none = PolicyTerms::from(None);
+        let with = PolicyTerms {
+            crypto_mode: None,
+            cooling_off: Some("default"),
+            emergency_threshold: Some("2"),
+        };
+        let stored = build_proposed_policy(1, &roster, &with, None)?;
+        assert_eq!(
+            stored.custody_epoch,
+            Some(crate::break_glass::CustodyEpoch::new(86_400, Some(2)))
+        );
+        // A roster-only change keeps the delay.
+        let kept = build_proposed_policy(1, &roster, &none, Some(&stored))?;
+        assert_eq!(kept.custody_epoch, stored.custody_epoch);
+        // `off` removes it.
+        let off = PolicyTerms {
+            crypto_mode: None,
+            cooling_off: Some("off"),
+            emergency_threshold: Some("none"),
+        };
+        assert!(build_proposed_policy(1, &roster, &off, Some(&stored))?
+            .custody_epoch
+            .is_none());
+        // An emergency profile with no delay to skip is refused.
+        let orphan = PolicyTerms {
+            crypto_mode: None,
+            cooling_off: None,
+            emergency_threshold: Some("2"),
+        };
+        assert!(build_proposed_policy(1, &roster, &orphan, None).is_err());
+        // A partial bucket is refused by the policy's own validation.
+        let partial = PolicyTerms {
+            crypto_mode: None,
+            cooling_off: Some("15m"),
+            emergency_threshold: None,
+        };
+        assert!(build_proposed_policy(1, &roster, &partial, None).is_err());
+        Ok(())
+    }
+
+    /// The whole operator flow under a custody-epoch policy: the request file
+    /// binds the not-before (v3), the trustee's tool re-derives it, authorize
+    /// mints a token for the not-before bucket, `pending` lists the grant, a
+    /// non-signing trustee vetoes it, and the chain verifies.
+    #[test]
+    fn custody_epoch_cli_flow_request_authorize_pending_veto() -> Result<()> {
+        let temp = std::env::temp_dir().join(format!("secura_epoch_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp)?;
+        let db = temp.join("witness.db").to_string_lossy().to_string();
+        let ruleset_id = "ruleset:test";
+        let seed = "devkey:test:a1b2c3d4e5f6a7b8c9d0";
+        let alice = SigningKey::from_bytes(&[61u8; 32]);
+        let bob = SigningKey::from_bytes(&[62u8; 32]);
+        let roster = vec![
+            format!("alice:{}", hex_encode(alice.verifying_key().to_bytes())),
+            format!("bob:{}", hex_encode(bob.verifying_key().to_bytes())),
+        ];
+        cmd_policy_set(
+            1,
+            &roster,
+            PolicyTerms {
+                crypto_mode: None,
+                cooling_off: Some("10m"),
+                emergency_threshold: Some("2"),
+            },
+            None,
+            &db,
+            ruleset_id,
+            seed,
+        )?;
+
+        wait_for_bucket_headroom();
+        let req_path = temp.join("unlock.request").to_string_lossy().to_string();
+        cmd_request(
+            "vault:epoch",
+            "incident response",
+            crate::break_glass::OperatorContext::new(
+                "Alice Operator",
+                "incident-review",
+                None,
+                None,
+            )?,
+            ruleset_id,
+            Some(&req_path),
+            &RequestPolicy {
+                db_path: db.clone(),
+                key_source: DbKeySource::Seed(seed.to_string()),
+                emergency: false,
+            },
+        )?;
+        let (file, request) = load_unlock_request_file(&req_path)?;
+        assert_eq!(file.format, UNLOCK_REQUEST_FILE_FORMAT_V3);
+        let not_before = request.time_bucket.start_epoch_s + 600 + 600;
+        assert_eq!(file.not_before_s, Some(not_before));
+
+        // A relay that moves the not-before is caught by the trustee's tool.
+        let mut moved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&req_path)?)?;
+        moved["not_before_s"] = (not_before - 600).into();
+        let moved_path = temp.join("moved.request").to_string_lossy().to_string();
+        std::fs::write(&moved_path, moved.to_string())?;
+        let err = load_unlock_request_file(&moved_path)
+            .err()
+            .expect("refused");
+        assert!(
+            err.to_string().contains("does not match its claimed hash"),
+            "{err}"
+        );
+        // A v2 file cannot smuggle a schedule.
+        moved["format"] = UNLOCK_REQUEST_FILE_FORMAT.into();
+        std::fs::write(&moved_path, moved.to_string())?;
+        assert!(load_unlock_request_file(&moved_path).is_err());
+
+        let key_path = temp.join("alice.key").to_string_lossy().to_string();
+        std::fs::write(&key_path, format!("{}\n", hex_vec(&alice.to_bytes())))?;
+        let approval_path = temp.join("alice.approval").to_string_lossy().to_string();
+        cmd_approve(
+            Some(&req_path),
+            None,
+            "alice",
+            &key_path,
+            None,
+            &approval_path,
+        )?;
+        let token_path = temp.join("tok").to_string_lossy().to_string();
+        cmd_authorize_with_bucket(AuthorizeArgs {
+            source: AuthorizeRequestSource::File(req_path.clone()),
+            approvals_arg: &approval_path,
+            db_path: &db,
+            ruleset_id,
+            device_key_seed: seed,
+            output_token: Some(&token_path),
+            bucket: request.time_bucket,
+        })?;
+        let token = read_token_from_file(&token_path)?.into_token()?;
+        assert_eq!(token.expires_bucket().start_epoch_s, not_before);
+
+        let cfg = kernel_config(&db, ruleset_id, seed);
+        let grant_hash = token.receipt_entry_hash();
+        {
+            let mut kernel = Kernel::open(&cfg)?;
+            let err = kernel.redeem_token_durably(&token).unwrap_err().to_string();
+            assert!(
+                err.contains("expired") || err.contains("cooling-off"),
+                "{err}"
+            );
+        }
+        cmd_pending(&db, DbKeySource::Seed(seed.to_string()))?;
+
+        // bob did not sign; he vetoes.
+        let bob_key = temp.join("bob.key").to_string_lossy().to_string();
+        std::fs::write(&bob_key, format!("{}\n", hex_vec(&bob.to_bytes())))?;
+        let veto_path = temp.join("bob.veto").to_string_lossy().to_string();
+        cmd_veto(&hex32(&grant_hash), "bob", &bob_key, None, &veto_path)?;
+        assert!(
+            cmd_veto(&hex32(&grant_hash), "bob", &bob_key, None, &veto_path).is_err(),
+            "never overwrites"
+        );
+        cmd_record_veto(&veto_path, &db, ruleset_id, seed)?;
+        assert!(cmd_record_veto(&veto_path, &db, ruleset_id, seed).is_err());
+        cmd_pending(&db, DbKeySource::Seed(seed.to_string()))?;
+        cmd_receipts(&db, None, None, DbKeySource::Seed(seed.to_string()), true)?;
+
+        let kernel = Kernel::open(&cfg)?;
+        assert!(crate::break_glass_veto_for_grant(&kernel.conn, &grant_hash)?.is_some());
+        let _ = std::fs::remove_dir_all(&temp);
+        Ok(())
+    }
+
+    /// Sleep past a bucket boundary when within its last seconds.
+    fn wait_for_bucket_headroom() {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs();
+        let into_bucket = secs % 600;
+        if into_bucket > 590 {
+            std::thread::sleep(Duration::from_secs(600 - into_bucket + 1));
+        }
     }
 
     /// The PNG step runs once the release is done. When it fails, its error
