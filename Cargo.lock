@@ -5650,7 +5650,7 @@ dependencies = [
  "libseccomp",
  "log",
  "mdns-sd",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "ml-dsa",
  "ml-kem",
  "ouroboros",

@@ -66,7 +66,7 @@ png = { version = "0.18", optional = true }
 # use this release), so naming it adds no package and no feature. The `png`
 # decoder cannot do this job: it stops at the end of the zlib stream and
 # ignores what follows.
-miniz_oxide = { version = "0.8", optional = true }
+miniz_oxide = { version = "0.9", optional = true }
 # ML-DSA-44 (FIPS 204) for the hybrid log signatures (feature
 # `pqc-signatures`): RustCrypto's pure-Rust implementation. default-features
 # off drops `pkcs8` (keys are stored as raw FIPS 204 encodings, never DER)
