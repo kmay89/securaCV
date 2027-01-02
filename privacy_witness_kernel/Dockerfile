@@ -28,7 +28,7 @@ ARG TARGETARCH
 # SQLite 3.53, Python 3.14, jq 1.8.2 (and, in the base, bashio 0.19.0 and
 # s6-overlay 3.2). pwk-wizard-tests.yml tests on that Python and that jq:
 # move its two pins when these tags move.
-FROM ghcr.io/home-assistant/amd64-base:3.24@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f AS runtime-amd64
+FROM ghcr.io/home-assistant/amd64-base:3.24@sha256:c7073a64241ed89fbd8275fd97fb24dbc9841b85727f198b4b364479fc224025 AS runtime-amd64
 FROM ghcr.io/home-assistant/aarch64-base:3.24@sha256:c1c5c5d83c7b5e75489c0751da127b07314fcf1984c99e24d0dbbe5f1184b4e5 AS runtime-arm64
 
 # Builder: pinned to the SAME Alpine release as the runtime base.
